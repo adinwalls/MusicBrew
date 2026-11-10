@@ -1,227 +1,284 @@
-# Linux DAW — Design Plan (working title: "Timber")
+# MusicBrew — Design Plan
 
-Status: draft v0.1. Target OS: Pop!_OS (PipeWire, GNOME/COSMIC). Goal: a GarageBand-6/'09-style DAW that is warm, tactile, and easy enough that a first-time user records something in under two minutes.
+Status: draft v0.2. Target OS: Pop!_OS 24.04 LTS (PipeWire; GNOME on Xorg today, Wayland-first by design). Goal: an easy-to-use, GarageBand-style DAW with Luna/Mixbus-grade analog sound, a warm wood-and-glow interface, a great auto-drummer, and a UI that works on desktop and touch screens alike.
+
+Changes from v0.1: renamed to MusicBrew; **stack changed from JUCE to Qt 6 + custom C++ engine** (see §5.1); added analog/saturation engine (§6), touch mode (§4.4), licensing plan (§10); roadmap re-ordered so the **Drummer ships first** (§9).
 
 ---
 
 ## 1. Vision & principles
 
-1. **Instantly makes music.** Open app → pick a project type → arm and record. No device or routing setup screens on the happy path.
-2. **One window, no modal mazes.** Everything lives in a single window with a track list, a timeline, a bottom editor drawer and a right-hand browser/inspector. (GarageBand's layout is the model.)
-3. **Show, don't configure.** Instruments, amps and effects are presented as named presets with a few big knobs; deep parameters hide behind an "Edit" disclosure.
-4. **Tactile & warm look.** Real-feeling wood, brushed metal, felt, leather and backlit LED displays. Skeuomorphism is a feature, not decoration.
-5. **Never lose work, never glitch.** Autosave, crash recovery, and a real-time audio thread that is never blocked by UI or disk.
-6. **Open formats.** Standard WAV/FLAC import-export, MIDI files, LV2/CLAP/VST3 plugins, plain-folder project format.
+1. **Instantly makes music.** Open app → pick a track type → press record. No device or routing screens on the happy path.
+2. **One window, no modal mazes.** Track list, timeline, bottom editor drawer, right-hand browser/inspector.
+3. **Show, don't configure.** Sounds are presets with a few big knobs; depth is behind an "Edit" disclosure.
+4. **Warm, tactile, premium look.** Wood, brushed metal and felt (GarageBand) with the dark, glowing, hardware-realistic polish of Universal Audio's LUNA.
+5. **Analog character built in.** Every channel and bus carries console/tape saturation by default, tuned to sound good without tweaking.
+6. **Never lose work, never glitch.** Autosave, crash recovery, an RT audio thread never blocked by UI or disk.
+7. **Desktop first, touch friendly.** Touch never degrades the desktop experience; it adapts it (§4.4).
+8. **Open formats.** WAV/FLAC/MIDI, LV2/CLAP plugins, plain-folder projects.
 
-Non-goals for v1: video scoring, notation/score editor, cloud collaboration, Windows/macOS ports (keep code portable, but don't test there), modular/live-performance mode.
+Non-goals for v1: video scoring, notation, cloud collaboration, Windows/macOS ports (keep code portable, don't test there).
 
 ---
 
-## 2. Target users & core use cases
+## 2. Target users
 
 | User | Wants | v1 must-have |
 |---|---|---|
-| Hobbyist songwriter | Sketch with guitar/vocals/keys | Record audio + MIDI, loops, amp sims, bounce to MP3/WAV |
-| Beginner beatmaker | Drag loops, tweak | Loop browser, Drummer-style auto-drums, tempo/key matching |
-| Podcaster/voice | Clean recording | Noise gate, EQ, compressor presets, simple trim/split |
+| Beginner beatmaker / songwriter | Add a band that plays along | Drummer, loops, record audio + MIDI, export |
+| Hobbyist guitarist/vocalist | Record, sound polished | Analog channel strip, tape/console sound, amp/FX presets |
+| Touch-screen / tablet users | Make music without mouse and keyboard | Touch mode, big controls, on-screen keyboard/pads |
 
 ---
 
 ## 3. Feature scope
 
-### MVP (v0.1 – "Record & play")
-- Project create/open/save (folder-based), autosave, undo/redo (unlimited, command pattern).
-- Audio device auto-select via PipeWire; input level meter; latency readout.
-- Audio tracks: record, play, split, trim, move, fade, loop region, crossfade.
-- Software-instrument tracks with MIDI record; piano-roll editor.
-- Transport: play/stop/record/cycle/metronome/count-in, tempo + time signature, bar/beat ruler, snap grid.
-- Mixer: per-track volume/pan/mute/solo, master meter, track color + icon.
-- Built-in effects: EQ, compressor, reverb, delay, gate, limiter.
-- Export: WAV/FLAC/MP3/OGG.
+### v0.1 – "Drummer + Record" (first public Patreon build)
+- Project create/open/save, autosave, unlimited undo/redo.
+- **Drummer track** (§7): choose a drummer/kit, XY pad for simple↔complex and soft↔loud, follow-audio-track, fills and swing, per-kit-piece mix.
+- Audio tracks: record, play, split, trim, move, fade, loop.
+- Transport, tempo/time signature, metronome, count-in, snap grid.
+- Mixer with the **analog channel strip + tape/console bus** (§6).
+- Export WAV/FLAC/MP3/OGG.
 
-### v0.2 – "Sounds"
-- Instrument library: sampler (SFZ/SF2 via sfizz/FluidSynth), basic synth, drum kit, electric/acoustic piano.
-- Guitar/bass **amp & pedal** chain with skeuomorphic pedalboard UI (Guitarix/NAM-based DSP or in-house).
-- Loop browser (Apple-Loops-like): tag/filter by instrument, mood, key, tempo; time-stretch & pitch-shift to project (Rubber Band).
-- Virtual keyboard & on-screen drum pads; computer-keyboard-as-piano ("Musical Typing").
-- Plugin hosting: LV2 + CLAP first, VST3 second.
+### v0.2 – "Instruments"
+- MIDI tracks, piano roll, sampler (SFZ via sfizz), basic synth, virtual keyboard/pads, computer-keyboard-as-piano.
+- Loop browser with tempo/key matching (time-stretch via Signalsmith Stretch).
+- LV2 + CLAP hosting.
 
 ### v0.3 – "Polish"
-- **Smart Drummer** (pattern generator with intensity/complexity XY pad).
-- Tuner, vocal pitch correction (simple, "Enhance Tuning" slider).
-- Automation lanes (volume, pan, plugin params), tempo/key-change track.
-- Arrangement markers, project templates, MIDI file import/export.
-- Lesson/walkthrough overlay for first launch.
+- Guitar/bass amp & pedalboard, tuner, pitch correction, automation, tempo/key track, templates, MIDI import/export, first-run tutorial.
 
 ### Later
-Flex-time audio editing, score view, MIDI controller mapping, sharing/export presets, Flatpak/AppImage/.deb releases.
+Flex-time, score view, controller mapping, Flatpak/.deb releases, optional VST3 hosting.
 
 ---
 
 ## 4. UX design
 
-### 4.1 Window layout (single window)
+### 4.1 Window layout
 
 ```
 ┌──────────────────────────────────────────────────────────────────────┐
-│ [≡] Project name        ◀◀  ▶  ●  ⟳  🎵      001.1.1  120 BPM 4/4 C  │  Transport bar (brushed-metal / LCD)
+│ ≡  MusicBrew · Song name    ◀◀  ▶  ●  ⟳  🎵   001.1.1  120 BPM 4/4 C │  Transport (LCD + metal)
 ├──────────┬───────────────────────────────────────────┬───────────────┤
 │ Track    │  Ruler  | 1 | 2 | 3 | 4 | 5 | 6 |        │ Right panel   │
-│ headers  │  ┌───────┐   ┌─────────────┐             │  • Library    │
-│ (leather │  │region │   │ region      │  Timeline   │  • Loops      │
-│  tabs)   │  └───────┘   └─────────────┘             │  • Inspector  │
-│ + Track  │                                           │  (tabs)       │
+│ headers  │  ┌ Drummer region ┐  ┌ audio region ┐     │  • Library    │
+│          │  └────────────────┘  └──────────────┘     │  • Loops      │
+│ + Track  │                                           │  • Inspector  │
 ├──────────┴───────────────────────────────────────────┴───────────────┤
-│ Bottom drawer: Editor (piano roll / waveform) · Smart Controls · Mixer│
+│ Bottom drawer: Drummer editor · Waveform/Piano roll · Mixer · Smart  │
 └──────────────────────────────────────────────────────────────────────┘
 ```
 
 ### 4.2 Ease-of-use rules
-- **"New Track" dialog** = big icon tiles: *Audio (mic/line)*, *Guitar/Bass*, *Keyboard*, *Drums*, *Voice*. Picking one creates the track with sensible input, instrument and effects already set.
-- **Smart Controls**: each track gets 4–8 macro knobs (e.g. Gain/Drive/Tone/Reverb for a guitar amp) mapped onto underlying parameters.
-- **Direct manipulation**: drag loops from browser onto the timeline; drag region edges to resize; double-click region to open the editor; right-click → contextual menu only for secondary actions.
-- **Tooltips + status-bar help** on every control; first-run coach marks.
-- **Safe by default**: input monitoring feedback guard, master limiter on, clip warnings in red LED, "Record" never overwrites without a take stack.
-- **Take folders / comping** for multiple passes on cycle record.
-- **Keyboard shortcuts**: Space play, R record, C cycle, M metronome, ⌘/Ctrl+Z, S split at playhead, Ctrl+B bounce — documented in a built-in cheat sheet.
-- Accessibility: scalable UI (HiDPI, 100–200%), colour-blind-safe region palette, full keyboard navigation, screen-reader labels where toolkit allows.
+- "New Track" = big icon tiles: Audio, Guitar/Bass, Keyboard, **Drummer**, Voice. Each creates a track pre-wired with input, instrument and sensible channel strip.
+- Smart Controls: 4–8 macro knobs per track mapped to deeper parameters.
+- Drag loops/regions directly; double-click to edit; right-click only for secondary actions.
+- Tooltips, status-bar help, first-run coach marks; built-in shortcut cheat sheet (Space, R, C, M, S, Ctrl+Z, Ctrl+B).
+- Safe defaults: master limiter on, clip LED, takes stack instead of overwriting.
+- Accessibility: HiDPI scaling 100–300%, colour-blind-safe region palette, full keyboard navigation, Qt accessibility labels.
 
-### 4.3 Visual style: "Wood & Felt" skin
-- **Palette**: walnut (#4A2E1B) and maple (#C99A62) wood grain panels; brushed aluminium (#B8BBBE) transport and knobs; charcoal felt (#2A2A2C) timeline background; amber/green LCD (#FFB347 on #1B1308); warm white labels.
-- **Regions** colour-coded: audio = blue/green, MIDI = yellow/orange, drum = purple; rounded corners, subtle bevel, waveform with soft gradient.
-- **Controls**: chunky knobs with lit indicator ring; vertical faders with brass caps; toggle switches and push buttons with real depth; VU meters with needle (switchable to LED bar).
-- **Textures**: tileable wood-grain PNG/WebP at 2×, vector bevels/shadows drawn in code so UI scales crisply. Avoid huge bitmaps; use 9-slice for resizable panels.
-- **Dark/light**: "Walnut" (dark, default) and "Maple" (light) variants. Both share one asset pipeline.
-- Style is isolated in a **Theme** layer (colours, fonts, 9-slice assets, knob filmstrips) so the skin can be refined without touching logic. Reference the old GarageBand layout for *structure*, but create all artwork originally (don't copy Apple assets or trade dress directly).
+### 4.3 Visual style: "Walnut & Glow"
+- **Structure from GarageBand:** warm wood end-cheeks and panel trim in walnut/maple, brushed-aluminium transport, felt-dark timeline, amber LCD readouts.
+- **Polish from LUNA:** deep charcoal glass surfaces, soft specular gradients, glowing meters and indicator rings, hardware-accurate faders/knobs with real depth, smooth easing and subtle light bloom, tidy information density. (Aesthetic reference only; original artwork, no UA assets or trade dress.)
+- Regions: audio = teal/blue, MIDI = amber, drummer = copper/purple; waveforms with soft gradient.
+- Controls: chunky knobs with lit ring, brass-capped faders, VU needle (switchable to LED bar), toggle switches with depth.
+- Rendering: Qt Quick scene graph (GPU), vector shapes + shaders for glow/bevel, tileable 2× wood textures; 9-slice for resizable panels. Skin lives in one **Theme** layer (colors, fonts, assets, knob/fader components) so it can be iterated without touching logic. Dark "Walnut" and light "Maple" variants.
+
+### 4.4 Touch mode
+Principle: **one codebase, two interaction profiles**, switched by setting (Preferences → Input: *Auto / Mouse & keyboard / Touch*). Auto switches when touch events dominate or a device is detected as a tablet/convertible; always user-overridable. Desktop density and shortcuts are never reduced.
+
+| Area | Desktop profile | Touch profile |
+|---|---|---|
+| Hit targets | Compact (≥ 24 px) | ≥ 48 px (≈ 9 mm), larger spacing |
+| Knobs | Click-drag vertical, scroll wheel, double-click to type | Vertical/circular touch drag with magnifier readout above the finger; tap-twice to reset |
+| Faders / sliders | Thin, precise, scroll/arrow keys | Wide handle, hit area extends beyond visuals, long-press for fine mode |
+| Timeline | Mouse drag, modifiers for snap/copy | Pinch-zoom, two-finger pan, long-press → context toolbar, handles on region edges |
+| Context menus | Right-click | Long-press → radial/floating toolbar |
+| Hover tooltips | Yes | Replaced by tap-and-hold help bubbles |
+| Selection | Click, Shift/Ctrl multi-select, marquee | Tap, multi-select mode toggle, two-finger tap |
+| Typing | Hardware keyboard | Built-in on-screen keyboard & pad instruments, numeric entry sheets |
+| Layout | Multi-pane | Collapsible drawers, single-focus mode on small screens (< 1280 px), landscape + portrait |
+
+Implementation: all interactive components (`Knob`, `Fader`, `Button`, `Region`) read an `InputProfile` singleton for sizes and gesture handlers; Qt's `PointerHandler`s (`TapHandler`, `DragHandler`, `PinchHandler`) and multi-touch work natively on Wayland and X11. Multi-touch lets two faders move at once.
 
 ---
 
 ## 5. Technical architecture
 
-### 5.1 Recommended stack
+### 5.1 Stack (revised)
 
 | Concern | Choice | Why |
 |---|---|---|
-| Language | **C++20** | Industry standard for real-time audio; plugin APIs are C/C++ |
-| Framework | **JUCE 8** (GPLv3 for personal/open-source use) | Audio I/O, plugin hosting (VST3/LV2), MIDI, custom `LookAndFeel` for skeuomorphic UI, OpenGL rendering |
-| Build | CMake + Ninja, clang/gcc, clang-format, clang-tidy | Standard, works on Pop!_OS |
-| Audio backend | **PipeWire** via JACK API (`pipewire-jack`) with ALSA fallback | Pop!_OS ships PipeWire; low latency, easy routing |
-| Time-stretch | Rubber Band Library | High quality, LGPL/GPL |
-| Sampler | sfizz (SFZ), FluidSynth (SF2) | Open, easy |
-| Amp sim | Guitarix DSP / Neural Amp Modeler core / ChowDSP | Free, good tone |
-| Plugin formats | LV2, CLAP, VST3 | Linux-native first |
-| Project format | Folder: `project.json` (or sqlite) + `Audio/` + `Samples/` | Human-readable, diff-able, recoverable |
-| Tests | Catch2/GoogleTest + offline render golden-file tests | Deterministic DSP tests, CI-friendly |
-| Packaging | `.deb` + Flatpak | Pop!_OS friendly |
+| Language | **C++20** engine + QML for UI | RT audio needs C++; QML gives fast, GPU-accelerated custom UI |
+| UI framework | **Qt 6 (Qt Quick / QML)**, used under **LGPLv3** | Native **Wayland** and X11, first-class multi-touch, HiDPI, shader effects for glow/bevel, animation, accessibility |
+| Audio backend | **PipeWire** (JACK API via `pipewire-jack`; native PipeWire later), ALSA fallback | Pop!_OS 24.04 default; low latency; Wayland-independent |
+| Engine | In-house graph/transport/mixer, lock-free queues | Full control over RT behaviour and minimal xruns |
+| Plugin hosting | LV2 (lilv/suil), CLAP (clap-host) | Linux-native, permissive licences |
+| Analog DSP | **Airwindows** (MIT), compiled directly into the engine | See §6 |
+| Time-stretch | Signalsmith Stretch (MIT) | Permissive, modern quality (alt: Rubber Band if commercial licence bought) |
+| Sampler | sfizz (BSD-2); FluidSynth (LGPL) optional | |
+| Build/test | CMake + Ninja; Catch2; clang-tidy/format; GitHub Actions | |
+| Packaging | `.deb` + Flatpak | |
 
-*Alternative considered*: Rust (cpal + egui/iced) — safer, but skeuomorphic UI toolkit and plugin hosting are far less mature. Qt/QML would also work well for the skin but needs separate audio/plugin glue. Decision: JUCE for fastest path to a working, good-looking DAW. **This is revisitable — see Open Questions.**
+**Why not JUCE (my v0.1 recommendation):**
+1. **No native Wayland.** Per [JUCE forum discussion](https://forum.juce.com/t/wayland-implementation-for-juce/66840/), JUCE's Linux windowing is X11-based and runs under XWayland; the team has said it has no immediate plans for native Wayland, and only a third-party effort exists. You asked for a Wayland-perfect, future-proof app, and fractional scaling, touch and clipboard/drag-drop are where XWayland is weakest.
+2. **Touch** is not a strength of JUCE on Linux; Qt's pointer handlers are mature.
+3. **Licensing:** JUCE 8 is AGPLv3 or paid commercial ([JUCE EULA/tiers discussion](https://forum.juce.com/t/amendments-to-the-juce-end-user-licence-agreement-for-juce-8/61265)). Using it commits you to either open source forever or a paid licence the moment you go commercial. Qt under LGPL (dynamic linking) lets you ship closed-source later at no licence cost.
+4. JUCE's real advantage (ready-made audio/plugin plumbing) matters less because we only need a small, focused engine and PipeWire/LV2/CLAP libraries are straightforward.
+
+**Cost of the change:** we write more engine glue ourselves (device management, graph, plugin hosting). It's a few thousand lines of well-understood code, and it gives full control over RT behaviour — the part that determines xruns. Qt Quick is also not "freer" for audio widgets out of the box, so we build a small set of custom components (knob, fader, meter, waveform, piano roll) as GPU-rendered QML/C++ items; this is also where the polished look comes from.
+
+*Fallback if Qt Quick proves too heavy for dense views (waveforms, many meters):* those views become custom `QQuickItem`s drawing via the scene graph, so no change of toolkit is needed.
 
 ### 5.2 Process & thread model
 
 ```
-UI thread (message thread)  ──▶ lock-free command FIFO ──▶ Audio thread (RT)
-        ▲                                                        │
-        └──────────── lock-free state/meter FIFO ◀───────────────┘
-Disk thread(s): streaming reads (playback) / writes (recording ring-buffer)
-Worker pool: waveform peak generation, time-stretch, bounce/export, plugin scan
+UI thread (Qt) ──▶ lock-free command FIFO ──▶ Audio thread (RT, SCHED_FIFO via rtkit)
+      ▲                                              │
+      └──────── lock-free state/meter FIFO ◀─────────┘
+Disk threads: streaming reads / recording ring buffers
+Worker pool: peaks, time-stretch, bounce/export, plugin scan (out-of-process)
 ```
+Audio-thread rules: no allocation, locks, file I/O or logging; SPSC rings + atomics; pre-allocated graph. Meters and playhead are polled by the UI at display refresh rate.
 
-Rules for the audio thread: no allocation, no locks, no file I/O, no logging; communicate through SPSC ring buffers and atomics; pre-allocated graph.
-
-### 5.3 Module layout
+### 5.3 Modules
 
 ```
 /src
-  /core        engine: AudioGraph, Transport, TempoMap, Clock, Mixer, Track, Clip
-  /audio       device manager (PipeWire/JACK/ALSA), I/O routing, metering
-  /midi        MIDI I/O, event sequencing, quantise, piano-roll model
-  /dsp         built-in effects, synth, sampler, drummer, amp sim wrappers
-  /plugins     LV2/CLAP/VST3 hosting, scanner (out-of-process), state save/restore
-  /project     document model, serialization, undo/redo, autosave, versioning
-  /ui          views: Timeline, TrackHeader, Mixer, PianoRoll, Library, Inspector
-  /ui/theme    LookAndFeel, wood skin, assets, knob/fader components
-  /app         main, preferences, first-run wizard
-/tests, /assets, /docs, /packaging
+  /engine   AudioGraph, Transport, TempoMap, Mixer, Track, Clip, offline renderer
+  /audio    PipeWire/JACK/ALSA device layer, routing, metering
+  /midi     MIDI I/O, sequencing, quantise
+  /dsp      channel strip, console bus, tape, Airwindows wrappers, synth/sampler
+  /drummer  groove engine, kit mapping, pattern library
+  /plugins  LV2/CLAP hosts, scanner
+  /project  document model, serialization, undo/redo, autosave
+  /ui       QML: Timeline, TrackHeader, Mixer, DrummerEditor, Library, Inspector
+  /ui/theme Walnut & Glow skin, InputProfile (desktop/touch), components
+  /app      main, preferences, first-run
+/tests /assets /docs /packaging /third_party
 ```
 
-**Document model (single source of truth)**: `Project → Tracks → Regions/Clips → Events`, built on observable value-tree style data so the UI, undo manager and serializer all work from one structure. The audio engine consumes immutable snapshots / lock-free edits of that model.
+Document model (single source of truth): `Project → Tracks → Regions → Events`, exposed to QML via `QAbstractItemModel`s; the audio engine consumes snapshots/lock-free edits. Undo/redo = command pattern over the model.
 
-### 5.4 Audio engine details
-- Sample-accurate transport; internal float32, 44.1/48/96 kHz selectable; PPQ = 960 for MIDI timing.
-- Tempo map supports tempo changes; clips stored in musical time (beats) or absolute time (seconds) per clip type.
-- Per-track chain: input → instrument/plugins → inserts → sends → pan/volume → bus → master (+ limiter).
-- Plugin delay compensation (PDC), latency-aware recording offset.
-- Out-of-process plugin scanning/sandboxing to survive crashy plugins.
-- Offline bounce uses the same graph in non-realtime mode (guarantees playback = export).
+### 5.4 Engine details
+- float32 internal, 44.1/48/96 kHz, sample-accurate transport, 960 PPQ MIDI.
+- Per-track chain: input → instrument/plugins → **channel strip** → sends → pan/vol → buses → **mix bus** → master limiter.
+- Optional oversampling on saturation stages (2×/4×) to control aliasing; plugin delay compensation; recording latency offset.
+- Offline bounce reuses the same graph (playback = export).
+- Out-of-process plugin scanning; later out-of-process hosting.
 
-### 5.5 Pop!_OS specifics
-- Ensure user is in `audio` group; use `rtkit`/PipeWire RT scheduling; document `pw-metadata` quantum tuning (e.g. 128/48000 ≈ 2.7 ms).
-- Detect default PipeWire sources/sinks and hot-plug USB interfaces.
-- Desktop integration: `.desktop` file, MIME types (`application/x-timber-project`), HiDPI, Wayland & X11 (test both; COSMIC when stable).
-- Hardware to test on: built-in audio, a USB interface, a USB MIDI keyboard.
-
----
-
-## 6. Data & file formats
-- Project bundle: `MySong.timber/` containing `project.json`, `Audio/*.wav` (recorded takes, 32-bit float), `Samples/`, `Bounces/`, `Autosave/`.
-- Schema versioning with migrations; JSON is pretty-printed for easy git diffing.
-- Import: WAV, FLAC, MP3, OGG, AIFF, MIDI (.mid). Export: WAV, FLAC, MP3, OGG, MIDI stems.
+### 5.5 Wayland & Pop!_OS 24.04
+- Run Qt with `QT_QPA_PLATFORM=wayland;xcb` fallback; test on **both** your current Xorg session and a Wayland session (and COSMIC when available). Nothing in the app may depend on X11 APIs (no global key grabs, no window-position tricks, no `xdotool`-style hacks).
+- Audio is independent of the display server (PipeWire), so audio behaviour is identical on Xorg/Wayland.
+- Wayland caveats to design around: no absolute window positioning (use in-window panels instead of floating plugin windows where possible, or use xdg-toplevel hints), fractional scaling (Qt 6 handles it; verify textures stay sharp), clipboard and drag-and-drop via Wayland data devices, file dialogs through `xdg-desktop-portal` (also needed for Flatpak).
+- Docs: user must be in `audio`/`pipewire` group, RT scheduling via rtkit, recommended PipeWire quantum (e.g. 128 @ 48 kHz ≈ 2.7 ms).
+- Integration: `.desktop` file, MIME type `application/x-musicbrew-project`.
 
 ---
 
-## 7. Quality, testing & performance
-- **Unit tests**: tempo math, quantise, region ops, serialization round-trips.
-- **Golden audio tests**: render fixtures offline, compare to reference within tolerance.
-- **Real-time safety**: sanitizers + custom allocator trap in audio callback in debug builds; xrun counter shown in the UI.
-- **Perf targets** (on your actual Pop!_OS machine): 32 tracks + 4 reverbs @ 256-sample buffer with < 50% CPU; cold start < 2 s; 10-min project opens < 3 s.
-- **Manual test script**: record → loop → edit → mix → export, run on each release; log latency/xruns.
-- **Crash safety**: autosave every 60 s, journal-based recovery on next launch.
-- CI: GitHub Actions (build, tests, clang-tidy, packaging smoke test).
+## 6. Sound: Luna/Mixbus-style analog engine
+
+Aim: tracks sound "finished" immediately, with warmth and glue like LUNA's console/tape and Harrison Mixbus's channel/bus saturation, but with a one-knob UI.
+
+**Per-channel strip** (on every track, always available, sensible defaults):
+Input trim → console-style channel saturation → EQ (4-band, shelves + sweepable mids) → compressor → gate/de-esser (optional) → pan/fader.
+
+**Mix bus & master:** console summing ("Console" buss processing), glue compressor, tape stage, final limiter.
+
+**Airwindows building blocks** (MIT; code is compiled into the engine, not hosted as separate plugins, which avoids plugin-format overhead and keeps the real-time path predictable). Candidates to evaluate by ear and CPU:
+- Console family (e.g. Console7/8 Channel & Buss, PurestConsole) for channel/bus console-style summing and saturation.
+- ToTape family for tape saturation, head bump and wow/flutter; Tape/Density/Channel for drive and colour.
+- Pressure/Pyewacket-type compressors, Capacitor/Mojo/Spiral-type colour units, Galactic/Verbity for reverb, plus others for EQ/dynamics.
+- Exact selection comes from an **A/B listening phase** (M2). We keep a table in `docs/dsp-selection.md` of plugin → role → CPU cost → decision.
+
+**Presentation:** "Analog" macro: *Console* (type/drive), *Tape* (amount/age), and per-channel *Warmth* knob. Advanced view reveals underlying parameters. UI visuals mirror hardware (tape reels spinning in a dock, console-style VU).
+
+**Engineering notes:**
+- Airwindows processors are compact `processReplacing`-style classes; wrap each in a `DspUnit` with parameter smoothing and double-precision support where available.
+- Quality: oversampling option, null tests against the original Airwindows plugins to prove our wrappers are bit-faithful (golden tests).
+- Licence compliance: keep the MIT notice and credit Chris Johnson / Airwindows in-app (About) and in `THIRD_PARTY.md`. A [community report](https://forum.hise.audio/user/fotisandstuff/posts) flagged some source headers reading "All rights reserved" despite the MIT statement; before shipping, verify the licence text per file in the Airwindows repo, and consider confirming with the author. Airwindows states [its code is free and open source under MIT](https://www.airwindows.com/everyconsole/), with attribution required.
+- Be honest in marketing: "inspired by" analog consoles/tape; don't use UA/Harrison trademarks or claim emulation of their products.
 
 ---
 
-## 8. Roadmap
+## 7. The Drummer (first feature)
+
+Goal: pick a drummer, hit play, hear a band-quality drum part that follows the song, with an interface a beginner understands in 10 seconds.
+
+**UI**
+- Drummer region on the timeline (resizable; sections like Intro/Verse/Chorus, per-region settings).
+- Editor drawer: **XY pad** (X: simple → complex; Y: soft → loud), **kit piece toggles** (kick, snare, hats, toms, cymbals, percussion), **Swing** slider, **Fills** amount, **Feel** (pushed/pulled/straight), **Follow** (lock kick/snare to a chosen audio/MIDI track), **Style** carousel (Rock, Pop, Funk, Indie, Hip-hop, Latin, Electronic…), and **Drummer** carousel (character presets).
+- Touch: XY pad is large, multi-touch friendly (two-finger fine mode), pad and fill buttons sized for fingers.
+
+**Engine**
+1. **Pattern library**: hand-authored (by us/CC0) MIDI grooves per style, each with complexity × intensity layers, fill variations and per-bar variation rules.
+2. **Groove generator**: picks patterns from the XY position, adds humanisation (velocity curves, micro-timing, ghost notes), tempo-aware, time-signature aware, deterministic seed so playback is repeatable.
+3. **Follow mode**: onset detection on the followed track, or MIDI note analysis, to align kicks/snares and adjust density; simple heuristics before anything fancy.
+4. **Sound**: multisampled kits (round-robin, velocity layers) through sfizz (SFZ), routed per piece to the channel strip, with per-piece level/pan and bleed-free mixing; free/CC0 or self-recorded kits; kit mix goes through the console/tape engine for glue.
+5. **Output**: drummer regions convert to editable MIDI at any time ("Convert to MIDI region") and can be bounced to audio.
+
+**Why first:** it makes a satisfying song in under a minute, exercises the whole stack (transport, sampler, mixer, analog engine, UI polish) and gives the Patreon an immediate "wow" hook.
+
+Content risks: sample licences (use CC0 or record our own; track in `assets/LICENSES.md`), pattern authoring effort (budget real time for musical quality).
+
+---
+
+## 8. Data, testing & performance
+- Project bundle `MySong.musicbrew/`: `project.json` + `Audio/` + `Samples/` + `Autosave/`; schema versioned with migrations.
+- Import: WAV, FLAC, MP3, OGG, AIFF, MIDI. Export: WAV, FLAC, MP3, OGG, MIDI.
+- Tests: unit (tempo math, region ops, serialization), golden audio (offline render vs reference; Airwindows null tests), drummer determinism tests.
+- RT safety: sanitizers and an allocator trap in debug audio callback; xrun counter in the UI; stress test harness (32 tracks, strips on all, 256-sample buffer).
+- Targets on your machine: 32 tracks with full strips + drummer < 50% CPU @ 256 samples, 0 xruns in a 10-minute soak; cold start < 2 s; UI at 60 fps on both Xorg and Wayland.
+- CI: GitHub Actions build + tests + packaging smoke test. Autosave every 60 s, journal recovery.
+
+---
+
+## 9. Roadmap (Drummer first)
 
 | Milestone | Scope | Exit criteria |
 |---|---|---|
-| **M0 Foundations** (wk 1–2) | CMake + JUCE skeleton, CI, audio device + PipeWire test, theme prototype (wood panel, knob, fader) | App window opens with skinned transport; sine plays with no xruns |
-| **M1 Engine core** (wk 3–6) | Transport, tempo map, audio tracks play/record, project save/load | Record a take, loop, save, reopen |
-| **M2 Timeline UI** (wk 7–10) | Track headers, regions, ruler, zoom, snap, undo/redo | Edit a 4-track song entirely by mouse |
-| **M3 MIDI & instruments** (wk 11–14) | Piano roll, sampler/synth, virtual keyboard | Play and record a piano part |
-| **M4 Mixer & FX** (wk 15–18) | Mixer drawer, built-in FX, Smart Controls, export | Mix and export a full song |
-| **M5 Loops & drummer** (wk 19–24) | Loop browser, time-stretch, Smart Drummer | Build a beat from scratch in 5 min |
-| **M6 Plugins, amps, polish** | LV2/CLAP, amp sim, onboarding, packaging | Public alpha `.deb`/Flatpak |
-
-Solo-developer pacing assumed; adjust as needed.
+| **M0 Foundations** | CMake + Qt6 skeleton, CI, PipeWire test, `Walnut & Glow` theme prototype (wood panel, knob, fader, meter, transport), `InputProfile` desktop/touch switch | Window runs on Xorg **and** Wayland; sine plays with no xruns; knob works with mouse and touch |
+| **M1 Engine core** | Transport, tempo map, audio tracks, project save/load | Record, loop, save, reopen |
+| **M2 Mixer & analog** | Channel strip, bus, Airwindows integration, A/B listening phase | Same recording sounds noticeably better with strip on; null tests pass |
+| **M3 Drummer MVP** | Sampler (sfizz), kit, 3 styles, XY pad, fills, region UI | Make a 3-minute drum arrangement in 2 min |
+| **M4 Drummer complete** | More styles/drummers, follow mode, convert-to-MIDI, kit mixer | Drummer follows a recorded guitar |
+| **M5 Timeline polish & export** | Editing, undo/redo, fades, export, templates | Full song end-to-end |
+| **M6 First Patreon build** | Packaging, onboarding, crash reporting, docs | .deb/Flatpak installs on clean Pop!_OS 24.04 |
+| **Next** | MIDI/piano roll, loops, LV2/CLAP, amps, touch refinement, automation | |
 
 ---
 
-## 9. Risks & mitigations
+## 10. Licensing & distribution
+
+**Short answer (not legal advice; get a lawyer before the first paid release):**
+- *Selling/Patreon-gating GPLv3 software is allowed.* GPL lets you charge for copies and access. The catch: anyone who receives the app also receives GPLv3 rights to the source and may legally redistribute it, so a paywall is a convenience/support/early-access model, not a technical or legal lock. Many projects do this successfully (early builds, support, extras, community).
+- *Going closed-source later:* **As sole copyright holder of your own code you can relicense it later** (e.g. release v2 proprietary or dual-license). Limits: (1) versions already released under GPL stay GPL for those who have them; (2) any **outside contributions** must come with a CLA or copyright assignment, or you cannot relicense them; (3) **GPL/AGPL dependencies** force the whole combined work to remain GPL — this is where JUCE (AGPLv3 or paid), Rubber Band (GPL or paid) and Guitarix (GPL) bite.
+- *Plan:* keep the dependency tree **permissive or LGPL** (Qt LGPL via dynamic linking, MIT Airwindows, BSD sfizz, MIT Signalsmith Stretch, ISC/MIT LV2/CLAP). Then you can choose GPLv3 now and still have clean options later: closed-source commercial, or dual-license, without paying for JUCE or rewriting.
+- Practical choice now: **license MusicBrew's own code under GPLv3 (or keep it private until launch; nothing forces publication before you distribute)**, require a CLA for any contributions, and keep a `THIRD_PARTY.md`. If you may go proprietary soon, consider not publishing source at all until you decide; you're not obliged to release source until you distribute binaries.
+- Qt LGPL obligations: dynamically link, ship licence text, allow users to relink/replace Qt (easy with Flatpak/.deb), avoid GPL-only Qt modules.
+- JUCE, if you ever choose it after all: paid tiers depend on revenue; check current terms on juce.com.
+
+---
+
+## 11. Risks & mitigations
 
 | Risk | Mitigation |
 |---|---|
-| Real-time glitches (xruns) | Strict RT rules, early stress tests, xrun UI indicator |
-| Skeuomorphic UI is slow/blurry | Vector drawing + cached 2× bitmap textures; OpenGL renderer; profile early (M0) |
-| Plugin crashes | Out-of-process scanning, later out-of-process hosting |
-| Scope creep | MVP frozen at M4; every other feature gated by roadmap |
-| Licensing (JUCE GPL, Rubber Band GPL) | App is GPLv3; document third-party licences; revisit if going commercial |
-| Copying Apple's look too closely | Reference layout/feel only; original artwork and name |
-| Sample/loop content | Start with CC0/CC-BY packs; track attribution in `assets/LICENSES.md` |
+| xruns | Strict RT rules, early soak tests, quantum tuning docs, UI xrun indicator |
+| Qt Quick perf in dense views | Custom scene-graph items; profile at M0; avoid heavy QML bindings per frame |
+| Wayland quirks (windows, DnD, scaling) | Test both sessions from M0; portals for dialogs; in-window panels |
+| Airwindows licence header ambiguity | Verify per-file, credit, consider asking the author |
+| Drummer sounds robotic | Real musician-authored patterns, humanisation, A/B review, user feedback loop |
+| Sample/kit licensing | CC0 or self-recorded only |
+| Scope creep | Roadmap gates; Drummer + record + mix before MIDI/loops |
+| Resemblance to UA/Harrison/Apple | Original artwork and names; "inspired by" only |
 
 ---
 
-## 10. Open questions (need your input)
-1. **Stack**: OK with C++/JUCE, or do you prefer Rust or Qt?
-2. **Name**: "Timber" is a placeholder — any preference?
-3. **License**: open-source (GPLv3) or private/closed for now?
-4. **Primary instruments**: guitar/vocals, keyboards, or electronic beats first? This decides whether M3 or the amp sim ships earlier.
-5. **Hardware**: what audio interface/MIDI keyboard do you have for testing? Which Pop!_OS version (22.04 vs 24.04/COSMIC)?
-6. **Scope pace**: aim for a quick vertical slice (record + play + wood UI) first, or full MVP?
-
----
-
-## 11. Immediate next steps
-1. Confirm stack/name/licence above.
-2. Scaffold repo: CMake, JUCE as submodule/FetchContent, `src/` layout, `.clang-format`, CI workflow.
-3. Build the **M0 "look & feel" prototype**: wood-panel window, transport bar, one knob, one fader, one meter — validate the aesthetic before building features.
-4. Spike: PipeWire/JACK audio device selection and a 2.7 ms-latency monitor passthrough on your machine.
+## 12. Next steps
+1. Approve revised stack (Qt 6 + custom engine) — see message.
+2. Scaffold repo: CMake, Qt6, engine skeleton, CI.
+3. M0 prototype: skinned window with transport, knob, fader, meter, touch/desktop profile toggle; PipeWire sine/passthrough test; run on Xorg and Wayland.
+4. Start collecting drummer pattern/sample sources and write `docs/dsp-selection.md`.
