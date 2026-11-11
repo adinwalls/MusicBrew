@@ -1,9 +1,9 @@
 #!/usr/bin/env python3
-"""Minimal listening renderer: plays groove events through the CC0
-Virtuosity Drums samples (Versilian Studios / Karoryfer). Not the real
+"""Minimal listening renderer: plays groove events through a CC0 kit,
+either Big Rusty Drums (Karoryfer) or Virtuosity Drums (Versilian). Not the real
 engine; it exists so grooves can be auditioned before the app does.
 
-    python3 render.py <groove-dir> <virtuosity_drums-dir> --drummer drummer1 \
+    python3 render.py <groove-dir> <kit-dir> --drummer drummer1 \
         --style rock --loud 0.8 --complex 0.3 --out demo.wav
 """
 import argparse, glob, os, re, subprocess, wave, collections
@@ -11,17 +11,34 @@ import numpy as np
 from groove import generate
 
 SR = 48000
-MICS = {'oh': 1.0, 'kickmic': 0.9, 'snaremic': 0.8, 'room': 0.5}
-# Dataset (Roland TD-11) note -> (sample folder, articulation)
-MAP = {36: ('kick', 'snon'), 38: ('snare', 'center'), 40: ('snare', 'rimshot'),
-       37: ('snare', 'crossstick'), 48: ('htom', 'center'), 50: ('htom', 'center'),
-       45: ('ltom', 'halfopen'), 47: ('ltom', 'halfopen'), 43: ('ltom', 'center'),
-       58: ('ltom', 'center'), 46: ('hh', 'open'), 26: ('hh', 'open'),
-       42: ('hh', 'closed'), 22: ('hh', 'closed'), 44: ('hh', 'pedal'),
-       49: ('crash', 'crash'), 57: ('crash', 'crash'), 55: ('crash', 'sizzle'),
-       52: ('crash', 'sizzle'), 51: ('ride', 'ride'), 59: ('ride', 'ride'),
-       53: ('ride', 'bell')}
+# Dataset (Roland TD-11) note -> kit piece, used by both kits below.
+ROLE = {36: 'kick', 38: 'snare', 40: 'rimshot', 37: 'sidestick',
+        48: 'tom_hi', 50: 'tom_hi', 45: 'tom_mid', 47: 'tom_mid', 43: 'tom_lo', 58: 'tom_lo',
+        46: 'hat_open', 26: 'hat_open', 42: 'hat_closed', 22: 'hat_closed', 44: 'hat_pedal',
+        49: 'crash', 57: 'crash', 55: 'crash2', 52: 'crash2',
+        51: 'ride', 59: 'ride', 53: 'ride_bell'}
+
+# Virtuosity Drums (jazz): Samples/<mic>/<folder>/<mic>_<folder>_<artic>_vlN[_rrM].flac
+VIRT = {'kick': ('kick', 'snon'), 'snare': ('snare', 'center'), 'rimshot': ('snare', 'rimshot'),
+        'sidestick': ('snare', 'crossstick'), 'tom_hi': ('htom', 'center'),
+        'tom_mid': ('ltom', 'halfopen'), 'tom_lo': ('ltom', 'center'),
+        'hat_open': ('hh', 'open'), 'hat_closed': ('hh', 'closed'), 'hat_hard': ('hh', 'half'),
+        'hat_pedal': ('hh', 'pedal'), 'crash': ('crash', 'crash'), 'crash2': ('crash', 'sizzle'),
+        'ride': ('ride', 'ride'), 'ride_bell': ('ride', 'bell')}
+VIRT_MICS = {'oh': 1.0, 'kickmic': 0.9, 'snaremic': 0.8, 'room': 0.5}
+
+# Big Rusty Drums (rock): Samples/<drum>/<artic>/<mic>/<file>, same file name per mic.
+RUSTY = {'kick': ('kick_24', 'kick'), 'snare': ('snare_14', 'center'),
+         'rimshot': ('snare_14', 'rimshot'), 'sidestick': ('snare_14', 'sidestick'),
+         'tom_hi': ('tom_14', 'center'), 'tom_mid': ('tom_15', 'center'),
+         'tom_lo': ('tom_18', 'center'), 'hat_open': ('hihat_14', 'open'),
+         'hat_closed': ('hihat_14', 'cl'), 'hat_hard': ('hihat_14', 'lc'),
+         'hat_pedal': ('hihat_14', 'chik'), 'crash': ('crash_17', 'cr'),
+         'crash2': ('crash_sizzle_17', 'cr'), 'ride': ('ride_22', 'rd'),
+         'ride_bell': ('ride_22', 'bl')}
+RUSTY_MICS = {'kick': 1.0, 'top': 1.0, 'cl': 1.0, 'btm': 0.5, 'oh': 0.8, 'sn': 0.25}
 _cache = {}
+VL = re.compile(r'_vl(\d+)(?:_rr(\d+))?\.flac$')
 
 
 def decode(path):
@@ -32,13 +49,26 @@ def decode(path):
     return _cache[path]
 
 
-def layers(kit, folder, artic):
-    """{velocity_layer: [round-robin file suffixes]} read from the overhead mic."""
-    out = collections.defaultdict(list)
-    for f in glob.glob(os.path.join(kit, 'Samples', 'oh', folder, f'oh_{folder}_{artic}_vl*.flac')):
-        m = re.search(r'_vl(\d+)(?:_rr(\d+))?\.flac$', f)
-        out[int(m.group(1))].append(os.path.basename(f)[3:])   # strip "oh_"
-    return {k: sorted(v) for k, v in out.items()}
+def voices(kit, role):
+    """{velocity_layer: [[(file, gain) per mic] per round robin]} for one kit piece."""
+    out = collections.defaultdict(lambda: collections.defaultdict(list))
+    if os.path.exists(os.path.join(kit, 'Big Rusty Drums.bank.xml')):
+        if role not in RUSTY:
+            return {}
+        drum, artic = RUSTY[role]
+        for d in glob.glob(os.path.join(kit, 'Samples', drum, artic, '*')):
+            g = RUSTY_MICS.get(os.path.basename(d))
+            for f in glob.glob(os.path.join(d, '*.flac')) if g else []:
+                m = VL.search(f)
+                if m:
+                    out[int(m.group(1))][int(m.group(2) or 1)].append((f, g))
+    else:
+        folder, artic = VIRT[role]
+        for mic, g in VIRT_MICS.items():
+            for f in glob.glob(os.path.join(kit, 'Samples', mic, folder, f'{mic}_{folder}_{artic}_vl*.flac')):
+                m = VL.search(f)
+                out[int(m.group(1))][int(m.group(2) or 1)].append((f, g))
+    return {vl: [rrs[k] for k in sorted(rrs)] for vl, rrs in out.items()}
 
 
 def render(events, bpm, kit, tail=3.0, normalize=True):
@@ -47,31 +77,32 @@ def render(events, bpm, kit, tail=3.0, normalize=True):
     mix = np.zeros((total, 2), np.float32)
     lay, rr, pending = {}, collections.Counter(), None
     for pos, note, vel in events:
-        if note not in MAP:
+        role = ROLE.get(note)
+        if role is None:
             continue
-        folder, artic = MAP[note]
-        if artic == 'closed' and vel >= 108:
-            artic = 'half'                           # hard hats open up a little
-        key = (folder, artic)
-        if key not in lay:
-            lay[key] = layers(kit, folder, artic)
-        L = lay[key]
+        if role == 'hat_closed' and vel >= 108:
+            role = 'hat_hard'                        # hard hats open up a little
+        if role not in lay:
+            lay[role] = voices(kit, role)
+        L = lay[role]
         if not L:
             continue
         n = max(L)
         x = (vel / 127.0) * n
         li = min(n, max(1, int(np.ceil(x))))
+        while li not in L:
+            li -= 1
         gain = 0.75 + 0.25 * (x - (li - 1))         # small move inside a layer
-        name = L[li][rr[key] % len(L[li])]; rr[key] += 1
+        mics = L[li][rr[role] % len(L[li])]; rr[role] += 1
         start = int(pos * spb * SR)
         hit = np.zeros((0, 2), np.float32)
-        for mic, g in MICS.items():
-            p = os.path.join(kit, 'Samples', mic, folder, f'{mic}_{name}')
-            if os.path.exists(p):
-                s = decode(p) * g
-                if len(s) > len(hit):
-                    hit = np.vstack([hit, np.zeros((len(s) - len(hit), 2), np.float32)])
-                hit[:len(s)] += s
+        for path, g in mics:
+            s = decode(path) * g
+            if len(s) > len(hit):
+                hit = np.vstack([hit, np.zeros((len(s) - len(hit), 2), np.float32)])
+            hit[:len(s)] += s
+        folder = 'hh' if role.startswith('hat') else role
+        artic = 'open' if role == 'hat_open' else role
         hit = hit[:total - start] * gain
         if folder == 'hh':
             if pending is not None:                  # closing the hat chokes an open one

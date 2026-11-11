@@ -258,6 +258,13 @@ Verify the licence file inside each download before shipping; keep `assets/LICEN
 
 **Engine reference:** DrumGizmo (LGPL engine) is worth studying for humanisation and multi-mic bleed, but we build our own on sfizz.
 
+### 7.2 Drummer model (validated by ear in the prototype, `tools/drummer/`)
+- **One groove, graded.** A drummer's groove is a base phrase of their real playing. *Complexity* thins it: hats and ride lose 16ths then 8ths; kick and snare lose the hits that drummer plays least in their own simple bars. *Loudness* is absolute dynamics (soft taps to full hits) keeping the drummer's accent-to-ghost shape, plus articulation changes at the top (rimshots, crash, looser hats). Picking unrelated performances per slider position did not feel like a scale and was dropped.
+- **Moods.** Each drummer gets several base grooves ("moods"); each mood is mapped on the same loudness × complexity scale. More source grooves per drummer = more moods. Base takes are chosen near the song tempo.
+- **Kit pieces on and off.** The user can remove any piece (for example no snare) and add pieces the drummer did not play (shaker, tambourine, claps). Removal is a filter on the groove. Added percussion needs its own patterns, generated to follow the groove's subdivision and the same two sliders, and its own samples.
+- **Still to build:** fills and section changes, going busier than the base phrase, percussion add-ons, more styles, then the real engine (sfizz) in the app.
+- Listening kits: Big Rusty Drums (rock) and Virtuosity Drums (jazz), both CC0.
+
 ---
 
 ## 8. Data, testing & performance

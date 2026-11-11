@@ -145,7 +145,7 @@ def base_phrase(bars, bpm, seed):
             if ok < PHRASE:
                 continue
             rich = np.mean([b['complex'] for b in run])
-            cands.append((rich - 0.6 * abs(np.log2(run[0]['bpm'] / bpm)), f, start, run))
+            cands.append((rich - 1.5 * abs(np.log2(run[0]['bpm'] / bpm)), f, start, run))
     if not cands:
         raise SystemExit('no standard backbeat groove found for this drummer and style')
     cands.sort(key=lambda c: -c[0])

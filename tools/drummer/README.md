@@ -22,5 +22,6 @@ Intensity is each bar's energy (sum of velocity/127 per beat) ranked within its 
 `groove.py` takes one rich 4-bar phrase of the drummer's real playing as a base; `--complex` thins it
 (dropping the hits that drummer plays least in their simple bars) and `--loud` sets absolute dynamics
 and articulations. `render.py` is a
-listening aid only (needs ffmpeg and the CC0 Virtuosity Drums kit:
+listening aid only (needs ffmpeg and a CC0 kit: Big Rusty Drums,
+https://github.com/sfzinstruments/karoryfer.big-rusty-drums, or Virtuosity Drums,
 https://github.com/sfzinstruments/virtuosity_drums); the app will use sfizz.
