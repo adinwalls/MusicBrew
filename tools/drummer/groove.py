@@ -4,13 +4,16 @@
     python3 groove.py <groove-dir> --drummer drummer1 --style rock \
         --loud 0.8 --complex 0.3 --bars 8 --bpm 110 --out groove.mid
 
---loud and --complex are 0..1 positions on that drummer's own range for
-that style (0 = their softest / simplest bars, 1 = their loudest / busiest).
+One groove, graded: a rich 4-bar phrase of the drummer's real playing is the
+base. --complex (0..1) thins it, dropping the hits this drummer is least
+likely to play in their own simple bars. --loud (0..1) sets absolute
+dynamics (soft taps to full hits) and swaps articulations (rimshots, crash).
+Timing and accent shape stay the drummer's own.
 """
 import argparse, csv, os, random, collections
 import numpy as np
 import mido
-from analyze_gmd import load_hits, bar_features
+from analyze_gmd import load_hits, bar_features, PIECE
 
 PHRASE = 4  # bars taken together from one performance, to keep it musical
 
@@ -101,11 +104,114 @@ def write_midi(events, bpm, path, tpb=480):
     mid.save(path)
 
 
-def generate(root, drummer, style, loud, cx, n_bars=8, bpm=None, seed=1):
+METRIC = {0: 1.0, 8: 0.9, 4: 0.8, 12: 0.8, 2: 0.5, 6: 0.5, 10: 0.5, 14: 0.5}
+KEEPERS = ('hat_closed', 'ride')
+
+
+def slot_prior(bars):
+    """How often this drummer plays each (piece, 16th slot) in their simple bars."""
+    simple = [b for b in bars if b['complex'] < 0.3] or bars
+    c = collections.Counter()
+    for b in simple:
+        for key in {(PIECE[n], int(round(rel * 4)) % 16) for rel, n, v in b['raw']}:
+            c[key] += 1
+    return {k: v / len(simple) for k, v in c.items()}
+
+
+def base_phrase(bars, bpm, seed):
+    """A rich, standard groove: backbeat snare, kick, steady hat or ride."""
+    by_file = collections.defaultdict(dict)
+    for b in bars:
+        by_file[b['file']][b['bar']] = b
+    cands = []
+    for f, d in by_file.items():
+        for start in d:
+            run = [d.get(start + i) for i in range(PHRASE)]
+            if None in run:
+                continue
+            ok = 0
+            for b in run:
+                sl = collections.defaultdict(set); n = collections.Counter()
+                for rel, note, v in b['raw']:
+                    p = PIECE[note]; n[p] += 1
+                    if v >= 45:
+                        sl[p].add(int(round(rel * 4)) % 16)
+                keeper = max(n[k] for k in KEEPERS)
+                quarters = max(len(sl[k] & {0, 4, 8, 12}) for k in KEEPERS)
+                if ({4, 12} <= sl['snare'] and len(sl['snare']) <= 4 and n['kick'] >= 2
+                        and keeper >= 7 and quarters >= 3
+                        and n['tom'] == 0 and n['crash'] <= 1):
+                    ok += 1
+            if ok < PHRASE:
+                continue
+            rich = np.mean([b['complex'] for b in run])
+            cands.append((rich - 0.6 * abs(np.log2(run[0]['bpm'] / bpm)), f, start, run))
+    if not cands:
+        raise SystemExit('no standard backbeat groove found for this drummer and style')
+    cands.sort(key=lambda c: -c[0])
+    return random.Random(seed).choice(cands[:3])[3]
+
+
+def thin(run, prior, cx):
+    """Keep the most essential hits of each kit piece; cx=1 keeps everything.
+    Hats and ride thin by subdivision (16ths go first, then 8ths); kick and
+    snare lose the hits this drummer plays least in their simple bars."""
+    frac = 0.3 + 0.7 * cx
+    out = []
+    for i, b in enumerate(run):
+        groups = collections.defaultdict(list)
+        for rel, note, v in b['raw']:
+            p, slot = PIECE[note], int(round(rel * 4)) % 16
+            g = 'keeper' if p in KEEPERS or p.startswith('hat') else p
+            core = ((p == 'snare' and slot in (4, 12) and v >= 45)
+                    or (p == 'kick' and slot == 0) or (g == 'keeper' and slot % 4 == 0))
+            m = METRIC.get(slot, 0.25)
+            if slot % 4 == 0:
+                m = 1.0 if g == 'keeper' else m
+            imp = (m + 0.1 * v / 127) if g == 'keeper' else (
+                0.5 * m + 0.3 * v / 127 + prior.get((p, slot), 0.0))
+            groups[g].append((3.0 if core else imp, rel, note, v))
+        for g, scored in groups.items():
+            scored.sort(key=lambda x: -x[0])
+            n_core = sum(1 for x in scored if x[0] == 3.0)
+            keep = max(n_core, int(round(len(scored) * frac)))
+            if g in ('tom', 'crash', 'sidestick') and cx < 0.5:
+                keep = n_core                      # decorations only when busy
+            out += [(i * 4 + rel, note, v) for _, rel, note, v in scored[:keep]]
+    return sorted((max(0.0, p), n, v) for p, n, v in out)
+
+
+def dynamics(events, loud):
+    """Absolute loudness: scale each piece so its accents land on a target,
+    keeping the drummer's own accent-to-ghost shape."""
+    target = 42 + 85 * loud                      # velocity of a full accent
+    by = collections.defaultdict(list)
+    for _, n, v in events:
+        by[PIECE[n]].append(v)
+    p90 = {p: np.percentile(v, 90) for p, v in by.items()}
+    trim = {'hat_closed': 0.82, 'ride': 0.82, 'hat_pedal': 0.6}   # timekeepers sit under
+    out = []
+    for pos, n, v in events:
+        p = PIECE[n]
+        nv = int(np.clip(v / p90[p] * target * trim.get(p, 1.0), 6, 127))
+        slot = int(round(pos * 4)) % 16
+        if p == 'snare' and n == 38 and loud >= 0.75 and slot in (4, 12) and nv >= 100:
+            n = 40                               # rimshot on the backbeat
+        out.append((pos, n, nv))
+    if loud >= 0.7:                              # crash into the phrase
+        out = [(pos, n, v) for pos, n, v in out
+               if not (pos < 0.12 and PIECE[n] in KEEPERS)]
+        out.append((0.0, 49, int(min(127, target))))
+    return sorted(out)
+
+
+def generate(root, drummer, style, loud, cx, n_bars=4, bpm=None, seed=1):
     bars = load_bars(root, drummer, style)
     bpm = bpm or float(np.median([b['bpm'] for b in bars]))
-    sel = pick(bars, loud, cx, n_bars, bpm, seed)
-    return to_events(sel), bpm, sel, len(bars)
+    run = base_phrase(bars, bpm, seed)
+    reps = [run[i % len(run)] for i in range(n_bars)]
+    ev = dynamics(thin(reps, slot_prior(bars), cx), loud)
+    return ev, bpm, reps, len(bars)
 
 
 if __name__ == '__main__':
@@ -114,10 +220,10 @@ if __name__ == '__main__':
     ap.add_argument('--style', default='rock')
     ap.add_argument('--loud', type=float, default=0.5)
     ap.add_argument('--complex', type=float, default=0.5, dest='cx')
-    ap.add_argument('--bars', type=int, default=8); ap.add_argument('--bpm', type=float)
+    ap.add_argument('--bars', type=int, default=4); ap.add_argument('--bpm', type=float)
     ap.add_argument('--seed', type=int, default=1); ap.add_argument('--out', default='groove.mid')
     a = ap.parse_args()
     ev, bpm, sel, n = generate(a.root, a.drummer, a.style, a.loud, a.cx, a.bars, a.bpm, a.seed)
     write_midi(ev, bpm, a.out)
-    print(f'{a.out}: {len(ev)} hits, {a.bars} bars at {bpm:g} bpm, from {n} source bars; '
-          f'got loud {np.mean([b["loud"] for b in sel]):.2f}, complex {np.mean([b["complex"] for b in sel]):.2f}')
+    print(f'{a.out}: {len(ev)} hits, {a.bars} bars at {bpm:g} bpm; base phrase from '
+          f'{sel[0]["file"]} ({sel[0]["bpm"]:g} bpm)')

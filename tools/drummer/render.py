@@ -50,6 +50,8 @@ def render(events, bpm, kit, tail=3.0, normalize=True):
         if note not in MAP:
             continue
         folder, artic = MAP[note]
+        if artic == 'closed' and vel >= 108:
+            artic = 'half'                           # hard hats open up a little
         key = (folder, artic)
         if key not in lay:
             lay[key] = layers(kit, folder, artic)
@@ -105,10 +107,9 @@ if __name__ == '__main__':
     ap.add_argument('--drummer', default='drummer1'); ap.add_argument('--style', default='rock')
     ap.add_argument('--loud', type=float, default=0.5)
     ap.add_argument('--complex', type=float, default=0.5, dest='cx')
-    ap.add_argument('--bars', type=int, default=8); ap.add_argument('--bpm', type=float)
+    ap.add_argument('--bars', type=int, default=4); ap.add_argument('--bpm', type=float)
     ap.add_argument('--seed', type=int, default=1); ap.add_argument('--out', default='demo.wav')
     a = ap.parse_args()
     ev, bpm, sel, n = generate(a.root, a.drummer, a.style, a.loud, a.cx, a.bars, a.bpm, a.seed)
     save_wav(render(ev, bpm, a.kit), a.out)
-    print(f'{a.out}: {len(ev)} hits at {bpm:g} bpm; loud {np.mean([b["loud"] for b in sel]):.2f}, '
-          f'complex {np.mean([b["complex"] for b in sel]):.2f}')
+    print(f'{a.out}: {len(ev)} hits at {bpm:g} bpm')
