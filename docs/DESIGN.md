@@ -1,6 +1,6 @@
 # MusicBrew — Design Plan
 
-Status: draft v0.2. Target OS: Pop!_OS 24.04 LTS (PipeWire; GNOME on Xorg today, Wayland-first by design). Goal: an easy-to-use, GarageBand-style DAW with Luna/Mixbus-grade analog sound, a warm wood-and-glow interface, a great auto-drummer, and a UI that works on desktop and touch screens alike.
+Status: draft v0.3. Target OS: Pop!_OS 24.04 LTS (PipeWire; GNOME on Xorg today, Wayland-first by design). Goal: an easy-to-use, GarageBand-style DAW with Luna/Mixbus-grade analog sound, a warm wood-and-glow interface, a great auto-drummer, and a UI that works on desktop and touch screens alike.
 
 Changes from v0.1: renamed to MusicBrew; **stack changed from JUCE to Qt 6 + custom C++ engine** (see §5.1); added analog/saturation engine (§6), touch mode (§4.4), licensing plan (§10); roadmap re-ordered so the **Drummer ships first** (§9).
 
@@ -79,12 +79,22 @@ Flex-time, score view, controller mapping, Flatpak/.deb releases, optional VST3 
 - Safe defaults: master limiter on, clip LED, takes stack instead of overwriting.
 - Accessibility: HiDPI scaling 100–300%, colour-blind-safe region palette, full keyboard navigation, Qt accessibility labels.
 
-### 4.3 Visual style: "Walnut & Glow"
-- **Structure from GarageBand:** warm wood end-cheeks and panel trim in walnut/maple, brushed-aluminium transport, felt-dark timeline, amber LCD readouts.
-- **Polish from LUNA:** deep charcoal glass surfaces, soft specular gradients, glowing meters and indicator rings, hardware-accurate faders/knobs with real depth, smooth easing and subtle light bloom, tidy information density. (Aesthetic reference only; original artwork, no UA assets or trade dress.)
-- Regions: audio = teal/blue, MIDI = amber, drummer = copper/purple; waveforms with soft gradient.
-- Controls: chunky knobs with lit ring, brass-capped faders, VU needle (switchable to LED bar), toggle switches with depth.
-- Rendering: Qt Quick scene graph (GPU), vector shapes + shaders for glow/bevel, tileable 2× wood textures; 9-slice for resizable panels. Skin lives in one **Theme** layer (colors, fonts, assets, knob/fader components) so it can be iterated without touching logic. Dark "Walnut" and light "Maple" variants.
+### 4.3 Visual style: the Copper pair (decided)
+Two themes that read as one product, plus **Auto** (follows the desktop light/dark setting). Demo canvas: "Copper pair · Dark / Light".
+
+| | Dark: **Copper Kettle** | Light: **Copper Daylight** |
+|---|---|---|
+| Side strips (left and right only, ~32 px, no top/bottom frame) | Riveted copper plate | Ash wood |
+| Panels | Bottle-green interior | Clean off-white ceramic |
+| Accent | Amber `#FFB22E` | Copper-orange `#C96A2B` |
+| LCD | Dark green sight-glass, amber digits | Same |
+| Knob caps | Brass | Brass |
+
+Shared threads: region colours (drummer = copper, audio = teal, MIDI = hop green), 10 px corner radius, same control shapes, translucent plastic record button (glows red when armed, flashes while recording).
+
+- **Type:** Poppins (SIL OFL 1.1, bundle with licence text) for UI; hardware labels are small uppercase Poppins, widely tracked (Poppins has no true small caps). LCD font still open: Share Tech Mono placeholder vs DSEG7 seven-segment (both OFL). Poppins covers Latin + Devanagari only; add a fallback font if we localise.
+- **Rendering:** Qt Quick scene graph, vector shapes + shaders for glow/bevel, tileable 2× textures (copper plate, ash grain), 9-slice panels. Every colour/material comes from the **Theme** layer; no hard-coded colours anywhere. Screenshot tests per theme.
+- Earlier explorations (Walnut & Glow, Graphite, Studio White, Midnight Phosphor) stay on the canvas for reference only. All artwork original; LUNA/GarageBand are references for feel, not sources.
 
 ### 4.4 Touch mode
 Principle: **one codebase, two interaction profiles**, switched by setting (Preferences → Input: *Auto / Mouse & keyboard / Touch*). Auto switches when touch events dominate or a device is detected as a tablet/convertible; always user-overridable. Desktop density and shortcuts are never reduced.
@@ -173,6 +183,7 @@ Document model (single source of truth): `Project → Tracks → Regions → Eve
 - Run Qt with `QT_QPA_PLATFORM=wayland;xcb` fallback; test on **both** your current Xorg session and a Wayland session (and COSMIC when available). Nothing in the app may depend on X11 APIs (no global key grabs, no window-position tricks, no `xdotool`-style hacks).
 - Audio is independent of the display server (PipeWire), so audio behaviour is identical on Xorg/Wayland.
 - Wayland caveats to design around: no absolute window positioning (use in-window panels instead of floating plugin windows where possible, or use xdg-toplevel hints), fractional scaling (Qt 6 handles it; verify textures stay sharp), clipboard and drag-and-drop via Wayland data devices, file dialogs through `xdg-desktop-portal` (also needed for Flatpak).
+- **Test matrix:** desktop = Pop!_OS 24.04, GNOME on Xorg; laptop = GNOME on Wayland; Ayaneo 2S = Bazzite (Fedora, Wayland, Flatpak) for the touch profile. COSMIC later.
 - Docs: user must be in `audio`/`pipewire` group, RT scheduling via rtkit, recommended PipeWire quantum (e.g. 128 @ 48 kHz ≈ 2.7 ms).
 - Integration: `.desktop` file, MIME type `application/x-musicbrew-project`.
 
@@ -223,6 +234,30 @@ Goal: pick a drummer, hit play, hear a band-quality drum part that follows the s
 
 Content risks: sample licences (use CC0 or record our own; track in `assets/LICENSES.md`), pattern authoring effort (budget real time for musical quality).
 
+### 7.1 Drum content sources (licence-checked for a closed-source commercial app)
+
+**Kits (samples), played through sfizz:**
+
+| Kit | Character | Licence | Use |
+|---|---|---|---|
+| Virtuosity Drums (Versilian Studios / Karoryfer) | Contemporary jazz, sticks, six mixable mic positions, GM-compatible | CC0 | Yes — primary "natural" kit |
+| Big Rusty Drums (Karoryfer) | Oversized 1980s rock kit | CC0 | Yes — rock drummer |
+| Swirly Drums (Karoryfer) | Brushes, punk/indie, odd percussion (~4,500 samples) | CC0 | Yes — indie/brush drummer |
+| Unruly Drums, Frankensnare (Karoryfer) | Lo-fi / character | CC0 | Yes — colour kits |
+| SM Drums | Deeply sampled acoustic kit | Listed as public domain; verify the file in the download | Probably, after checking |
+| DRSKit, MuldjordKit (DrumGizmo) | Multi-mic rock / metal | CC BY 4.0 | Yes, with credit in About |
+| CrocellKit (DrumGizmo) | Metal | Not confirmed | Check before use |
+| AVL Drumkits, Salamander Drumkit | Good general kits | CC BY-SA 3.0 | Avoid: share-alike is a risk for a closed app |
+
+Verify the licence file inside each download before shipping; keep `assets/LICENSES.md`. Electronic kits (808/909 style): synthesize our own or record/commission; don't use sample packs of unclear origin.
+
+**Grooves (the "personality"):**
+- **Groove MIDI Dataset** (Google Magenta, CC BY 4.0): 13.6 h, 1,150 MIDI files, 22,000+ bars from 10 drummers (80%+ professional), tagged with style, tempo and an anonymised drummer ID. Real velocity and micro-timing. Use: (a) seed pattern library per style, (b) extract per-drummer "feel" profiles (push/pull per kit piece, velocity curves, ghost-note and fill habits) that become our drummer personalities. Requires attribution.
+- Hand-authored patterns on top for arrangement logic (intro/verse/chorus, fills into section changes) and for styles the dataset is thin on.
+- Later option: a small learned humanisation model trained on the dataset; start with statistics, not ML.
+
+**Engine reference:** DrumGizmo (LGPL engine) is worth studying for humanisation and multi-mic bleed, but we build our own on sfizz.
+
 ---
 
 ## 8. Data, testing & performance
@@ -256,7 +291,7 @@ Content risks: sample licences (use CC0 or record our own; track in `assets/LICE
 - *Selling/Patreon-gating GPLv3 software is allowed.* GPL lets you charge for copies and access. The catch: anyone who receives the app also receives GPLv3 rights to the source and may legally redistribute it, so a paywall is a convenience/support/early-access model, not a technical or legal lock. Many projects do this successfully (early builds, support, extras, community).
 - *Going closed-source later:* **As sole copyright holder of your own code you can relicense it later** (e.g. release v2 proprietary or dual-license). Limits: (1) versions already released under GPL stay GPL for those who have them; (2) any **outside contributions** must come with a CLA or copyright assignment, or you cannot relicense them; (3) **GPL/AGPL dependencies** force the whole combined work to remain GPL — this is where JUCE (AGPLv3 or paid), Rubber Band (GPL or paid) and Guitarix (GPL) bite.
 - *Plan:* keep the dependency tree **permissive or LGPL** (Qt LGPL via dynamic linking, MIT Airwindows, BSD sfizz, MIT Signalsmith Stretch, ISC/MIT LV2/CLAP). Then you can choose GPLv3 now and still have clean options later: closed-source commercial, or dual-license, without paying for JUCE or rewriting.
-- Practical choice now: **license MusicBrew's own code under GPLv3 (or keep it private until launch; nothing forces publication before you distribute)**, require a CLA for any contributions, and keep a `THIRD_PARTY.md`. If you may go proprietary soon, consider not publishing source at all until you decide; you're not obliged to release source until you distribute binaries.
+- **Decision:** private repo, proprietary/closed-source path kept open. No GPL/AGPL or share-alike dependencies or content; permissive, LGPL (dynamically linked), CC0 and CC BY only. CLA for any outside contributions. Keep `THIRD_PARTY.md` (code, fonts) and `assets/LICENSES.md` (samples, grooves).
 - Qt LGPL obligations: dynamically link, ship licence text, allow users to relink/replace Qt (easy with Flatpak/.deb), avoid GPL-only Qt modules.
 - JUCE, if you ever choose it after all: paid tiers depend on revenue; check current terms on juce.com.
 
