@@ -79,8 +79,8 @@ Flex-time, score view, controller mapping, Flatpak/.deb releases, optional VST3 
 - Safe defaults: master limiter on, clip LED, takes stack instead of overwriting.
 - Accessibility: HiDPI scaling 100–300%, colour-blind-safe region palette, full keyboard navigation, Qt accessibility labels.
 
-### 4.3 Visual style: two themes plus Auto (locked)
-Light = **Studio White**, Dark = **Copper Kettle**, plus **Auto**, which follows the desktop's light/dark setting (GNOME/COSMIC colour-scheme via xdg-desktop-portal; Qt 6 `QStyleHints::colorScheme`). Default: Auto. Demo canvas board: "Locked themes".
+### 4.3 Visual style: two themes (locked)
+Light = **Studio White**, Dark = **Copper Kettle**. The user picks one in Preferences; there is **no Auto mode**, because the two themes deliberately differ (region colours, radius) and should not swap underneath the user. Default: Copper Kettle. Each theme is kept exactly as designed. Demo canvas board: "Locked themes".
 
 | | Light: **Studio White** | Dark: **Copper Kettle** |
 |---|---|---|
@@ -92,7 +92,7 @@ Light = **Studio White**, Dark = **Copper Kettle**, plus **Auto**, which follows
 | Regions | Drummer orange-red, audio blue | Drummer copper, audio teal |
 | Corner radius | 6 px | 10 px |
 
-Shared in both: layout, Poppins, control shapes, the translucent plastic record button (glows red when armed, flashes while recording), meter colours.
+Not harmonised on purpose: each theme keeps its own region colours and radius. Shared in both: layout, Poppins, control shapes, the translucent plastic record button (glows red when armed, flashes while recording), meter colours.
 
 - **Type:** Poppins (SIL OFL 1.1, bundle with licence text) for UI; hardware labels are small uppercase Poppins, widely tracked (Poppins has no true small caps). LCD font still open: Share Tech Mono placeholder vs DSEG7 seven-segment (both OFL). Poppins covers Latin + Devanagari only; add a fallback font if we localise.
 - **Rendering:** Qt Quick scene graph, vector shapes + shaders for glow/bevel, tileable 2x textures (ash grain, copper plate with rivets), 9-slice panels. Every colour and material comes from the **Theme** layer; no hard-coded colours anywhere. Screenshot tests per theme.
