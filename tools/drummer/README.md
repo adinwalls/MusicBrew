@@ -25,3 +25,11 @@ and articulations. `render.py` is a
 listening aid only (needs ffmpeg and a CC0 kit: Big Rusty Drums,
 https://github.com/sfzinstruments/karoryfer.big-rusty-drums, or Virtuosity Drums,
 https://github.com/sfzinstruments/virtuosity_drums); the app will use sfizz.
+
+## Auditioning moods
+
+    python3 candidates.py groove <kit-dir|808> rock out
+
+Lists candidate base grooves (4 bars from a take, one to three per take) and renders each as
+recorded. `audition/rock_candidates.json` is the current rock list (221 grooves); each id is
+`<drummer>-<take>-<start bar>` and maps back to the dataset file and bar.
