@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Minimal listening renderer: plays groove events through a CC0 kit,
-either Big Rusty Drums (Karoryfer) or Virtuosity Drums (Versilian). Not the real
+either Big Rusty Drums (Karoryfer) or Virtuosity Drums (Versilian), or
+through the built-in 808-style synth (pass 808 as the kit). Not the real
 engine; it exists so grooves can be auditioned before the app does.
 
     python3 render.py <groove-dir> <kit-dir> --drummer drummer1 \
@@ -9,6 +10,7 @@ engine; it exists so grooves can be auditioned before the app does.
 import argparse, glob, os, re, subprocess, wave, collections
 import numpy as np
 from groove import generate
+import synth808
 
 SR = 48000
 # Dataset (Roland TD-11) note -> kit piece, used by both kits below.
@@ -71,6 +73,29 @@ def voices(kit, role):
     return {vl: [rrs[k] for k in sorted(rrs)] for vl, rrs in out.items()}
 
 
+def sampled(kit, role, vel, lay, rr):
+    """One sampled hit: pick the velocity layer and next round robin, sum the mics."""
+    if role not in lay:
+        lay[role] = voices(kit, role)
+    L = lay[role]
+    if not L:
+        return None, 1.0
+    n = max(L)
+    x = (vel / 127.0) * n
+    li = min(n, max(1, int(np.ceil(x))))
+    while li not in L:
+        li -= 1
+    gain = 0.75 + 0.25 * (x - (li - 1))             # small move inside a layer
+    mics = L[li][rr[role] % len(L[li])]; rr[role] += 1
+    hit = np.zeros((0, 2), np.float32)
+    for path, g in mics:
+        s = decode(path) * g
+        if len(s) > len(hit):
+            hit = np.vstack([hit, np.zeros((len(s) - len(hit), 2), np.float32)])
+        hit[:len(s)] += s
+    return hit, gain
+
+
 def render(events, bpm, kit, tail=3.0, normalize=True):
     spb = 60.0 / bpm
     total = int((max(p for p, _, _ in events) * spb + tail) * SR)
@@ -82,25 +107,14 @@ def render(events, bpm, kit, tail=3.0, normalize=True):
             continue
         if role == 'hat_closed' and vel >= 108:
             role = 'hat_hard'                        # hard hats open up a little
-        if role not in lay:
-            lay[role] = voices(kit, role)
-        L = lay[role]
-        if not L:
-            continue
-        n = max(L)
-        x = (vel / 127.0) * n
-        li = min(n, max(1, int(np.ceil(x))))
-        while li not in L:
-            li -= 1
-        gain = 0.75 + 0.25 * (x - (li - 1))         # small move inside a layer
-        mics = L[li][rr[role] % len(L[li])]; rr[role] += 1
         start = int(pos * spb * SR)
-        hit = np.zeros((0, 2), np.float32)
-        for path, g in mics:
-            s = decode(path) * g
-            if len(s) > len(hit):
-                hit = np.vstack([hit, np.zeros((len(s) - len(hit), 2), np.float32)])
-            hit[:len(s)] += s
+        if kit == '808':
+            hit = synth808.voice(role, vel)
+            gain = 1.0
+        else:
+            hit, gain = sampled(kit, role, vel, lay, rr)
+        if hit is None:
+            continue
         folder = 'hh' if role.startswith('hat') else role
         artic = 'open' if role == 'hat_open' else role
         hit = hit[:total - start] * gain
