@@ -1,11 +1,11 @@
 <title>MusicBrew Preview</title>
 <meta name="claude:viewport-fit-sides" content="cover">
-<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Poppins:wght@400;500;600;700&family=Share+Tech+Mono&display=swap">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Red+Hat+Display:wght@400;500;600;700&family=Share+Tech+Mono&display=swap">
 <style>
 /* Layout: slim top bar with theme switch; short pitch; the app window as the hero, scaled to fit; four feature notes; credits.
    Dark-first: Copper Kettle on :root, Studio White under [data-mb="light"]. The page follows the app theme the viewer picks. */
 :root{
-  --ui:'Poppins',system-ui,-apple-system,'Segoe UI',sans-serif;--mono:'Share Tech Mono',ui-monospace,'DejaVu Sans Mono',monospace;
+  --ui:'Red Hat Display',system-ui,-apple-system,'Segoe UI',sans-serif;--mono:'Share Tech Mono',ui-monospace,'DejaVu Sans Mono',monospace;
   --page-bg:#0f1916;--page-fg:#F6EBD0;--page-sub:#D3C49E;--page-line:#2e4a3c;--page-card:#162420;--page-accent:#FFB22E;--page-accent-fg:#2A1600;
   --frame:radial-gradient(circle at 50% 50%,#f6c39a 0 1.5px,#6b3416 1.5px 4px,transparent 4.5px) 0 0/100% 84px,repeating-linear-gradient(90deg,rgba(255,255,255,.07) 0 1px,transparent 1px 4px),linear-gradient(90deg,#8f4c26,#cf7d45 38%,#b0602f 62%,#74391b);
   --win:#13201C;--bar:repeating-linear-gradient(0deg,rgba(255,255,255,.05) 0 1px,transparent 1px 3px),linear-gradient(180deg,#9a552b,#6a3519);
@@ -212,7 +212,7 @@ footer{font-size:13px;color:var(--page-sub);border-top:1px solid var(--page-line
               <div class="lbl"><span>KIT PIECES</span></div>
               <div class="kit" id="kit">
                 <button type="button" aria-pressed="true"><i></i>Kick</button><button type="button" aria-pressed="true"><i></i>Snare</button><button type="button" aria-pressed="true"><i></i>Hi-hat</button>
-                <button type="button" aria-pressed="false"><i></i>Toms</button><button type="button" aria-pressed="true"><i></i>Cymbals</button><button type="button" aria-pressed="false"><i></i>Shaker</button>
+                <button type="button" aria-pressed="false"><i></i>Toms</button><button type="button" aria-pressed="true"><i></i>Cymbals</button><button type="button" id="shaker" aria-pressed="false"><i></i>Shaker</button>
               </div>
               <div class="readout" id="readout"><small>Now playing</small>Maya · Medium · Medium</div>
             </div>
@@ -222,7 +222,7 @@ footer{font-size:13px;color:var(--page-sub);border-top:1px solid var(--page-line
     </div>
   </div>
 
-  <p class="note">What is real here: the drum audio. Every pad position plays four bars of a real drummer's performance, recorded by a human and graded from soft to loud and from simple to busy. Each drummer keeps their own timing and feel. The guitar and vocal regions, the kit switches and the record button show the design only.</p>
+  <p class="note">What is real here: the drum audio. Every pad position plays four bars of a real drummer's performance, recorded by a human and graded from soft to loud and from simple to busy. Each drummer keeps their own timing and feel. The Shaker switch adds a generated shaker part that plays in time and follows the Feel pad. The guitar and vocal regions, the other kit switches and the record button show the design only.</p>
 
   <section class="features" aria-label="What MusicBrew is">
     <div class="feat"><h2>A drummer with a personality</h2><p>Pick a drummer and a mood, then steer with two controls: how loud and how busy. Built from real human performances, so it grooves instead of looping.</p></div>
@@ -255,6 +255,7 @@ function setTheme(t){
 $('th-dark').addEventListener('click',()=>setTheme('dark'));
 $('th-light').addEventListener('click',()=>setTheme('light'));
 try{const t=localStorage.getItem('mb-theme');if(t==='light'||t==='dark')setTheme(t)}catch(e){}
+
 
 /* ---- scale the fixed-size app window to the stage ---- */
 const stage=$('stage'),app=$('app');
@@ -298,7 +299,26 @@ function ensureCtx(){
   master.connect(an);an.connect(ctx.destination);
 }
 function now(){return playing?((ctx.currentTime-startAt)%LOOP+LOOP)%LOOP:offset}
-let swapId=0;
+let swapId=0,shakerOn=false;
+/* shaker: noise bursts on 8ths or 16ths, accented on the off-beat, a little loose like a human */
+const shakeCache={};
+function shakerBuf(li,ci){
+  const key=li+'_'+ci;if(shakeCache[key])return shakeCache[key];
+  const sr=ctx.sampleRate,n=Math.ceil(LOOP*sr),b=ctx.createBuffer(2,n,sr),L=b.getChannelData(0),R=b.getChannelData(1);
+  let seed=7+li*3+ci;const rnd=()=>{seed=(seed*16807)%2147483647;return seed/2147483647};
+  const level=[.10,.17,.26][li],steps=ci===0?2:1;            // simple: 8ths, otherwise 16ths
+  for(let i=0;i<64;i+=steps){
+    const acc=i%4===2?1:i%2===0?.55:.4;                      // push on the "and"
+    const vel=level*acc*(.85+.3*rnd()),start=Math.round(((i/4)*SPB+(rnd()-.5)*.012)*sr);
+    const len=Math.round(.075*sr);let lp=0,prev=0;
+    for(let k=0;k<len&&start+k<n;k++){
+      const env=Math.min(1,k/(.004*sr))*Math.exp(-k/(.028*sr));
+      const w=rnd()*2-1,hp=w-prev;prev=w;lp+=.55*(hp-lp);  // bright, slightly softened noise
+      const v=lp*env*vel;if(start+k>=0){L[start+k]+=v*.9;R[start+k]+=v*1.1}
+    }
+  }
+  return shakeCache[key]=b;
+}
 async function startCell(){
   const id=++swapId,url=file();
   let buf;try{buf=await buffer(url)}catch(e){$('readout').innerHTML='<small>Now playing</small>Could not load this clip';return}
@@ -309,7 +329,10 @@ async function startCell(){
   const t=ctx.currentTime+.02;g.gain.setValueAtTime(0,t);g.gain.linearRampToValueAtTime(1,t+.015);
   s.start(t,pos%s.loopEnd);
   if(src){const o=src;o.g.gain.setValueAtTime(1,t);o.g.gain.linearRampToValueAtTime(0,t+.03);o.s.stop(t+.05)}
-  src={s,g};
+  let ss=null;
+  if(shakerOn){const c=cell();ss=ctx.createBufferSource();ss.buffer=shakerBuf(c.li,c.ci);ss.loop=cycle;ss.loopStart=0;ss.loopEnd=LOOP;ss.connect(g);ss.start(t,pos%LOOP)}
+  if(src&&src.ss){try{src.ss.stop(t+.05)}catch(e){}}
+  src={s,g,ss};
   if(!cycle)s.onended=()=>{if(src&&src.s===s)stop(true)};
   // preload the neighbours so moving the puck is instant
   for(const k of ['_l0_c0','_l0_c1','_l0_c2','_l1_c0','_l1_c1','_l1_c2','_l2_c0','_l2_c1','_l2_c2'])buffer('audio/'+drummer+k+'.mp3').catch(()=>{});
@@ -325,7 +348,7 @@ async function play(){
 function stop(reset){
   if(ctx&&playing)offset=reset?0:now();
   playing=false;swapId++;
-  if(src){try{src.s.stop()}catch(e){}src=null}
+  if(src){try{src.s.stop()}catch(e){}if(src.ss){try{src.ss.stop()}catch(e){}}src=null}
   $('play').classList.remove('on');$('play').setAttribute('aria-pressed','false');$('play').setAttribute('aria-label','Play');
   $('playIcon').innerHTML='<path d="M7 4l13 8-13 8z"/>';$('rec').classList.remove('flash');
 }
@@ -339,7 +362,10 @@ document.querySelectorAll('.dcard').forEach(b=>b.addEventListener('click',()=>{
   drummer=b.dataset.d;document.querySelectorAll('.dcard').forEach(x=>x.setAttribute('aria-pressed',String(x===b)));
   $('trkDrummer').textContent=NAMES[drummer]+' · Big Rusty kit';update(true);
 }));
-$('kit').querySelectorAll('button').forEach(b=>b.addEventListener('click',()=>b.setAttribute('aria-pressed',b.getAttribute('aria-pressed')==='true'?'false':'true')));
+$('kit').querySelectorAll('button').forEach(b=>b.addEventListener('click',()=>{
+  const on=b.getAttribute('aria-pressed')!=='true';b.setAttribute('aria-pressed',String(on));
+  if(b.id==='shaker'){shakerOn=on;if(playing)startCell()}
+}));
 
 /* ---- feel pad ---- */
 const pad=$('pad');let lastCell='';

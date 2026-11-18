@@ -92,9 +92,9 @@ Light = **Studio White**, Dark = **Copper Kettle**. The user picks one in Prefer
 | Regions | Drummer orange-red, audio blue | Drummer copper, audio teal |
 | Corner radius | 6 px | 10 px |
 
-Not harmonised on purpose: each theme keeps its own region colours and radius. Shared in both: layout, Poppins, control shapes, the translucent plastic record button (glows red when armed, flashes while recording), meter colours.
+Not harmonised on purpose: each theme keeps its own region colours and radius. Shared in both: layout, Red Hat Display, control shapes, the translucent plastic record button (glows red when armed, flashes while recording), meter colours.
 
-- **Type:** Poppins (SIL OFL 1.1, bundle with licence text) for UI; hardware labels are small uppercase Poppins, widely tracked (Poppins has no true small caps). LCD font still open: Share Tech Mono placeholder vs DSEG7 seven-segment (both OFL). Poppins covers Latin + Devanagari only; add a fallback font if we localise.
+- **Type:** **Red Hat Display** (SIL OFL 1.1, bundle with licence text) for all UI text; hardware labels are small uppercase Red Hat Display, widely tracked. Transport counter and readouts: **Share Tech Mono** (OFL). Red Hat Display covers Latin, so add a fallback font if we localise.
 - **Rendering:** Qt Quick scene graph, vector shapes + shaders for glow/bevel, tileable 2x textures (ash grain, copper plate with rivets), 9-slice panels. Every colour and material comes from the **Theme** layer; no hard-coded colours anywhere. Screenshot tests per theme.
 - Other explorations (Walnut & Glow, Graphite, Midnight Phosphor, Copper Daylight) stay on the canvas for reference only. All artwork original; LUNA/GarageBand are references for feel, not sources.
 

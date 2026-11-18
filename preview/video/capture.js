@@ -3,7 +3,7 @@ const {chromium}=require('playwright');const fs=require('fs');
   const dir=process.argv[2],only=process.argv[3]?process.argv[3].split(',').map(Number):null;
   const b=await chromium.launch();const p=await b.newPage({viewport:{width:1280,height:720},deviceScaleFactor:1.5});
   p.on('pageerror',e=>console.log('PAGEERR',e.message));
-  await p.goto('file://'+dir+'/scene.html');await p.evaluate(()=>document.fonts.ready);
+  await p.goto('file://'+dir+'/'+(process.env.SCENE||'scene.html'));await p.evaluate(()=>document.fonts.ready);
   await p.evaluate(e=>window.setEnv(e),JSON.parse(fs.readFileSync(dir+'/env.json')));
   fs.mkdirSync(dir+'/frames',{recursive:true});
   const N=780,list=only||[...Array(N).keys()];
