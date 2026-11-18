@@ -316,7 +316,7 @@ MusicBrew has its own version of the Plugsalot concept, inside the app and in Mu
 | Limiting / clipping | Airwindows ADClip, ClipOnly, Pressure | MIT |
 | Reverb | Airwindows reverbs (auditioned in `preview/reverbs/`), then the Brew delay/reverb plugin | MIT / ours |
 | Delay | Brew delay/reverb plugin (from Plugsalot's Clean Delay); Airwindows TapeDelay2, PurestEcho, Doublelay | ours / MIT |
-| Vocals | Adin's Brew plugins: TuneBrew (pitch), LevelBrew (vocal rider), VoxBrew | Adin's, relicensable |
+| Vocals | Adin's Brew plugins: TuneBrew Autotune (`adinwalls/tune-brew`), LevelBrew Vocal Rider (`adinwalls/level-brew`), VoxBrew Harmonizer (`adinwalls/vocal-synth`). Checked 2026-11-18: GPL-3.0 today, written by Adin and AI tools, self-contained DSP engines (TuneEngine/KeyDetect/PhrasePull, LevelEngine, Harmonizer/PitchTracker/PSOLA) with no third-party DSP; only DPF (ISC) and cairo (LGPL) around them. The engines port straight into MusicBrew; the DPF/cairo UI is redrawn in Qt | Adin's, relicensable for MusicBrew |
 | Amps | TONE3000/NAM captures (watch CPU) and Airwindows amps/cabs (LeadAmp, GrindAmp, BassAmp, Cabs2); later a Brew amp | MIT / ours |
 | Drums | sfizz (BSD) for kits | BSD |
 
