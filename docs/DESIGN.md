@@ -314,16 +314,16 @@ MusicBrew has its own version of the Plugsalot concept, inside the app and in Mu
 | Compression, de-essing, saturation, air, chorus, width | Airwindows ButterComp2, Pressure, DeBess, Tube2, Density, Channel9, Air2, ChorusEnsemble, Srsly2, SweetWide | MIT |
 | EQ | Airwindows EQ family (e.g. Baxandall/Pear/Mack EQ); LSP Parametric (LGPL, dynamically linked) as an option | MIT / LGPL |
 | Limiting / clipping | Airwindows ADClip, ClipOnly, Pressure | MIT |
-| Reverb | Airwindows reverbs (auditioned in `preview/reverbs/`), then the Brew delay/reverb plugin | MIT / ours |
+| Reverb | Airwindows reverbs chosen by ear (`docs/reverb-selection.md`): core Room, Studio Room, Plate, Big Plate, Hall; character Thick, Messy, Grainy, Cathedral, Galaxy, Bright Plate; situational Chamber, Spacey, Slap. They live in the Brew delay/reverb plugin under friendly names, with Airwindows credited | MIT / ours |
 | Delay | Brew delay/reverb plugin (from Plugsalot's Clean Delay); Airwindows TapeDelay2, PurestEcho, Doublelay | ours / MIT |
 | Vocals | Adin's Brew plugins: TuneBrew Autotune (`adinwalls/tune-brew`), LevelBrew Vocal Rider (`adinwalls/level-brew`), VoxBrew Harmonizer (`adinwalls/vocal-synth`). Checked 2026-11-18: GPL-3.0 today, written by Adin and AI tools, self-contained DSP engines (TuneEngine/KeyDetect/PhrasePull, LevelEngine, Harmonizer/PitchTracker/PSOLA) with no third-party DSP; only DPF (ISC) and cairo (LGPL) around them. The engines port straight into MusicBrew; the DPF/cairo UI is redrawn in Qt | Adin's, relicensable for MusicBrew |
 | Amps | TONE3000/NAM captures (watch CPU) and Airwindows amps/cabs (LeadAmp, GrindAmp, BassAmp, Cabs2); later a Brew amp | MIT / ours |
 | Drums | sfizz (BSD) for kits | BSD |
 
 **Brew suite, to develop (our own replacements for the GPL modules we lose):**
-- **Delay/reverb plugin** in its own repository with a Brew name (e.g. "SpaceBrew"): starts from Plugsalot's Clean Delay and the best Airwindows reverbs. First step: the reverb auditions.
+- **Delay/reverb plugin** in its own repository with a Brew name (placeholder "SpaceBrew"): Plugsalot's Clean Delay plus the curated Airwindows reverb set (see `docs/reverb-selection.md`), with friendly names, presets per reverb, and the AI choosing by role.
 - **Tape** to rival Dusk Audio TapeMachine 2 (Airwindows ToTape9 and IronOxide are the starting point).
-- **Reverb character** to rival Dragonfly (plate, hall, room), if the Airwindows reverbs don't cover it.
+- **Reverb character:** covered by the chosen Airwindows set (room, studio room, two plates, hall, plus character reverbs), so no separate Brew reverb engine is planned.
 - **Amps** to replace Guitarix, light on CPU (NAM can be heavy): Airwindows amps/cabs first, a Brew amp later.
 - x42 limiter: not needed (Airwindows clippers/limiters cover it).
 
@@ -410,6 +410,7 @@ Notes made while reviewing the preview are design decisions for the real app. Th
 | 2026-11-18 | Assistant button is icon-only (chat bubble); shortcut shown as hover tooltip; touch users get a helper entry in the menu | 4.5 |
 | 2026-11-18 | MusicBrew stays closed-source-capable; Airwindows console and tape built into every channel | 6, 7.5 |
 | 2026-11-18 | AI plugin chains built into MusicBrew (Plugsalot concept, Adin's own Plugsalot code + Airwindows + Brew plugins, MusicBrew design); replaces the separate-plugin plan | 7.5 |
+| 2026-11-18 | Reverb set chosen from Airwindows auditions (5 core, 6 character, 3 situational); no separate Brew reverb engine | 7.5 |
 | 2026-11-18 | Develop a Brew suite to replace GPL modules: delay/reverb (own repo), tape, amps; explore Airwindows reverbs | 7.5 |
 | 2026-11-18 | Moved the project to github.com/adinwalls/MusicBrew | — |
 | 2026-11-18 | Amp modelling via TONE3000 (NAM) with our own amp face and an AI tone assistant, pending their terms | 7.3 |
