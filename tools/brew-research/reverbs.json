@@ -1,0 +1,522 @@
+{
+ "Chamber2": {
+  "params": [
+   {
+    "name": "Delay",
+    "default": 0.34
+   },
+   {
+    "name": "Regen",
+    "default": 0.31
+   },
+   {
+    "name": "Thick",
+    "default": 0.28
+   },
+   {
+    "name": "Wet",
+    "default": 0.25
+   }
+  ],
+  "wet_param": "Wet",
+  "tail_db": -27.9
+ },
+ "Galactic2": {
+  "params": [
+   {
+    "name": "Drive",
+    "default": 0.5
+   },
+   {
+    "name": "Sustain",
+    "default": 0.5
+   },
+   {
+    "name": "Darken",
+    "default": 0.5
+   },
+   {
+    "name": "Wetness",
+    "default": 1.0
+   }
+  ],
+  "wet_param": "Wetness",
+  "tail_db": -3.2
+ },
+ "Galactic3": {
+  "params": [
+   {
+    "name": "Replace",
+    "default": 0.5
+   },
+   {
+    "name": "Brightns",
+    "default": 0.5
+   },
+   {
+    "name": "Detune",
+    "default": 0.5
+   },
+   {
+    "name": "Derez",
+    "default": 1.0
+   },
+   {
+    "name": "Bigness",
+    "default": 1.0
+   },
+   {
+    "name": "Dry/Wet",
+    "default": 1.0
+   }
+  ],
+  "wet_param": "Dry/Wet",
+  "tail_db": 0.2
+ },
+ "Infinity2": {
+  "params": [
+   {
+    "name": "Filter",
+    "default": 1.0
+   },
+   {
+    "name": "Size",
+    "default": 0.5
+   },
+   {
+    "name": "Damping",
+    "default": 0.0
+   },
+   {
+    "name": "Allpass",
+    "default": 1.0
+   },
+   {
+    "name": "Feedback",
+    "default": 1.0
+   },
+   {
+    "name": "Dry/Wet",
+    "default": 1.0
+   }
+  ],
+  "wet_param": "Dry/Wet",
+  "tail_db": 1.7
+ },
+ "MV2": {
+  "params": [
+   {
+    "name": "Depth",
+    "default": 0.5
+   },
+   {
+    "name": "Bright",
+    "default": 0.5
+   },
+   {
+    "name": "Regen",
+    "default": 0.5
+   },
+   {
+    "name": "Output",
+    "default": 1.0
+   },
+   {
+    "name": "Dry/Wet",
+    "default": 1.0
+   }
+  ],
+  "wet_param": "Dry/Wet",
+  "tail_db": -8.3
+ },
+ "MatrixVerb": {
+  "params": [
+   {
+    "name": "Filter",
+    "default": 1.0
+   },
+   {
+    "name": "Damping",
+    "default": 0.0
+   },
+   {
+    "name": "Speed",
+    "default": 0.0
+   },
+   {
+    "name": "Vibrato",
+    "default": 0.0
+   },
+   {
+    "name": "RmSize",
+    "default": 0.5
+   },
+   {
+    "name": "Flavor",
+    "default": 0.5
+   },
+   {
+    "name": "Dry/Wet",
+    "default": 1.0
+   }
+  ],
+  "wet_param": "Dry/Wet",
+  "tail_db": 2.0
+ },
+ "NonlinearSpace": {
+  "params": [
+   {
+    "name": "SmpRate",
+    "default": 0.3
+   },
+   {
+    "name": "Livenes",
+    "default": 0.5
+   },
+   {
+    "name": "Treble",
+    "default": 0.5
+   },
+   {
+    "name": "Bass",
+    "default": 0.5
+   },
+   {
+    "name": "Nonlin",
+    "default": 0.5
+   },
+   {
+    "name": "Dry/Wet",
+    "default": 1.0
+   }
+  ],
+  "wet_param": "Dry/Wet",
+  "tail_db": -26.9
+ },
+ "PocketVerbs": {
+  "params": [
+   {
+    "name": "Type",
+    "default": 0.0
+   },
+   {
+    "name": "Size",
+    "default": 0.5
+   },
+   {
+    "name": "Gating",
+    "default": 0.0
+   },
+   {
+    "name": "Dry/Wet",
+    "default": 0.5
+   }
+  ],
+  "wet_param": "Dry/Wet",
+  "tail_db": -12.4
+ },
+ "Reverb": {
+  "params": [
+   {
+    "name": "Big",
+    "default": 0.5
+   },
+   {
+    "name": "Wet",
+    "default": 0.5
+   }
+  ],
+  "wet_param": "Wet",
+  "tail_db": -21.4
+ },
+ "VerbThic": {
+  "params": [
+   {
+    "name": "Replace",
+    "default": 0.5
+   },
+   {
+    "name": "Derez",
+    "default": 1.0
+   },
+   {
+    "name": "Filter",
+    "default": 1.0
+   },
+   {
+    "name": "Wider",
+    "default": 0.0
+   },
+   {
+    "name": "Dry/Wet",
+    "default": 1.0
+   }
+  ],
+  "wet_param": "Dry/Wet",
+  "tail_db": -11.1
+ },
+ "VerbTiny": {
+  "params": [
+   {
+    "name": "Replace",
+    "default": 0.5
+   },
+   {
+    "name": "Derez",
+    "default": 1.0
+   },
+   {
+    "name": "Filter",
+    "default": 1.0
+   },
+   {
+    "name": "Wider",
+    "default": 0.0
+   },
+   {
+    "name": "Dry/Wet",
+    "default": 1.0
+   }
+  ],
+  "wet_param": "Dry/Wet",
+  "tail_db": -11.2
+ },
+ "Verbity": {
+  "params": [
+   {
+    "name": "Bigness",
+    "default": 0.25
+   },
+   {
+    "name": "Longness",
+    "default": 0.0
+   },
+   {
+    "name": "Darkness",
+    "default": 0.25
+   },
+   {
+    "name": "Wetness",
+    "default": 0.25
+   }
+  ],
+  "wet_param": "Wetness",
+  "tail_db": -40.4
+ },
+ "Verbity2": {
+  "params": [
+   {
+    "name": "RmSize",
+    "default": 0.5
+   },
+   {
+    "name": "Sustain",
+    "default": 0.5
+   },
+   {
+    "name": "Mulch",
+    "default": 0.5
+   },
+   {
+    "name": "Wetness",
+    "default": 1.0
+   }
+  ],
+  "wet_param": "Wetness",
+  "tail_db": -17.3
+ },
+ "kCathedral5": {
+  "params": [
+   {
+    "name": "Regen",
+    "default": 0.5
+   },
+   {
+    "name": "Derez",
+    "default": 0.5
+   },
+   {
+    "name": "Filter",
+    "default": 0.24
+   },
+   {
+    "name": "EarlyRF",
+    "default": 0.5
+   },
+   {
+    "name": "Positin",
+    "default": 0.5
+   },
+   {
+    "name": "Dry/Wet",
+    "default": 0.5
+   }
+  ],
+  "wet_param": "Dry/Wet",
+  "tail_db": -9.0
+ },
+ "kChamberAR": {
+  "params": [
+   {
+    "name": "Input",
+    "default": 1.0
+   },
+   {
+    "name": "Delay",
+    "default": 0.5
+   },
+   {
+    "name": "Regen",
+    "default": 0.0
+   },
+   {
+    "name": "Low Cut",
+    "default": 0.0
+   },
+   {
+    "name": "Wetness",
+    "default": 0.5
+   }
+  ],
+  "wet_param": "Wetness",
+  "tail_db": -30.8
+ },
+ "kGuitarHall2": {
+  "params": [
+   {
+    "name": "Regen",
+    "default": 0.5
+   },
+   {
+    "name": "Derez",
+    "default": 0.5
+   },
+   {
+    "name": "Filter",
+    "default": 0.5
+   },
+   {
+    "name": "EarlyRF",
+    "default": 0.5
+   },
+   {
+    "name": "Positin",
+    "default": 0.5
+   },
+   {
+    "name": "Dry/Wet",
+    "default": 0.5
+   }
+  ],
+  "wet_param": "Dry/Wet",
+  "tail_db": -18.4
+ },
+ "kPlate140": {
+  "params": [
+   {
+    "name": "Input",
+    "default": 1.0
+   },
+   {
+    "name": "Regen",
+    "default": 0.5
+   },
+   {
+    "name": "DeRez",
+    "default": 1.0
+   },
+   {
+    "name": "Predlay",
+    "default": 0.0
+   },
+   {
+    "name": "Wetness",
+    "default": 0.25
+   }
+  ],
+  "wet_param": "Wetness",
+  "tail_db": -12.1
+ },
+ "kPlate240": {
+  "params": [
+   {
+    "name": "Input",
+    "default": 1.0
+   },
+   {
+    "name": "Regen",
+    "default": 0.5
+   },
+   {
+    "name": "DeRez",
+    "default": 1.0
+   },
+   {
+    "name": "Predlay",
+    "default": 0.0
+   },
+   {
+    "name": "Wetness",
+    "default": 0.25
+   }
+  ],
+  "wet_param": "Wetness",
+  "tail_db": -14.0
+ },
+ "kPlateD": {
+  "params": [
+   {
+    "name": "InputPad",
+    "default": 1.0
+   },
+   {
+    "name": "Damping",
+    "default": 0.5
+   },
+   {
+    "name": "Low Cut",
+    "default": 1.0
+   },
+   {
+    "name": "Predelay",
+    "default": 0.0
+   },
+   {
+    "name": "Wetness",
+    "default": 0.25
+   }
+  ],
+  "wet_param": "Wetness",
+  "tail_db": -32.6
+ },
+ "kWoodRoom": {
+  "params": [
+   {
+    "name": "Regen",
+    "default": 0.5
+   },
+   {
+    "name": "Derez",
+    "default": 0.5
+   },
+   {
+    "name": "Filter",
+    "default": 0.25
+   },
+   {
+    "name": "EarlyRF",
+    "default": 0.5
+   },
+   {
+    "name": "Positin",
+    "default": 0.75
+   },
+   {
+    "name": "Dry/Wet",
+    "default": 0.5
+   }
+  ],
+  "wet_param": "Dry/Wet",
+  "tail_db": -36.8
+ }
+}

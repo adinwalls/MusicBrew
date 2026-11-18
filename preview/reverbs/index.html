@@ -1,0 +1,103 @@
+<title>Airwindows Reverb Auditions</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Red+Hat+Display:wght@400;500;600;700&family=Share+Tech+Mono&display=swap">
+<style>
+/* Layout: sticky player bar (now playing, wet slider) over four groups of reverb rows; each row = play + facts + verdict + note. */
+:root{--bg:#F4F3EF;--panel:#FFFFFF;--line:#C9C5BC;--fg:#20242A;--sub:#4F555C;--accent:#C8501A;--accent-fill:#FF6A2B;--accent-fg:#1B1B1B;--pad:#E4E2DB;--lcd:#18191b;--lcd-fg:#FF8A4C;--keep:#2f7d5b;--skip:#9a3a2a;
+--ui:'Red Hat Display',system-ui,sans-serif;--mono:'Share Tech Mono',ui-monospace,monospace}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){--bg:#13201C;--panel:#1b2a25;--line:#3b5a49;--fg:#F6EBD0;--sub:#D9CBA6;--accent:#FFB22E;--accent-fill:#FFB22E;--accent-fg:#2A1600;--pad:#22332d;--lcd:#0e1613;--lcd-fg:#FFD27A;--keep:#5fc79a;--skip:#f08a78;color-scheme:dark}}
+:root[data-theme="dark"]{--bg:#13201C;--panel:#1b2a25;--line:#3b5a49;--fg:#F6EBD0;--sub:#D9CBA6;--accent:#FFB22E;--accent-fill:#FFB22E;--accent-fg:#2A1600;--pad:#22332d;--lcd:#0e1613;--lcd-fg:#FFD27A;--keep:#5fc79a;--skip:#f08a78;color-scheme:dark}
+body{background:var(--bg);color:var(--fg);font-family:var(--ui);font-size:15px;line-height:1.5;padding-block:24px;padding-left:max(16px,env(safe-area-inset-left,0px));padding-right:max(16px,env(safe-area-inset-right,0px))}
+body::before{content:"";position:fixed;inset:0 0 auto;height:env(safe-area-inset-top,0px);z-index:10;background:var(--bg)}
+main{max-width:1000px;margin:0 auto;display:flex;flex-direction:column;gap:18px}
+h1{font-size:26px;margin:0;text-wrap:balance}h2{font-size:18px;margin:0}
+p{margin:0;max-width:68ch;color:var(--sub)}
+.eyebrow{font-size:11px;font-weight:600;letter-spacing:1.8px;text-transform:uppercase;color:var(--sub)}
+.bar{position:sticky;top:env(safe-area-inset-top,0px);z-index:5;background:var(--bg);padding-block:10px;display:flex;flex-wrap:wrap;gap:10px 16px;align-items:center;border-bottom:1px solid var(--line)}
+.lcd{flex:1 1 280px;min-width:0;font-family:var(--mono);background:var(--lcd);color:var(--lcd-fg);border-radius:8px;padding:9px 14px;font-size:15px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+label.ctl{display:flex;align-items:center;gap:8px;font-size:13px;color:var(--sub)}
+input[type=range]{accent-color:var(--accent-fill);width:140px}
+button{font:inherit;color:var(--fg);cursor:pointer}
+button:focus-visible,input:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+.btn{background:var(--pad);border:1px solid var(--line);border-radius:8px;padding:7px 12px;font-size:13px;font-weight:600;min-height:38px}
+.btn[aria-pressed="true"]{background:var(--accent-fill);color:var(--accent-fg);border-color:var(--accent-fill)}
+.status{font-size:13px;color:var(--sub)}
+section{display:flex;flex-direction:column;gap:8px}
+.row{display:grid;grid-template-columns:48px minmax(0,1.4fr) auto minmax(0,1.3fr);gap:10px;align-items:center;background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:10px 12px}
+.row.playing{border-color:var(--accent-fill);box-shadow:0 0 0 1px var(--accent-fill)}
+.play{width:44px;height:44px;border-radius:50%;border:1px solid var(--line);background:var(--pad);display:flex;align-items:center;justify-content:center;padding:0}
+.row.playing .play{background:var(--accent-fill);color:var(--accent-fg);border-color:var(--accent-fill)}
+.facts{min-width:0}.facts b{font-size:16px}
+.chip{display:inline-block;margin-left:8px;font-size:11px;font-weight:600;padding:1px 8px;border-radius:999px;border:1px solid var(--line);color:var(--sub);vertical-align:2px}
+.facts div{font-size:12px;color:var(--sub)}
+.verdict{display:flex;gap:4px}
+.verdict button{background:var(--pad);border:1px solid var(--line);border-radius:8px;padding:6px 10px;font-size:13px;font-weight:600;min-height:36px}
+.verdict button[aria-pressed="true"][data-v="keep"]{background:var(--keep);border-color:var(--keep);color:var(--bg)}
+.verdict button[aria-pressed="true"][data-v="maybe"]{background:var(--accent-fill);border-color:var(--accent-fill);color:var(--accent-fg)}
+.verdict button[aria-pressed="true"][data-v="skip"]{background:var(--skip);border-color:var(--skip);color:var(--bg)}
+input[type=text]{font:inherit;color:var(--fg);background:var(--bg);border:1px solid var(--line);border-radius:8px;padding:8px 10px;width:100%;box-sizing:border-box;min-width:0}
+footer{font-size:13px;color:var(--sub);border-top:1px solid var(--line);padding-top:14px}
+@media (max-width:760px){.row{grid-template-columns:48px minmax(0,1fr)}.verdict,.row input{grid-column:1 / -1}}
+</style>
+<main>
+<div><div class="eyebrow">MusicBrew · Brew suite research</div><h1>Airwindows reverb auditions</h1></div>
+<p>Twenty Airwindows reverbs, each playing the same short clip: two bars of drums, two piano chords, then silence so you can hear the tail. Every reverb is at its own default settings and fully wet, matched in loudness, and mixed under the dry clip with the Wet slider. Mark the ones worth building on; your marks save as you go and Claude reads them back.</p>
+<div class="bar">
+  <div class="lcd" id="now" aria-live="polite">Tap play on any reverb</div>
+  <label class="ctl" for="wet">Wet <input type="range" id="wet" min="0" max="100" value="35"> <span id="wetv">35%</span></label>
+  <button type="button" class="btn" id="dryonly" aria-pressed="false">Dry only</button>
+  <span class="status" id="status">Loading…</span>
+</div>
+<div id="groups"></div>
+<footer>Reverbs: Airwindows by Chris Johnson, MIT licence (airwindows.com). Drum sound: Big Rusty Drums by Karoryfer Samples, CC0; performance from the Groove MIDI Dataset, CC BY 4.0. The piano chords are synthesised.</footer>
+</main>
+<script>
+const DATA=[{"group": "Rooms and chambers", "desc": "Short, close spaces: a drum room, a vocal booth, a small chamber.", "items": [{"id": "kWoodRoom", "tail": "Short tail", "controls": ["Regen", "Derez", "Filter", "EarlyRF", "Positin", "Dry/Wet"]}, {"id": "kChamberAR", "tail": "Short tail", "controls": ["Input", "Delay", "Regen", "Low Cut", "Wetness"]}, {"id": "Chamber2", "tail": "Short tail", "controls": ["Delay", "Regen", "Thick", "Wet"]}, {"id": "NonlinearSpace", "tail": "Short tail", "controls": ["SmpRate", "Livenes", "Treble", "Bass", "Nonlin", "Dry/Wet"]}, {"id": "PocketVerbs", "tail": "Long tail", "controls": ["Type", "Size", "Gating", "Dry/Wet"]}, {"id": "Verbity", "tail": "Short tail", "controls": ["Bigness", "Longness", "Darkness", "Wetness"]}]}, {"group": "Plates", "desc": "Classic studio plate sound: bright, dense, great on vocals and snare.", "items": [{"id": "kPlate140", "tail": "Long tail", "controls": ["Input", "Regen", "DeRez", "Predlay", "Wetness"]}, {"id": "kPlate240", "tail": "Long tail", "controls": ["Input", "Regen", "DeRez", "Predlay", "Wetness"]}, {"id": "kPlateD", "tail": "Short tail", "controls": ["InputPad", "Damping", "Low Cut", "Predelay", "Wetness"]}]}, {"group": "Halls and cathedrals", "desc": "Bigger, longer spaces for ballads, strings and pads.", "items": [{"id": "kGuitarHall2", "tail": "Medium tail", "controls": ["Regen", "Derez", "Filter", "EarlyRF", "Positin", "Dry/Wet"]}, {"id": "kCathedral5", "tail": "Long tail", "controls": ["Regen", "Derez", "Filter", "EarlyRF", "Positin", "Dry/Wet"]}, {"id": "Verbity2", "tail": "Medium tail", "controls": ["RmSize", "Sustain", "Mulch", "Wetness"]}, {"id": "Reverb", "tail": "Medium tail", "controls": ["Big", "Wet"]}, {"id": "VerbTiny", "tail": "Long tail", "controls": ["Replace", "Derez", "Filter", "Wider", "Dry/Wet"]}, {"id": "VerbThic", "tail": "Long tail", "controls": ["Replace", "Derez", "Filter", "Wider", "Dry/Wet"]}, {"id": "MV2", "tail": "Long tail", "controls": ["Depth", "Bright", "Regen", "Output", "Dry/Wet"]}]}, {"group": "Huge and ambient", "desc": "Very long or endless tails for textures and sound design.", "items": [{"id": "Galactic2", "tail": "Very long tail", "controls": ["Drive", "Sustain", "Darken", "Wetness"]}, {"id": "Galactic3", "tail": "Very long tail", "controls": ["Replace", "Brightns", "Detune", "Derez", "Bigness", "Dry/Wet"]}, {"id": "Infinity2", "tail": "Very long tail", "controls": ["Filter", "Size", "Damping", "Allpass", "Feedback", "Dry/Wet"]}, {"id": "MatrixVerb", "tail": "Very long tail", "controls": ["Filter", "Damping", "Speed", "Vibrato", "RmSize", "Flavor", "Dry/Wet"]}]}];
+const $=id=>document.getElementById(id);
+const PLAY='<svg width="18" height="18" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M7 4l13 8-13 8z"/></svg>',STOP='<svg width="18" height="18" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M6 6h12v12H6z"/></svg>';
+let ctx=null,dryBuf=null,cur=null,nodes=null,db=null,marks={};const cache={};
+const wetGain=()=>$('dryonly').getAttribute('aria-pressed')==='true'?0:(+$('wet').value/100);
+async function buf(url){if(!cache[url])cache[url]=fetch(url).then(r=>{if(!r.ok)throw 0;return r.arrayBuffer()}).then(b=>ctx.decodeAudioData(b));return cache[url]}
+function stop(){if(nodes){nodes.forEach(n=>{try{n.stop()}catch(e){}});nodes=null}if(cur){const r=$('r-'+cur);if(r){r.classList.remove('playing');r.querySelector('.play').innerHTML=PLAY}}cur=null}
+let wg=null;
+async function play(id){
+  if(cur===id){stop();$('now').textContent='Stopped';return}
+  stop();if(!ctx)ctx=new (window.AudioContext||window.webkitAudioContext)();if(ctx.state==='suspended')await ctx.resume();
+  cur=id;const row=$('r-'+id);row.classList.add('playing');row.querySelector('.play').innerHTML=STOP;$('now').textContent=id+' · loading';
+  try{const [d,w]=await Promise.all([buf('audio/dry.mp3'),buf('audio/'+id+'.mp3')]);if(cur!==id)return;
+    const t=ctx.currentTime+.03,sd=ctx.createBufferSource(),sw=ctx.createBufferSource();sd.buffer=d;sw.buffer=w;
+    wg=ctx.createGain();wg.gain.value=wetGain();sd.connect(ctx.destination);sw.connect(wg);wg.connect(ctx.destination);
+    sd.start(t);sw.start(t);nodes=[sd,sw];$('now').textContent=id+' · playing';
+    sw.onended=()=>{if(cur===id){stop();$('now').textContent='Tap play on any reverb'}};
+  }catch(e){$('now').textContent='Could not load '+id;stop()}
+}
+function setWet(){$('wetv').textContent=$('wet').value+'%';if(wg)wg.gain.setTargetAtTime(wetGain(),ctx.currentTime,.03)}
+$('wet').addEventListener('input',setWet);
+$('dryonly').addEventListener('click',()=>{const b=$('dryonly');b.setAttribute('aria-pressed',String(b.getAttribute('aria-pressed')!=='true'));setWet()});
+function local(){try{return JSON.parse(localStorage.getItem('mb-verbs')||'{}')}catch(e){return {}}}
+function saveLocal(){try{localStorage.setItem('mb-verbs',JSON.stringify(marks))}catch(e){}}
+const timers={};
+function save(id){saveLocal();clearTimeout(timers[id]);timers[id]=setTimeout(()=>{if(!db)return;const m=marks[id]||{};
+  db.doc('verbs/'+id).set({verdict:m.verdict||'',note:m.note||'',updated:new Date().toISOString()}).catch(()=>{$('status').textContent='Could not save the last change. It is kept in this browser.'})},500);count()}
+function count(){const all=DATA.flatMap(g=>g.items),k=all.filter(x=>(marks[x.id]||{}).verdict==='keep').length,m=all.filter(x=>(marks[x.id]||{}).verdict).length;
+  $('status').textContent=m+' of '+all.length+' marked · '+k+' kept'+(db?'':' · saving in this browser only')}
+function render(){
+  const host=$('groups');host.textContent='';
+  for(const g of DATA){const sec=document.createElement('section');const h=document.createElement('h2');h.textContent=g.group;const p=document.createElement('p');p.textContent=g.desc;sec.append(h,p);
+    for(const it of g.items){const m=marks[it.id]||{};const r=document.createElement('div');r.className='row';r.id='r-'+it.id;
+      const b=document.createElement('button');b.type='button';b.className='play';b.innerHTML=PLAY;b.setAttribute('aria-label','Play '+it.id);b.addEventListener('click',()=>play(it.id));
+      const f=document.createElement('div');f.className='facts';const n=document.createElement('b');n.textContent=it.id;const c=document.createElement('span');c.className='chip';c.textContent=it.tail;n.appendChild(c);
+      const d=document.createElement('div');d.textContent='Controls: '+it.controls.join(', ');f.append(n,d);
+      const v=document.createElement('div');v.className='verdict';v.setAttribute('role','group');v.setAttribute('aria-label','Verdict for '+it.id);
+      for(const [k,t] of [['keep','Keep'],['maybe','Maybe'],['skip','Skip']]){const bt=document.createElement('button');bt.type='button';bt.dataset.v=k;bt.textContent=t;bt.setAttribute('aria-pressed',String(m.verdict===k));
+        bt.addEventListener('click',()=>{const mm=marks[it.id]=marks[it.id]||{};mm.verdict=mm.verdict===k?'':k;v.querySelectorAll('button').forEach(x=>x.setAttribute('aria-pressed',String(x.dataset.v===mm.verdict)));save(it.id)});v.appendChild(bt)}
+      const note=document.createElement('input');note.type='text';note.id='note-'+it.id;note.placeholder='Note (what is it good for?)';note.setAttribute('aria-label','Note for '+it.id);note.value=m.note||'';
+      note.addEventListener('change',()=>{(marks[it.id]=marks[it.id]||{}).note=note.value.trim();save(it.id)});
+      r.append(b,f,v,note);sec.appendChild(r)}
+    host.appendChild(sec)}
+  count();
+}
+(async()=>{marks=local();render();db=await claude.use('db');if(!db){count();return}
+  const t=setTimeout(()=>{$('status').textContent='Saved marks are slow to load. Marks are kept in this browser for now.'},10000);
+  try{const s=await db.collection('verbs').get();clearTimeout(t);for(const d of s.docs){const x=d.data()||{};marks[d.id]={verdict:x.verdict||'',note:x.note||''}}saveLocal();render()}catch(e){clearTimeout(t);count()}})();
+</script>
