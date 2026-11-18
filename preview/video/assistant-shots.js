@@ -23,6 +23,10 @@ const CSS=`.cap,.cursor,.ripple{display:none!important}
 .input{margin:0 16px 14px;display:flex;align-items:center;gap:8px;border:1px solid var(--card-border);background:var(--win);border-radius:10px;padding:9px 10px 9px 12px;font-size:13px;color:var(--label)}
 .input .send{margin-left:auto;width:28px;height:28px;border-radius:8px;background:var(--accent);display:flex;align-items:center;justify-content:center;color:var(--accent-fg)}
 .kbd{font-size:10px;font-weight:600;border:1px solid currentColor;border-radius:4px;padding:1px 4px;opacity:.7;margin-left:4px}
+.rb.asst{position:relative;box-shadow:0 0 0 2px var(--accent),0 0 14px var(--glow),0 2px 4px rgba(0,0,0,.35)}
+.tip{position:absolute;top:52px;right:-6px;white-space:nowrap;background:rgba(20,22,26,.94);color:#F4F1EA;font-size:12px;font-weight:600;padding:6px 10px;border-radius:7px;box-shadow:0 6px 16px rgba(0,0,0,.35);display:flex;align-items:center;gap:6px;z-index:50}
+.tip::before{content:'';position:absolute;top:-5px;right:20px;border:5px solid transparent;border-top:0;border-bottom-color:rgba(20,22,26,.94)}
+.tip .kbd{opacity:.85;margin-left:2px}
 .ask{margin-left:auto;font-size:10px;font-weight:700;padding:3px 7px;border-radius:6px;border:1px solid var(--accent);color:var(--text)}`;
 const PANEL=`<div class="tabs"><span>Library</span><span>Loops</span><span>Inspector</span><span class="on">Assistant</span></div>
 <div class="ctx">LOOKING AT <b>Whole song</b><b>Crunchy Rhythm</b></div>
@@ -50,12 +54,15 @@ const PANEL=`<div class="tabs"><span>Library</span><span>Loops</span><span>Inspe
     await p.addStyleTag({content:CSS});
     await p.evaluate(([html])=>{
       document.getElementById('panel').innerHTML=html;
-      const a=document.getElementById('add');a.innerHTML='<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linejoin="round"><path d="M4 5h16v11H9l-5 4z"/></svg>Assistant<span class="kbd">Ctrl+Space</span>';
+      const a=document.getElementById('add');a.className='rb asst';a.setAttribute('aria-label','Assistant');a.innerHTML='<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linejoin="round"><path d="M4 5h16v11H9l-5 4z"/></svg>';
+      if(window.__tip){const t=document.createElement('div');t.className='tip';t.innerHTML='Assistant <span class="kbd">Ctrl+Space</span>';a.appendChild(t)}
       const gt=[...document.querySelectorAll('.trk')].find(t=>t.textContent.includes('Crunchy'));
       const s=document.createElement('span');s.className='ask';s.textContent='Ask';gt.appendChild(s);
     },[PANEL]);
     await p.screenshot({path:`${out}/06-assistant-${theme}.jpg`,type:'jpeg',quality:90});
     await p.screenshot({path:`${out}/07-assistant-panel-${theme}.jpg`,type:'jpeg',quality:90,clip:{x:900,y:0,width:350,height:720}});
+    await p.evaluate(()=>{window.__tip=1;const a=document.getElementById('add');const t=document.createElement('div');t.className='tip';t.innerHTML='Assistant <span class="kbd">Ctrl+Space</span>';a.appendChild(t)});
+    await p.screenshot({path:`${out}/08-assistant-button-hover-${theme}.jpg`,type:'jpeg',quality:90,clip:{x:560,y:0,width:690,height:150}});
     await p.close();
   }
   await b.close();console.log('done')})();
