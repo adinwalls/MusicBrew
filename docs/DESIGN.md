@@ -305,14 +305,14 @@ Guitar/bass amps use **Neural Amp Modeler (NAM)** captures from **TONE3000** (to
 ### 7.5 Plugsalot for MusicBrew (decided)
 **Plugsalot** (github.com/adinwalls/plugsalot, GPL-3.0, Adin's AI plugin-chain builder: tell it what you're recording and it builds and explains a chain of open-source plugins, mastering included) connects to MusicBrew as a **separate, GPL-licensed plugin** that users download and add. MusicBrew stays closed-source-capable.
 
-- **Built into MusicBrew (permissive, ours):** the analog channel strip on every channel and bus: Airwindows Console8 (channel In/Hype + bus Out) and tape, plus the other MIT/BSD/LGPL modules (§6). Plugsalot's own code (catalogue format, chain JSON, validator, AI guidelines, AI session and clients, Clean Delay, TuneBrew) was written only by Adin and AI tools, so Adin may reuse it in MusicBrew under MusicBrew's licence. JUCE-based parts are ported to Qt. GPL third-party code (Dusk Audio, Guitarix, Dragonfly, x42) and wrappers built directly around it are never compiled into MusicBrew.
+- **Built into MusicBrew (permissive, ours):** the analog channel strip on every channel and bus: Airwindows Console8 (channel In/Hype + bus Out) and tape, plus MusicBrew's stock effects (§6). MusicBrew does **not** build its own AI plugin chains; chain building is Plugsalot's job. No GPL code (Plugsalot's or its bundled plugins') is ever compiled into MusicBrew.
 - **"Plugsalot for MusicBrew":** a MusicBrew-friendly build of Plugsalot, still GPL, distributed separately (MusicBrew links to its download page; it is not bundled in MusicBrew's installer). It carries the full module set, including the GPL plugins, and is tailored for MusicBrew:
   - **One assistant:** when hosted by MusicBrew it hides its own chat. MusicBrew's assistant sends it requests ("warm, slightly vintage lead vocal") with the track context, and shows the result as a card ("Vocal chain set up · 6 modules · Plugsalot") with Play / Tweak / Undo.
   - **Our look:** it draws its rack in the current MusicBrew theme (Studio White or Copper Kettle, Red Hat Display) when MusicBrew tells it which one is active.
   - **Standalone too:** in any other DAW it behaves like Plugsalot today, with its own chat.
 - **The bridge (keeps the licences apart):** MusicBrew and the plugin talk only through a small, documented **MusicBrew Assistant Bridge**: JSON messages over a standard plugin interface (a custom CLAP extension, with a VST3/LV2 fallback via plugin state), at arm's length like any host and plugin. The spec is published under a permissive licence (MIT) so other plugin makers can support it too. Messages: request (track source, stage, style, user words, input analysis), reply (chain, plain-language explanation, licence notes), theme, undo/redo, and catalogue summary.
-- **Who runs the AI:** to start, the plugin keeps its own AI brain (the user's Gemini or Claude key, later the hosted Patreon tier); MusicBrew only forwards the request and shows the result. Later option: MusicBrew's assistant reads the plugin's catalogue over the bridge and plans chains itself.
-- **Open:** get a lawyer to confirm the separate-plugin and bridge approach before launch; first version of the bridge spec; whether MusicBrew's built-in chains reuse Plugsalot's catalogue directly for the permissive modules.
+- **Who runs the AI:** the plugin keeps its own AI brain (the user's Gemini or Claude key, later the hosted Patreon tier); MusicBrew's assistant only forwards the request with the track context and shows the result.
+- **Open:** get a lawyer to confirm the separate-plugin and bridge approach before launch; first version of the bridge spec.
 
 ---
 
@@ -393,6 +393,6 @@ Notes made while reviewing the preview are design decisions for the real app. Th
 | 2026-11-18 | Percussion per drummer (shaker, cabasa, tambourine), quieter in the mix, follows the Feel pad | 7.4 |
 | 2026-11-18 | One assistant: right-panel tab, transport button, shortcut and contextual Ask buttons; results as cards | 4.5 |
 | 2026-11-18 | Assistant button is icon-only (chat bubble); shortcut shown as hover tooltip; touch users get a helper entry in the menu | 4.5 |
-| 2026-11-18 | MusicBrew stays closed-source-capable; Airwindows console and tape built into every channel; Plugsalot for MusicBrew is a separate GPL plugin linked to the assistant through an open bridge | 7.5 |
+| 2026-11-18 | MusicBrew stays closed-source-capable; Airwindows console and tape built into every channel; Plugsalot for MusicBrew is a separate GPL plugin linked to the assistant through an open bridge; no native AI chains in MusicBrew | 7.5 |
 | 2026-11-18 | Moved the project to github.com/adinwalls/MusicBrew | — |
 | 2026-11-18 | Amp modelling via TONE3000 (NAM) with our own amp face and an AI tone assistant, pending their terms | 7.3 |
