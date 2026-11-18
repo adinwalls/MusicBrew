@@ -1,0 +1,177 @@
+{
+"drummer1_l0_c0": [
+"hihat",
+"kick",
+"snare"
+],
+"drummer1_l0_c0#err": 0.0,
+"drummer1_l0_c1": [
+"hihat",
+"kick",
+"snare"
+],
+"drummer1_l0_c1#err": 0.0,
+"drummer1_l0_c2": [
+"hihat",
+"kick",
+"snare"
+],
+"drummer1_l0_c2#err": 0.0,
+"drummer1_l1_c0": [
+"hihat",
+"kick",
+"snare"
+],
+"drummer1_l1_c0#err": 0.0,
+"drummer1_l1_c1": [
+"hihat",
+"kick",
+"snare"
+],
+"drummer1_l1_c1#err": 0.0,
+"drummer1_l1_c2": [
+"hihat",
+"kick",
+"snare"
+],
+"drummer1_l1_c2#err": 0.0,
+"drummer1_l2_c0": [
+"cymbals",
+"hihat",
+"kick",
+"snare"
+],
+"drummer1_l2_c0#err": 0.0,
+"drummer1_l2_c1": [
+"cymbals",
+"hihat",
+"kick",
+"snare"
+],
+"drummer1_l2_c1#err": 0.0,
+"drummer1_l2_c2": [
+"cymbals",
+"hihat",
+"kick",
+"snare"
+],
+"drummer1_l2_c2#err": 0.0,
+"drummer7_l0_c0": [
+"hihat",
+"kick",
+"snare"
+],
+"drummer7_l0_c0#err": 0.0,
+"drummer7_l0_c1": [
+"hihat",
+"kick",
+"snare"
+],
+"drummer7_l0_c1#err": 0.0,
+"drummer7_l0_c2": [
+"hihat",
+"kick",
+"snare"
+],
+"drummer7_l0_c2#err": 0.0,
+"drummer7_l1_c0": [
+"hihat",
+"kick",
+"snare"
+],
+"drummer7_l1_c0#err": 0.0,
+"drummer7_l1_c1": [
+"hihat",
+"kick",
+"snare"
+],
+"drummer7_l1_c1#err": 0.0,
+"drummer7_l1_c2": [
+"hihat",
+"kick",
+"snare"
+],
+"drummer7_l1_c2#err": 0.0,
+"drummer7_l2_c0": [
+"cymbals",
+"hihat",
+"kick",
+"snare"
+],
+"drummer7_l2_c0#err": 0.0,
+"drummer7_l2_c1": [
+"cymbals",
+"hihat",
+"kick",
+"snare"
+],
+"drummer7_l2_c1#err": 0.0,
+"drummer7_l2_c2": [
+"cymbals",
+"hihat",
+"kick",
+"snare"
+],
+"drummer7_l2_c2#err": 0.0,
+"drummer3_l0_c0": [
+"hihat",
+"kick",
+"snare"
+],
+"drummer3_l0_c0#err": 0.0,
+"drummer3_l0_c1": [
+"cymbals",
+"hihat",
+"kick",
+"snare"
+],
+"drummer3_l0_c1#err": 0.0,
+"drummer3_l0_c2": [
+"cymbals",
+"hihat",
+"kick",
+"snare"
+],
+"drummer3_l0_c2#err": 0.0,
+"drummer3_l1_c0": [
+"hihat",
+"kick",
+"snare"
+],
+"drummer3_l1_c0#err": 0.0,
+"drummer3_l1_c1": [
+"cymbals",
+"hihat",
+"kick",
+"snare"
+],
+"drummer3_l1_c1#err": 0.0,
+"drummer3_l1_c2": [
+"cymbals",
+"hihat",
+"kick",
+"snare"
+],
+"drummer3_l1_c2#err": 0.0,
+"drummer3_l2_c0": [
+"cymbals",
+"hihat",
+"kick",
+"snare"
+],
+"drummer3_l2_c0#err": 0.0003,
+"drummer3_l2_c1": [
+"cymbals",
+"hihat",
+"kick",
+"snare"
+],
+"drummer3_l2_c1#err": 0.0,
+"drummer3_l2_c2": [
+"cymbals",
+"hihat",
+"kick",
+"snare"
+],
+"drummer3_l2_c2#err": 0.0
+}

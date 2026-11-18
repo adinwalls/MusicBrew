@@ -1,3 +1,4 @@
+<meta charset="utf-8">
 <title>MusicBrew Preview</title>
 <meta name="claude:viewport-fit-sides" content="cover">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Red+Hat+Display:wght@400;500;600;700&family=Share+Tech+Mono&display=swap">
@@ -123,7 +124,18 @@ footer{font-size:13px;color:var(--page-sub);border-top:1px solid var(--page-line
 .pad .glow{position:absolute;inset:0;border-radius:inherit;pointer-events:none}
 .pad .t{position:absolute;font-size:11px;color:var(--sub);pointer-events:none}
 .puck{position:absolute;width:28px;height:28px;margin:-14px 0 0 -14px;border-radius:50%;pointer-events:none;background:radial-gradient(circle at 35% 30%,#ffffff,var(--accent) 62%);box-shadow:0 0 18px var(--accent),0 3px 6px rgba(0,0,0,.5);transition:left .12s,top .12s}
-.kit{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;margin-bottom:14px}
+.kit{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));column-gap:8px;row-gap:20px;margin-top:16px;margin-bottom:14px}
+.piece{position:relative}
+.piece button{width:100%}
+.vol{position:absolute;left:8px;right:8px;top:-15px;height:14px;margin:0;padding:0;opacity:0;transition:opacity .15s;-webkit-appearance:none;appearance:none;background:transparent;cursor:pointer;z-index:2}
+.piece:hover .vol,.piece:focus-within .vol,.vol:active{opacity:1}
+@media (hover:none){.vol{opacity:.9}}
+.vol::-webkit-slider-runnable-track{height:3px;border-radius:2px;background:linear-gradient(90deg,var(--accent) 0 var(--v,80%),var(--border) var(--v,80%) 100%)}
+.vol::-webkit-slider-thumb{-webkit-appearance:none;appearance:none;width:12px;height:12px;border-radius:50%;margin-top:-4.5px;background:var(--accent);border:0;box-shadow:0 0 6px var(--accent-glow)}
+.vol::-moz-range-track{height:3px;border-radius:2px;background:var(--border)}
+.vol::-moz-range-progress{height:3px;border-radius:2px;background:var(--accent)}
+.vol::-moz-range-thumb{width:12px;height:12px;border-radius:50%;border:0;background:var(--accent);box-shadow:0 0 6px var(--accent-glow)}
+.vol:focus-visible{outline:2px solid var(--accent);outline-offset:2px;opacity:1}
 .kit button{display:flex;align-items:center;gap:8px;height:34px;padding:0 10px;border-radius:var(--r);font-size:12px;font-weight:600;border:1px solid var(--border);background:var(--kit-off);color:var(--sub);box-shadow:inset 0 2px 4px rgba(0,0,0,.35)}
 .kit button[aria-pressed="true"]{background:var(--kit-on);color:var(--kit-on-fg);box-shadow:0 1px 3px rgba(0,0,0,.4),inset 0 1px 0 rgba(255,255,255,.3)}
 .kit i{width:8px;height:8px;border-radius:50%;background:rgba(128,128,128,.45);flex:none}
@@ -149,6 +161,7 @@ footer{font-size:13px;color:var(--page-sub);border-top:1px solid var(--page-line
       <li>Press play</li>
       <li>Pick a drummer</li>
       <li>Drag on the Feel pad: up is louder, right is busier</li>
+      <li>Hover a kit piece to set its volume</li>
       <li>Switch themes at the top</li>
     </ul>
   </section>
@@ -211,8 +224,12 @@ footer{font-size:13px;color:var(--page-sub);border-top:1px solid var(--page-line
             <div style="flex:1;min-width:0">
               <div class="lbl"><span>KIT PIECES</span></div>
               <div class="kit" id="kit">
-                <button type="button" aria-pressed="true"><i></i>Kick</button><button type="button" aria-pressed="true"><i></i>Snare</button><button type="button" aria-pressed="true"><i></i>Hi-hat</button>
-                <button type="button" aria-pressed="false"><i></i>Toms</button><button type="button" aria-pressed="true"><i></i>Cymbals</button><button type="button" id="shaker" aria-pressed="false"><i></i>Shaker</button>
+                <div class="piece" data-p="kick"><input type="range" class="vol" id="vol-kick" min="0" max="100" value="80" aria-label="Kick volume" title="Volume (double-click to reset)"><button type="button" aria-pressed="true"><i></i>Kick</button></div>
+                <div class="piece" data-p="snare"><input type="range" class="vol" id="vol-snare" min="0" max="100" value="80" aria-label="Snare volume" title="Volume (double-click to reset)"><button type="button" aria-pressed="true"><i></i>Snare</button></div>
+                <div class="piece" data-p="hihat"><input type="range" class="vol" id="vol-hihat" min="0" max="100" value="80" aria-label="Hi-hat volume" title="Volume (double-click to reset)"><button type="button" aria-pressed="true"><i></i>Hi-hat</button></div>
+                <div class="piece" data-p="toms"><input type="range" class="vol" id="vol-toms" min="0" max="100" value="80" aria-label="Toms volume" title="Volume (double-click to reset)"><button type="button" aria-pressed="true"><i></i>Toms</button></div>
+                <div class="piece" data-p="cymbals"><input type="range" class="vol" id="vol-cymbals" min="0" max="100" value="80" aria-label="Cymbals volume" title="Volume (double-click to reset)"><button type="button" aria-pressed="true"><i></i>Cymbals</button></div>
+                <div class="piece" data-p="shaker"><input type="range" class="vol" id="vol-shaker" min="0" max="100" value="80" aria-label="Shaker volume" title="Volume (double-click to reset)"><button type="button" aria-pressed="false"><i></i><span id="percName">Shaker</span></button></div>
               </div>
               <div class="readout" id="readout"><small>Now playing</small>Maya · Medium · Medium</div>
             </div>
@@ -222,7 +239,7 @@ footer{font-size:13px;color:var(--page-sub);border-top:1px solid var(--page-line
     </div>
   </div>
 
-  <p class="note">What is real here: the drum audio. Every pad position plays four bars of a real drummer's performance, recorded by a human and graded from soft to loud and from simple to busy. Each drummer keeps their own timing and feel. The Shaker switch adds a recorded shaker that plays in time with the drummer and follows the Feel pad. The guitar and vocal regions, the other kit switches and the record button show the design only.</p>
+  <p class="note">What is real here: the drum audio. Every pad position plays four bars of a real drummer's performance, recorded by a human and graded from soft to loud and from simple to busy. Each drummer keeps their own timing and feel. Each groove is split into kick, snare, hi-hat, toms and cymbals, so the kit switches and their volume sliders really work, and each drummer brings their own shaken percussion: shaker, cabasa or tambourine. The guitar and vocal regions and the record button show the design only.</p>
 
   <section class="features" aria-label="What MusicBrew is">
     <div class="feat"><h2>A drummer with a personality</h2><p>Pick a drummer and a mood, then steer with two controls: how loud and how busy. Built from real human performances, so it grooves instead of looping.</p></div>
@@ -233,7 +250,7 @@ footer{font-size:13px;color:var(--page-sub);border-top:1px solid var(--page-line
 
   <footer>
     <div>MusicBrew is in development. This page is an interactive concept preview, not the finished application.</div>
-    <div>Drum performances: Groove MIDI Dataset, Google LLC, CC BY 4.0. Drum sounds: Big Rusty Drums by Karoryfer Samples, CC0. Shaker: Virtuosity Drums by Versilian Studios, CC0.</div>
+    <div>Drum performances: Groove MIDI Dataset, Google LLC, CC BY 4.0. Drum sounds: Big Rusty Drums by Karoryfer Samples, CC0. Shaker, cabasa and tambourine: Virtuosity Drums by Versilian Studios, CC0.</div>
   </footer>
 </div>
 
@@ -283,11 +300,17 @@ for(let side=0;side<2;side++){
 }
 function setMeter(l,r){[l,r].forEach((v,k)=>segs[k].forEach((s,i)=>s.classList.toggle('on',i<v)))}
 
-/* ---- audio: Web Audio, gapless 4-bar loop per pad cell ---- */
+/* ---- audio: each groove is split into kick, snare, hi-hat, toms and cymbals,
+   so every kit switch and volume slider acts on its own part. Gapless 4-bar loops. ---- */
 let ctx=null,master=null,an=null,src=null,startAt=0,offset=0;
 const cache={};
+const PIECES=['kick','snare','hihat','toms','cymbals','shaker'];
+const vol={kick:80,snare:80,hihat:80,toms:80,cymbals:80,shaker:80};
+const on={kick:true,snare:true,hihat:true,toms:true,cymbals:true,shaker:false};
+let STEMS=null;
+const stemsReady=fetch('audio/stems/stems.json').then(r=>r.json()).then(j=>{STEMS=j}).catch(()=>{STEMS={}});
 function cell(){const li=Math.max(0,Math.min(2,2-Math.floor(py*3))),ci=Math.max(0,Math.min(2,Math.floor(px*3)));return {li,ci}}
-function file(){const c=cell();return 'audio/'+drummer+'_l'+c.li+'_c'+c.ci+'.mp3'}
+function cellName(c){return drummer+'_l'+c.li+'_c'+c.ci}
 async function buffer(url){
   if(!cache[url])cache[url]=fetch(url).then(r=>{if(!r.ok)throw new Error(r.status);return r.arrayBuffer()}).then(b=>ctx.decodeAudioData(b));
   return cache[url];
@@ -299,63 +322,74 @@ function ensureCtx(){
   master.connect(an);an.connect(ctx.destination);
 }
 function now(){return playing?((ctx.currentTime-startAt)%LOOP+LOOP)%LOOP:offset}
-let swapId=0,shakerOn=false;
-/* shaker: recorded shaker (Virtuosity Drums, CC0), 7 down and 7 up strokes.
-   Each stroke is trimmed around its peak and the peak is placed on the grid; down on the beat, up on the "and". */
-const SHAKE_PEAK={"D1": 100.2, "D2": 76.8, "D3": 61.3, "D4": 79.1, "D5": 71.7, "D6": 65.4, "D7": 60.8, "U1": 200.5, "U2": 154.1, "U3": 207.1, "U4": 103.5, "U5": 94.9, "U6": 202.8, "U7": 201.4};
-let shakeSet=null;const shakeCache={};
-function loadShaker(){
-  if(!shakeSet)shakeSet=Promise.all(Object.keys(SHAKE_PEAK).map(k=>buffer('audio/shaker/'+k+'.mp3').then(b=>({k,b,pk:SHAKE_PEAK[k]/1000}))));
-  return shakeSet;
+function gainFor(p){return on[p]?Math.pow(vol[p]/80,2):0}           // 80 = unity, 100 = about +4 dB
+function applyGain(p){if(src&&src.pg[p])src.pg[p].gain.setTargetAtTime(gainFor(p),ctx.currentTime,.02)}
+
+/* ---- each drummer's own shaken percussion (Virtuosity Drums, CC0) ---- */
+const PERC={
+  drummer1:{name:'Shaker',type:'shaker',trim:1,pre:.045,post:[.115,.2]},
+  drummer7:{name:'Cabasa',type:'cabasa',trim:.9,pre:.03,post:[.1,.17]},
+  drummer3:{name:'Tambourine',type:'tambourine',trim:.6,pre:.03,post:[.14,.24]}};
+const PEAK={"shaker_D1": 100.2, "shaker_D2": 76.8, "shaker_D3": 61.3, "shaker_D4": 79.1, "shaker_D5": 71.7, "shaker_D6": 65.4, "shaker_D7": 60.8, "shaker_U1": 200.5, "shaker_U2": 154.1, "shaker_U3": 207.1, "shaker_U4": 103.5, "shaker_U5": 94.9, "shaker_U6": 202.8, "shaker_U7": 201.4, "cabasa_s1": 37.9, "cabasa_s2": 33.9, "cabasa_s3": 26.1, "cabasa_s4": 59.0, "cabasa_s5": 28.8, "cabasa_s6": 32.6, "cabasa_s7": 42.5, "cabasa_s8": 37.6, "cabasa_h1": 42.8, "cabasa_h2": 57.0, "cabasa_h3": 56.5, "cabasa_h4": 54.0, "cabasa_h5": 52.1, "cabasa_h6": 57.3, "cabasa_h7": 50.0, "cabasa_h8": 66.4, "tambourine_a10": 97.1, "tambourine_a1": 54.0, "tambourine_a2": 58.5, "tambourine_a3": 16.8, "tambourine_a4": 65.5, "tambourine_a5": 58.5, "tambourine_a6": 47.7, "tambourine_a7": 46.0, "tambourine_a8": 82.4, "tambourine_a9": 53.7};
+const percSets={},percCache={};
+function loadPerc(type){
+  if(!percSets[type])percSets[type]=Promise.all(Object.keys(PEAK).filter(k=>k.startsWith(type+'_')).map(k=>buffer('audio/perc/'+k+'.mp3').then(b=>({tag:k.slice(type.length+1)[0],b,pk:PEAK[k]/1000}))));
+  return percSets[type];
 }
-async function shakerBuf(li,ci){
-  const key=li+'_'+ci;if(shakeCache[key])return shakeCache[key];
-  const set=await loadShaker(),D=set.filter(x=>x.k[0]==='D'),U=set.filter(x=>x.k[0]==='U');
+async function percBuf(d,li,ci){
+  const P=PERC[d],key=d+li+ci;if(percCache[key])return percCache[key];
+  const set=await loadPerc(P.type);
   const sr=ctx.sampleRate,n=Math.ceil(LOOP*sr),out=ctx.createBuffer(2,n,sr),L=out.getChannelData(0),R=out.getChannelData(1);
-  let seed=11+li*5+ci;const rnd=()=>{seed=(seed*16807)%2147483647;return seed/2147483647};
-  const steps=ci===0?2:1,level=[.32,.55,.9][li];
-  const pre=.045,post=steps===2?.2:.115,lastPick={D:-1,U:-1};
+  let seed=11+li*5+ci+d.length*3;const rnd=()=>{seed=(seed*16807)%2147483647;return seed/2147483647};
+  const steps=ci===0?2:1,level=[.12,.19,.28][li]*P.trim,post=P.post[steps===2?1:0],last={};
   for(let i=0;i<64;i+=steps){
-    const down=(i/steps)%2===0,pool=down?D:U;
-    let r=Math.floor(rnd()*pool.length);if(r===lastPick[down?'D':'U'])r=(r+1)%pool.length;lastPick[down?'D':'U']=r;
-    const smp=pool[r],src=smp.b,sL=src.getChannelData(0),sR=src.numberOfChannels>1?src.getChannelData(1):sL;
     const acc=steps===1?(i%4===2?1:i%4===0?.72:.48):(i%4===2?1:.7);
-    const vel=level*acc*(.88+.24*rnd());
-    const a=.25+.75*Math.min(1,vel*1.2);            // softer strokes are a little darker
+    let tag='a';
+    if(P.type==='shaker')tag=(i/steps)%2===0?'D':'U';                 // down on the beat, up on the "and"
+    else if(P.type==='cabasa')tag=(acc===1&&li>0)?'h':'s';             // hard rub on accents
+    const pool=set.filter(x=>x.tag===tag);
+    let r=Math.floor(rnd()*pool.length);if(r===last[tag])r=(r+1)%pool.length;last[tag]=r;
+    const smp=pool[r],b=smp.b,sL=b.getChannelData(0),sR=b.numberOfChannels>1?b.getChannelData(1):sL;
+    const vel=level*acc*(.88+.24*rnd()),a=.25+.75*Math.min(1,vel*3.5);   // softer strokes a little darker
     const grid=Math.round(((i/4)*SPB+(rnd()-.5)*.01)*sr);
-    const p0=Math.round((smp.pk-pre)*src.sampleRate),p1=Math.round((smp.pk+post)*src.sampleRate),ratio=src.sampleRate/sr;
-    const len=Math.round((p1-p0)/ratio),fin=Math.round(.02*sr),fout=Math.round(len*.45);
-    let yl=0,yr=0;
+    const ratio=b.sampleRate/sr,p0=Math.round((smp.pk-P.pre)*b.sampleRate),len=Math.round((P.pre+post)*sr);
+    const fin=Math.round(.015*sr),fout=Math.round(len*.45);let yl=0,yr=0;
     for(let k=0;k<len;k++){
       const j=p0+Math.round(k*ratio);if(j<0||j>=sL.length)continue;
       let g=vel;if(k<fin)g*=k/fin;if(k>len-fout)g*=Math.pow((len-k)/fout,2);
       yl+=a*(sL[j]-yl);yr+=a*(sR[j]-yr);
-      const at=((grid-Math.round(pre*sr)+k)%n+n)%n;    // wrap so the loop joins seamlessly
+      const at=((grid-Math.round(P.pre*sr)+k)%n+n)%n;                  // wrap so the loop joins seamlessly
       L[at]+=yl*g;R[at]+=yr*g;
     }
   }
-  return shakeCache[key]=out;
+  return percCache[key]=out;
+}
+
+let swapId=0;
+async function loadCell(c){
+  await stemsReady;const name=cellName(c),list=(STEMS&&STEMS[name])||[];
+  const bufs=await Promise.all(list.map(p=>buffer('audio/stems/'+name+'_'+p+'.mp3').then(b=>[p,b])));
+  return Object.fromEntries(bufs);
 }
 async function startCell(){
-  const id=++swapId,url=file();
-  let buf;try{buf=await buffer(url)}catch(e){$('readout').innerHTML='<small>Now playing</small>Could not load this clip';return}
+  const id=++swapId,c=cell();let bufs;
+  try{bufs=await loadCell(c);if(on.shaker)bufs.shaker=await percBuf(drummer,c.li,c.ci)}
+  catch(e){$('readout').innerHTML='<small>Now playing</small>Could not load this groove';return}
   if(id!==swapId||!playing)return;
-  let sb=null;
-  if(shakerOn){const c=cell();try{sb=await shakerBuf(c.li,c.ci)}catch(e){sb=null}}
-  if(id!==swapId||!playing)return;
-  const pos=now();
-  const s=ctx.createBufferSource();s.buffer=buf;s.loop=cycle;s.loopStart=0;s.loopEnd=Math.min(LOOP,buf.duration);
-  const g=ctx.createGain();s.connect(g);g.connect(master);
-  const t=ctx.currentTime+.02;g.gain.setValueAtTime(0,t);g.gain.linearRampToValueAtTime(1,t+.015);
-  s.start(t,pos%s.loopEnd);
-  if(src){const o=src;o.g.gain.setValueAtTime(1,t);o.g.gain.linearRampToValueAtTime(0,t+.03);o.s.stop(t+.05)}
-  let ss=null;
-  if(sb){ss=ctx.createBufferSource();ss.buffer=sb;ss.loop=cycle;ss.loopStart=0;ss.loopEnd=LOOP;ss.connect(g);ss.start(t,pos%LOOP)}
-  if(src&&src.ss){try{src.ss.stop(t+.05)}catch(e){}}
-  src={s,g,ss};
-  if(!cycle)s.onended=()=>{if(src&&src.s===s)stop(true)};
-  // preload the neighbours so moving the puck is instant
-  for(const k of ['_l0_c0','_l0_c1','_l0_c2','_l1_c0','_l1_c1','_l1_c2','_l2_c0','_l2_c1','_l2_c2'])buffer('audio/'+drummer+k+'.mp3').catch(()=>{});
+  const pos=now(),t=ctx.currentTime+.02;
+  const g=ctx.createGain();g.connect(master);g.gain.setValueAtTime(0,t);g.gain.linearRampToValueAtTime(1,t+.015);
+  const srcs=[],pg={};
+  for(const p of PIECES){
+    pg[p]=ctx.createGain();pg[p].gain.value=gainFor(p);pg[p].connect(g);
+    if(!bufs[p])continue;
+    const s=ctx.createBufferSource();s.buffer=bufs[p];s.loop=cycle;s.loopStart=0;s.loopEnd=Math.min(LOOP,bufs[p].duration);
+    s.connect(pg[p]);s.start(t,pos%s.loopEnd);srcs.push(s);
+  }
+  if(src){const o=src;o.g.gain.setValueAtTime(1,t);o.g.gain.linearRampToValueAtTime(0,t+.03);o.srcs.forEach(s=>{try{s.stop(t+.05)}catch(e){}})}
+  src={g,pg,srcs,shaker:!!bufs.shaker};
+  if(!cycle&&srcs[0]){const first=srcs[0];first.onended=()=>{if(src&&src.srcs[0]===first)stop(true)}}
+  // preload this drummer's other grooves so moving the puck is instant
+  for(let li=0;li<3;li++)for(let ci=0;ci<3;ci++)loadCell({li,ci}).catch(()=>{});
 }
 async function play(){
   ensureCtx();if(ctx.state==='suspended')await ctx.resume();
@@ -368,7 +402,7 @@ async function play(){
 function stop(reset){
   if(ctx&&playing)offset=reset?0:now();
   playing=false;swapId++;
-  if(src){try{src.s.stop()}catch(e){}if(src.ss){try{src.ss.stop()}catch(e){}}src=null}
+  if(src){src.srcs.forEach(s=>{try{s.stop()}catch(e){}});src=null}
   $('play').classList.remove('on');$('play').setAttribute('aria-pressed','false');$('play').setAttribute('aria-label','Play');
   $('playIcon').innerHTML='<path d="M7 4l13 8-13 8z"/>';$('rec').classList.remove('flash');
 }
@@ -380,12 +414,23 @@ $('cyc').addEventListener('click',()=>{cycle=!cycle;$('cyc').classList.toggle('l
 /* ---- drummer cards ---- */
 document.querySelectorAll('.dcard').forEach(b=>b.addEventListener('click',()=>{
   drummer=b.dataset.d;document.querySelectorAll('.dcard').forEach(x=>x.setAttribute('aria-pressed',String(x===b)));
-  $('trkDrummer').textContent=NAMES[drummer]+' · Big Rusty kit';update(true);
+  $('trkDrummer').textContent=NAMES[drummer]+' · Big Rusty kit';$('percName').textContent=PERC[drummer].name;update(true);
 }));
-$('kit').querySelectorAll('button').forEach(b=>b.addEventListener('click',()=>{
-  const on=b.getAttribute('aria-pressed')!=='true';b.setAttribute('aria-pressed',String(on));
-  if(b.id==='shaker'){shakerOn=on;if(on&&ctx)loadShaker().catch(()=>{});if(playing)startCell()}
-}));
+
+/* ---- kit switches and their hover volume sliders ---- */
+$('kit').querySelectorAll('.piece').forEach(el=>{
+  const p=el.dataset.p,btn=el.querySelector('button'),rng=el.querySelector('input');
+  btn.addEventListener('click',()=>{
+    on[p]=!on[p];btn.setAttribute('aria-pressed',String(on[p]));
+    if(p==='shaker'){if(on[p]&&ctx)loadPerc(PERC[drummer].type).catch(()=>{});if(playing&&on[p]&&!(src&&src.shaker))startCell();else applyGain(p)}
+    else applyGain(p);
+    update(false);
+  });
+  const show=()=>{rng.style.setProperty('--v',rng.value+'%');rng.setAttribute('aria-valuetext',rng.value==='80'?'0 dB':(20*Math.log10(Math.max(1e-4,Math.pow(rng.value/80,2)))).toFixed(1)+' dB')};
+  rng.addEventListener('input',()=>{vol[p]=+rng.value;show();applyGain(p)});
+  rng.addEventListener('dblclick',()=>{rng.value=80;vol[p]=80;show();applyGain(p)});
+  show();
+});
 
 /* ---- feel pad ---- */
 const pad=$('pad');let lastCell='';
@@ -395,7 +440,7 @@ function update(force){
   $('feelTxt').textContent='Complexity '+Math.round(px*100)+' · Intensity '+Math.round((1-py)*100);
   const c=cell(),key=drummer+c.li+c.ci;
   pad.setAttribute('aria-valuetext',LV[c.li]+', '+CX[c.ci]);
-  $('readout').innerHTML='<small>Now playing</small>'+NAMES[drummer]+' · '+LV[c.li]+' · '+CX[c.ci];
+  $('readout').innerHTML='<small>Now playing</small>'+NAMES[drummer]+' · '+LV[c.li]+' · '+CX[c.ci]+(on.shaker?' · + '+PERC[drummer].name:'');
   drawVerse();
   if((force||key!==lastCell)&&playing)startCell();
   lastCell=key;
