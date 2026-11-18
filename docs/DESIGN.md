@@ -267,6 +267,20 @@ Verify the licence file inside each download before shipping; keep `assets/LICEN
 - **Still to build:** fills and section changes, going busier than the base phrase, percussion add-ons, more styles, then the real engine (sfizz) in the app.
 - Listening kits: Big Rusty Drums (rock) and Virtuosity Drums (jazz), both CC0.
 
+### 7.3 Amp modelling with TONE3000 (proposed)
+Guitar/bass amps use **Neural Amp Modeler (NAM)** captures from **TONE3000** (tone3000.com), played by the NAM core library (MIT) inside our engine, with cabinet IRs. TONE3000 has granted API access (email received); terms summarised here from their published API terms, to be re-checked against the full Design Requirements before building.
+
+- **Licence tier.** Free for independent developers who cross-promote; a **commercial agreement** is required for a company's product, and commercial integrations need TONE3000 **sign-off before public launch or announcement**. MusicBrew is paid (Patreon) and may go commercial, so confirm with TONE3000 which tier applies before announcing.
+- **Free tier scope.** Only the OAuth prompt flows (`select_tone`, `load_tone`/`get_tone`) and bounded list endpoints (favorited, downloaded, created, trending, latest). Search and wider endpoints are for commercial integrations or via Device Authorization (to confirm).
+- **Branding.** Browsing, search, tone delivery, capture and training must appear to users **as TONE3000, under TONE3000 branding**, with a "Powered by TONE3000" credit; official logo assets only. Not allowed: reselling or sublicensing access, white-labelling, or building a competing tone catalog (so no scraping or caching their catalog for our own search).
+- **Auth on Linux desktop.** Start with the publishable key (`client_id`); the player signs in on TONE3000 in the system browser and is redirected back (loopback `http://127.0.0.1:<port>` or a `musicbrew://` URI handler via xdg-open), or use Device Authorization (code shown in-app, typed on a phone). API calls use the player's access token. The secret key never ships in the app.
+
+**What we design in our aesthetic.** Everything that happens *after* a tone is chosen is ours: the amp face (Gain, Bass/Mid/Treble, Presence, Master as brass-capped knobs on a Copper Kettle / Studio White cabinet), the cab and mic picker, pedals, the tuner, and the channel strip. The tone browser itself stays TONE3000-branded: a "Choose a tone on TONE3000" button opening their Select flow, plus a TONE3000-badged shelf of the player's favorited, downloaded and trending tones.
+
+**AI tone assistant (concept).** A chat in the amp panel ("I want a warm, slightly broken-up blues tone like early-70s records"). Within the rules it can: (1) ask a few questions, then open TONE3000's Select flow with that direction, (2) rank and recommend from the player's own favorited/downloaded tones and the trending/latest lists, (3) dial in *our* amp controls, pedals and cab around the chosen capture, and (4) with a commercial agreement, call search directly, shown under TONE3000 branding. It must not imply TONE3000 endorses its picks, must label results as TONE3000 tones, and must not build its own copy of their catalog. The chat model and its costs are a separate decision.
+
+**Before building:** read the full Design Requirements and Cross-Promotional Guidelines; ask TONE3000 (a) which tier MusicBrew falls under, (b) whether an in-app AI that recommends tones from the player's lists, and from search under their branding, is acceptable, and (c) whether amp controls around a NAM capture may use our own visual design.
+
 ---
 
 ## 8. Data, testing & performance
