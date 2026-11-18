@@ -115,6 +115,15 @@ Principle: **one codebase, two interaction profiles**, switched by setting (Pref
 
 Implementation: all interactive components (`Knob`, `Fader`, `Button`, `Region`) read an `InputProfile` singleton for sizes and gesture handlers; Qt's `PointerHandler`s (`TapHandler`, `DragHandler`, `PinchHandler`) and multi-touch work natively on Wayland and X11. Multi-touch lets two faders move at once.
 
+### 4.5 The assistant (decided)
+One AI assistant for the whole app, not separate AI panels per feature.
+
+- **Where it lives:** a tab in the right-hand panel beside Library, Loops and Inspector. It never covers the timeline. Touch profile: the same assistant opens as a swipe-up bottom sheet.
+- **Ways in:** (1) an **Assistant** button in the transport bar, always visible; (2) a keyboard shortcut (proposed Ctrl+Space); (3) contextual **Ask** buttons on the amp panel, track headers ("Add instruments") and the Drummer editor, which open the same assistant already told what the user was working on.
+- **Context-aware:** it leads with what is selected: a guitar track → amp and tone help; the Drummer → drummer changes; the whole song → instrumentation. A context chip at the top of the chat shows what it is looking at and can be cleared.
+- **Results as cards in the chat:** e.g. "3 instrument parts added" with Play / Re-roll / Undo; tone suggestions shown as a card under the partner's branding ("Powered by TONE3000", official logo), satisfying their branding rules without a separate panel. Every action the assistant takes is undoable like any edit.
+- **Jobs it covers:** instrumentation (Suno API, pending), amp and tone choice (TONE3000, pending terms), Drummer and mix adjustments, and how-to help.
+
 ---
 
 ## 5. Technical architecture
@@ -370,4 +379,5 @@ Notes made while reviewing the preview are design decisions for the real app. Th
 | 2026-11-18 | Drum parts mixable: per-part buses, kit switches mute, hover volume slider on each kit button | 7.4 |
 | 2026-11-18 | Phrase-end fills graded by complexity (toms showcased) | 7.4 |
 | 2026-11-18 | Percussion per drummer (shaker, cabasa, tambourine), quieter in the mix, follows the Feel pad | 7.4 |
+| 2026-11-18 | One assistant: right-panel tab, transport button, shortcut and contextual Ask buttons; results as cards | 4.5 |
 | 2026-11-18 | Amp modelling via TONE3000 (NAM) with our own amp face and an AI tone assistant, pending their terms | 7.3 |
