@@ -281,6 +281,17 @@ Guitar/bass amps use **Neural Amp Modeler (NAM)** captures from **TONE3000** (to
 
 **Before building:** read the full Design Requirements and Cross-Promotional Guidelines; ask TONE3000 (a) which tier MusicBrew falls under, (b) whether an in-app AI that recommends tones from the player's lists, and from search under their branding, is acceptable, and (c) whether amp controls around a NAM capture may use our own visual design.
 
+### 7.4 Drummer kit mixer and percussion (build requirements, confirmed in the preview)
+- **Each drummer region plays as separate parts:** kick, snare, hi-hat, toms, cymbals, plus the drummer's percussion. The engine renders each part on its own bus so it can be muted and levelled independently; the parts must sum exactly to the full kit sound when all are at default.
+- **Kit piece buttons are real switches:** off mutes that part of the groove (it does not rewrite the pattern). All drum parts default on; percussion defaults off.
+- **Per-part volume slider:** a thin, minimalist horizontal slider sits on top of each kit piece button. Desktop profile: it appears on hover or keyboard focus and hides otherwise. Touch profile: always visible. Centre/default = 0 dB, range silent to about +4 dB, double-click (or double-tap) resets to 0 dB. Track uses the theme accent for the filled part; the value shows in dB as accessible text.
+- **Levels persist** across Feel pad moves, section changes and drummer changes within a track; they are saved in the project per Drummer track.
+- **Each drummer brings their own shaken percussion** (the sixth kit button is named after it): e.g. shaker (alternating down/up strokes on beat and "and"), cabasa (soft and hard rubs, hard on accents), tambourine shake. Recorded, multi-mic, CC0 sources (Virtuosity Drums) to start.
+- **Percussion pattern follows the Feel pad:** eighths on the simple side, sixteenths when busier, accent on the off-beat, slight human timing and level variation; each stroke trimmed around its peak and placed with the peak on the grid; softer strokes slightly darker.
+- **Percussion level:** sits well under the snare at every loudness level (preview settled on roughly -18 to -11 dB relative to the previous first attempt); tambourine trimmed lower than shaker because it cuts through more.
+- Reference implementation of the behaviour: `preview/index.html` (Web Audio) and `tools/preview/render_stems.py` (part rendering).
+
+
 ---
 
 ## 8. Data, testing & performance
@@ -340,3 +351,21 @@ Guitar/bass amps use **Neural Amp Modeler (NAM)** captures from **TONE3000** (to
 2. Scaffold repo: CMake, Qt6, engine skeleton, CI.
 3. M0 prototype: skinned window with transport, knob, fader, meter, touch/desktop profile toggle; PipeWire sine/passthrough test; run on Xorg and Wayland.
 4. Start collecting drummer pattern/sample sources and write `docs/dsp-selection.md`.
+
+---
+
+## Decisions log
+Notes made while reviewing the preview are design decisions for the real app. They are recorded here (and in the relevant section) so they carry into the build.
+
+| Date | Decision | Section |
+|---|---|---|
+| 2026-11-10 | Name: MusicBrew. Closed-source path kept open; private repo; permissive/LGPL/CC0/CC BY dependencies only | 10 |
+| 2026-11-10 | Qt 6 + own C++ engine; Wayland and X11; desktop and touch profiles | 5, 4.4 |
+| 2026-11-10 | Wood side strips on left and right only, wider; no top/bottom frame | 4.3 |
+| 2026-11-10 | Record button: translucent plastic, glows red when armed, flashes while recording | 4.3 |
+| 2026-11-12 | Themes locked: Studio White (light) and Copper Kettle (dark), each kept as designed; no Auto mode | 4.3 |
+| 2026-11-11 | Drummer: one groove per mood, graded by loudness and complexity; moods per drummer | 7.2 |
+| 2026-11-18 | Font: Red Hat Display for UI; Share Tech Mono for the counter and readouts | 4.3 |
+| 2026-11-18 | Drum parts mixable: per-part buses, kit switches mute, hover volume slider on each kit button | 7.4 |
+| 2026-11-18 | Percussion per drummer (shaker, cabasa, tambourine), quieter in the mix, follows the Feel pad | 7.4 |
+| 2026-11-18 | Amp modelling via TONE3000 (NAM) with our own amp face and an AI tone assistant, pending their terms | 7.3 |
