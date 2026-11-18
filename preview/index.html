@@ -222,7 +222,7 @@ footer{font-size:13px;color:var(--page-sub);border-top:1px solid var(--page-line
     </div>
   </div>
 
-  <p class="note">What is real here: the drum audio. Every pad position plays four bars of a real drummer's performance, recorded by a human and graded from soft to loud and from simple to busy. Each drummer keeps their own timing and feel. The Shaker switch adds a generated shaker part that plays in time and follows the Feel pad. The guitar and vocal regions, the other kit switches and the record button show the design only.</p>
+  <p class="note">What is real here: the drum audio. Every pad position plays four bars of a real drummer's performance, recorded by a human and graded from soft to loud and from simple to busy. Each drummer keeps their own timing and feel. The Shaker switch adds a recorded shaker that plays in time with the drummer and follows the Feel pad. The guitar and vocal regions, the other kit switches and the record button show the design only.</p>
 
   <section class="features" aria-label="What MusicBrew is">
     <div class="feat"><h2>A drummer with a personality</h2><p>Pick a drummer and a mood, then steer with two controls: how loud and how busy. Built from real human performances, so it grooves instead of looping.</p></div>
@@ -233,7 +233,7 @@ footer{font-size:13px;color:var(--page-sub);border-top:1px solid var(--page-line
 
   <footer>
     <div>MusicBrew is in development. This page is an interactive concept preview, not the finished application.</div>
-    <div>Drum performances: Groove MIDI Dataset, Google LLC, CC BY 4.0. Drum sounds: Big Rusty Drums by Karoryfer Samples, CC0.</div>
+    <div>Drum performances: Groove MIDI Dataset, Google LLC, CC BY 4.0. Drum sounds: Big Rusty Drums by Karoryfer Samples, CC0. Shaker: Virtuosity Drums by Versilian Studios, CC0.</div>
   </footer>
 </div>
 
@@ -300,28 +300,48 @@ function ensureCtx(){
 }
 function now(){return playing?((ctx.currentTime-startAt)%LOOP+LOOP)%LOOP:offset}
 let swapId=0,shakerOn=false;
-/* shaker: noise bursts on 8ths or 16ths, accented on the off-beat, a little loose like a human */
-const shakeCache={};
-function shakerBuf(li,ci){
+/* shaker: recorded shaker (Virtuosity Drums, CC0), 7 down and 7 up strokes.
+   Each stroke is trimmed around its peak and the peak is placed on the grid; down on the beat, up on the "and". */
+const SHAKE_PEAK={"D1": 100.2, "D2": 76.8, "D3": 61.3, "D4": 79.1, "D5": 71.7, "D6": 65.4, "D7": 60.8, "U1": 200.5, "U2": 154.1, "U3": 207.1, "U4": 103.5, "U5": 94.9, "U6": 202.8, "U7": 201.4};
+let shakeSet=null;const shakeCache={};
+function loadShaker(){
+  if(!shakeSet)shakeSet=Promise.all(Object.keys(SHAKE_PEAK).map(k=>buffer('audio/shaker/'+k+'.mp3').then(b=>({k,b,pk:SHAKE_PEAK[k]/1000}))));
+  return shakeSet;
+}
+async function shakerBuf(li,ci){
   const key=li+'_'+ci;if(shakeCache[key])return shakeCache[key];
-  const sr=ctx.sampleRate,n=Math.ceil(LOOP*sr),b=ctx.createBuffer(2,n,sr),L=b.getChannelData(0),R=b.getChannelData(1);
-  let seed=7+li*3+ci;const rnd=()=>{seed=(seed*16807)%2147483647;return seed/2147483647};
-  const level=[.10,.17,.26][li],steps=ci===0?2:1;            // simple: 8ths, otherwise 16ths
+  const set=await loadShaker(),D=set.filter(x=>x.k[0]==='D'),U=set.filter(x=>x.k[0]==='U');
+  const sr=ctx.sampleRate,n=Math.ceil(LOOP*sr),out=ctx.createBuffer(2,n,sr),L=out.getChannelData(0),R=out.getChannelData(1);
+  let seed=11+li*5+ci;const rnd=()=>{seed=(seed*16807)%2147483647;return seed/2147483647};
+  const steps=ci===0?2:1,level=[.32,.55,.9][li];
+  const pre=.045,post=steps===2?.2:.115,lastPick={D:-1,U:-1};
   for(let i=0;i<64;i+=steps){
-    const acc=i%4===2?1:i%2===0?.55:.4;                      // push on the "and"
-    const vel=level*acc*(.85+.3*rnd()),start=Math.round(((i/4)*SPB+(rnd()-.5)*.012)*sr);
-    const len=Math.round(.075*sr);let lp=0,prev=0;
-    for(let k=0;k<len&&start+k<n;k++){
-      const env=Math.min(1,k/(.004*sr))*Math.exp(-k/(.028*sr));
-      const w=rnd()*2-1,hp=w-prev;prev=w;lp+=.55*(hp-lp);  // bright, slightly softened noise
-      const v=lp*env*vel;if(start+k>=0){L[start+k]+=v*.9;R[start+k]+=v*1.1}
+    const down=(i/steps)%2===0,pool=down?D:U;
+    let r=Math.floor(rnd()*pool.length);if(r===lastPick[down?'D':'U'])r=(r+1)%pool.length;lastPick[down?'D':'U']=r;
+    const smp=pool[r],src=smp.b,sL=src.getChannelData(0),sR=src.numberOfChannels>1?src.getChannelData(1):sL;
+    const acc=steps===1?(i%4===2?1:i%4===0?.72:.48):(i%4===2?1:.7);
+    const vel=level*acc*(.88+.24*rnd());
+    const a=.25+.75*Math.min(1,vel*1.2);            // softer strokes are a little darker
+    const grid=Math.round(((i/4)*SPB+(rnd()-.5)*.01)*sr);
+    const p0=Math.round((smp.pk-pre)*src.sampleRate),p1=Math.round((smp.pk+post)*src.sampleRate),ratio=src.sampleRate/sr;
+    const len=Math.round((p1-p0)/ratio),fin=Math.round(.02*sr),fout=Math.round(len*.45);
+    let yl=0,yr=0;
+    for(let k=0;k<len;k++){
+      const j=p0+Math.round(k*ratio);if(j<0||j>=sL.length)continue;
+      let g=vel;if(k<fin)g*=k/fin;if(k>len-fout)g*=Math.pow((len-k)/fout,2);
+      yl+=a*(sL[j]-yl);yr+=a*(sR[j]-yr);
+      const at=((grid-Math.round(pre*sr)+k)%n+n)%n;    // wrap so the loop joins seamlessly
+      L[at]+=yl*g;R[at]+=yr*g;
     }
   }
-  return shakeCache[key]=b;
+  return shakeCache[key]=out;
 }
 async function startCell(){
   const id=++swapId,url=file();
   let buf;try{buf=await buffer(url)}catch(e){$('readout').innerHTML='<small>Now playing</small>Could not load this clip';return}
+  if(id!==swapId||!playing)return;
+  let sb=null;
+  if(shakerOn){const c=cell();try{sb=await shakerBuf(c.li,c.ci)}catch(e){sb=null}}
   if(id!==swapId||!playing)return;
   const pos=now();
   const s=ctx.createBufferSource();s.buffer=buf;s.loop=cycle;s.loopStart=0;s.loopEnd=Math.min(LOOP,buf.duration);
@@ -330,7 +350,7 @@ async function startCell(){
   s.start(t,pos%s.loopEnd);
   if(src){const o=src;o.g.gain.setValueAtTime(1,t);o.g.gain.linearRampToValueAtTime(0,t+.03);o.s.stop(t+.05)}
   let ss=null;
-  if(shakerOn){const c=cell();ss=ctx.createBufferSource();ss.buffer=shakerBuf(c.li,c.ci);ss.loop=cycle;ss.loopStart=0;ss.loopEnd=LOOP;ss.connect(g);ss.start(t,pos%LOOP)}
+  if(sb){ss=ctx.createBufferSource();ss.buffer=sb;ss.loop=cycle;ss.loopStart=0;ss.loopEnd=LOOP;ss.connect(g);ss.start(t,pos%LOOP)}
   if(src&&src.ss){try{src.ss.stop(t+.05)}catch(e){}}
   src={s,g,ss};
   if(!cycle)s.onended=()=>{if(src&&src.s===s)stop(true)};
@@ -364,7 +384,7 @@ document.querySelectorAll('.dcard').forEach(b=>b.addEventListener('click',()=>{
 }));
 $('kit').querySelectorAll('button').forEach(b=>b.addEventListener('click',()=>{
   const on=b.getAttribute('aria-pressed')!=='true';b.setAttribute('aria-pressed',String(on));
-  if(b.id==='shaker'){shakerOn=on;if(playing)startCell()}
+  if(b.id==='shaker'){shakerOn=on;if(on&&ctx)loadShaker().catch(()=>{});if(playing)startCell()}
 }));
 
 /* ---- feel pad ---- */
