@@ -8,7 +8,7 @@ L=[.1,.5,.9];full={};parts={}
 for d in ['drummer1','drummer7','drummer3']:
     for li in range(3):
         for ci in range(3):
-            ev,bpm,_,_=generate(S+'/gmd/groove',d,'rock',L[li],L[ci],4,110,seed=1)
+            ev,bpm,_,_=generate(S+'/gmd/groove',d,'rock',L[li],L[ci],4,110,seed=1,fills=True)
             name=f'{d}_l{li}_c{ci}'
             f=render(ev,bpm,S+'/kit/brd',tail=2.0,normalize=False);full[name]=f;parts[name]={}
             for g,notes in GROUPS.items():

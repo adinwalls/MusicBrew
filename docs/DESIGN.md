@@ -289,6 +289,7 @@ Guitar/bass amps use **Neural Amp Modeler (NAM)** captures from **TONE3000** (to
 - **Each drummer brings their own shaken percussion** (the sixth kit button is named after it): e.g. shaker (alternating down/up strokes on beat and "and"), cabasa (soft and hard rubs, hard on accents), tambourine shake. Recorded, multi-mic, CC0 sources (Virtuosity Drums) to start.
 - **Percussion pattern follows the Feel pad:** eighths on the simple side, sixteenths when busier, accent on the off-beat, slight human timing and level variation; each stroke trimmed around its peak and placed with the peak on the grid; softer strokes slightly darker.
 - **Percussion level:** sits well under the snare at every loudness level (preview settled on roughly -18 to -11 dB relative to the previous first attempt); tambourine trimmed lower than shaker because it cuts through more.
+- **Fills grade with complexity:** each drummer ends a phrase with their own recorded fill (toms included): none on the simple side, a two-beat fill in the middle, a full-bar fill when busy; the fill follows the loudness axis like the groove.
 - Reference implementation of the behaviour: `preview/index.html` (Web Audio) and `tools/preview/render_stems.py` (part rendering).
 
 
@@ -367,5 +368,6 @@ Notes made while reviewing the preview are design decisions for the real app. Th
 | 2026-11-11 | Drummer: one groove per mood, graded by loudness and complexity; moods per drummer | 7.2 |
 | 2026-11-18 | Font: Red Hat Display for UI; Share Tech Mono for the counter and readouts | 4.3 |
 | 2026-11-18 | Drum parts mixable: per-part buses, kit switches mute, hover volume slider on each kit button | 7.4 |
+| 2026-11-18 | Phrase-end fills graded by complexity (toms showcased) | 7.4 |
 | 2026-11-18 | Percussion per drummer (shaker, cabasa, tambourine), quieter in the mix, follows the Feel pad | 7.4 |
 | 2026-11-18 | Amp modelling via TONE3000 (NAM) with our own amp face and an AI tone assistant, pending their terms | 7.3 |

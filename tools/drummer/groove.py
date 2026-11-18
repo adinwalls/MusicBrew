@@ -205,12 +205,53 @@ def dynamics(events, loud):
     return sorted(out)
 
 
-def generate(root, drummer, style, loud, cx, n_bars=4, bpm=None, seed=1):
+TOMS = {48, 50, 45, 47, 43, 58}
+
+
+def find_fill(root, drummer, style, bpm):
+    """The drummer's own fill bar for this style: the bar with the most tom
+    hits in their recorded fills, preferring takes near the song tempo.
+    Returns [(beat_in_bar, note, velocity)] or None."""
+    best = None
+    with open(os.path.join(root, 'info.csv')) as fh:
+        for r in csv.DictReader(fh):
+            if (r['drummer'] != drummer or r['style'].split('/')[0] != style
+                    or r['beat_type'] != 'fill' or r['time_signature'] != '4-4'):
+                continue
+            hits = load_hits(os.path.join(root, r['midi_filename']))
+            bars = collections.defaultdict(list)
+            for pos, note, vel in hits:
+                bars[int((pos + 0.125) // 4)].append((pos, note, vel))
+            for b, hs in bars.items():
+                toms = sum(1 for _, n, _ in hs if n in TOMS)
+                if toms < 4:
+                    continue
+                score = toms - 6 * abs(np.log2(float(r['bpm']) / bpm))
+                if best is None or score > best[0]:
+                    best = (score, [(max(0.0, p - b * 4), n, v) for p, n, v in hs if p - b * 4 < 3.95])
+    return best[1] if best else None
+
+
+def with_fill(run_events, fill, cx, n_bars):
+    """Replace the end of the last bar with the fill: none when simple,
+    the last two beats at medium, the whole bar when busy."""
+    if not fill or cx < 0.34:
+        return run_events
+    start = 2.0 if cx < 0.67 else 0.0
+    last = (n_bars - 1) * 4
+    keep = [(p, n, v) for p, n, v in run_events if not (p >= last + start)]
+    return sorted(keep + [(last + p, n, v) for p, n, v in fill if p >= start])
+
+
+def generate(root, drummer, style, loud, cx, n_bars=4, bpm=None, seed=1, fills=False):
     bars = load_bars(root, drummer, style)
     bpm = bpm or float(np.median([b['bpm'] for b in bars]))
     run = base_phrase(bars, bpm, seed)
     reps = [run[i % len(run)] for i in range(n_bars)]
-    ev = dynamics(thin(reps, slot_prior(bars), cx), loud)
+    ev = thin(reps, slot_prior(bars), cx)
+    if fills:
+        ev = with_fill(ev, find_fill(root, drummer, style, bpm), cx, n_bars)
+    ev = dynamics(ev, loud)
     return ev, bpm, reps, len(bars)
 
 
