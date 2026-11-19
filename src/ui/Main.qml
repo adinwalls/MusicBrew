@@ -72,10 +72,25 @@ Window {
                         anchors { left: parent.left; leftMargin: 16; verticalCenter: parent.verticalCenter }
                         text: App.positionText; color: Theme.lcdText; font.family: Theme.lcdFont; font.pixelSize: 28; font.letterSpacing: 2
                     }
-                    Text {
+                    Text {   // the project tempo: drag up or down, scroll, or double-click for 120
+                        id: tempoText
                         anchors { right: parent.right; rightMargin: 16; verticalCenter: parent.verticalCenter }
                         horizontalAlignment: Text.AlignRight
                         text: Math.round(App.tempo) + " BPM\n4/4"; color: Theme.lcdText; font.family: Theme.lcdFont; font.pixelSize: 13
+                        Accessible.role: Accessible.Slider; Accessible.name: "Tempo " + Math.round(App.tempo) + " beats per minute"
+                        activeFocusOnTab: true
+                        Keys.onUpPressed: App.tempo = App.tempo + 1
+                        Keys.onDownPressed: App.tempo = App.tempo - 1
+                        Rectangle { anchors { fill: parent; margins: -5 } radius: 5; color: "transparent"; border.width: 1; border.color: Theme.lcdText; opacity: tempoHover.hovered || tempoDrag.active || tempoText.activeFocus ? 0.6 : 0 }
+                        HoverHandler { id: tempoHover; cursorShape: Qt.SizeVerCursor }
+                        DragHandler {
+                            id: tempoDrag; target: null
+                            property real start: 120
+                            onActiveChanged: if (active) start = App.tempo
+                            onTranslationChanged: if (active) App.tempo = start - translation.y / 3
+                        }
+                        TapHandler { onDoubleTapped: App.tempo = 120 }
+                        WheelHandler { onWheel: (ev) => App.tempo = App.tempo + (ev.angleDelta.y > 0 ? 1 : -1) }
                     }
                 }
             }
@@ -188,81 +203,26 @@ Window {
         Rectangle {
             id: status
             anchors { left: parent.left; right: parent.right; bottom: parent.bottom }
-            height: Math.round(96 * Theme.unit)
+            height: Math.round(32 * Theme.unit)
             gradient: Gradient {
                 GradientStop { position: 0; color: Qt.lighter(Theme.panel, Theme.dark ? 1.18 : 1.04) }
                 GradientStop { position: 1; color: Qt.darker(Theme.panel, Theme.dark ? 1.15 : 1.06) }
             }
             Rectangle { width: parent.width; height: 1; color: Theme.border }
             Rectangle { y: 1; width: parent.width; height: 1; color: Theme.dark ? "#1affffff" : "#b0ffffff" }
-            Row {
-                anchors { left: parent.left; leftMargin: 20; verticalCenter: parent.verticalCenter }
-                spacing: 12
-                Knob {
-                    label: "Tempo"; from: 40; to: 240; value: App.tempo; defaultValue: 120
-                    valueText: Math.round(App.tempo) + " BPM"; onMoved: (v) => App.tempo = v
-                }
-                Knob {
-                    label: "Volume"; from: 0; to: 1; value: App.volume; defaultValue: 0.8
-                    valueText: Math.round(App.volume * 100) + "%"; onMoved: (v) => App.volume = v
-                }
+            // One slim line: what just happened on the left, the audio status on the right.
+            Text {
+                anchors { left: parent.left; leftMargin: 20; right: audioRow.left; rightMargin: 24; verticalCenter: parent.verticalCenter }
+                elide: Text.ElideRight
+                text: App.message.length > 0 ? App.message : (App.touch ? "" : "Space: play   Enter: start   M: click   R: arm")
+                color: App.message.length > 0 ? Theme.text : Theme.subText; font.family: Theme.uiFont; font.pixelSize: 12
             }
-            // The kit mixer of the selected drum track: one channel per part of the kit.
             Row {
-                id: kitMixer
-                readonly property var track: App.selectedTrack >= 0 && App.selectedTrack < App.tracks.length ? App.tracks[App.selectedTrack] : null
-                visible: !!track && track.kit.length > 0 && !App.drummerShown   // a Drummer track shows its kit in the editor
-                anchors { left: parent.left; leftMargin: 20 + 2 * (Math.round(44 * Theme.unit) + 28) + 12 + 24; verticalCenter: parent.verticalCenter }
-                spacing: 6
-                Rectangle { width: 1; height: status.height - 28; color: Theme.border; anchors.verticalCenter: parent.verticalCenter }
-                Column {
-                    anchors.verticalCenter: parent.verticalCenter; width: 92; spacing: 3; leftPadding: 10
-                    Text { text: "KIT"; color: Theme.label; font.family: Theme.uiFont; font.pixelSize: 11; font.bold: true; font.letterSpacing: 1.8 }
-                    Text { width: 82; wrapMode: Text.WordWrap; text: kitMixer.track ? kitMixer.track.kitName : ""; color: Theme.text; font.family: Theme.uiFont; font.pixelSize: 12; font.bold: true }
-                }
-                Repeater {
-                    model: kitMixer.track ? kitMixer.track.kit : []
-                    Row {
-                        spacing: 0; anchors.verticalCenter: parent.verticalCenter
-                        opacity: modelData.mute ? 0.5 : 1
-                        Knob {
-                            label: modelData.name; from: 0; to: 1; value: modelData.volume; defaultValue: 0.8
-                            valueText: modelData.mute ? "Muted" : Math.round(modelData.volume * 125) + "%"
-                            onMoved: (v) => App.setKitVolume(App.selectedTrack, model.index, v)
-                        }
-                        Column {
-                            spacing: 6; anchors.verticalCenter: parent.verticalCenter; anchors.verticalCenterOffset: -14
-                            Rectangle {   // signal light
-                                readonly property real lv: App.kitLevels[model.index] || 0
-                                width: 8; height: 8; radius: 4; anchors.horizontalCenter: parent.horizontalCenter
-                                color: lv > 0.001 ? "#58D68D" : Theme.meterOff; opacity: lv > 0.001 ? Math.min(1, 0.35 + lv * 3) : 1
-                            }
-                            SmallToggle { text: "M"; name: "Mute " + modelData.name; on: !!modelData.mute; onColor: "#E0A72E"; onToggled: App.setKitMute(App.selectedTrack, model.index, !modelData.mute) }
-                        }
-                    }
-                }
-            }
-            Column {
-                id: statusText
-                // whatever room the knobs leave; long lines are cut short with "…" rather than overlapping them
-                readonly property real room: Math.max(140, status.width - 20 - (kitMixer.visible ? kitMixer.x + kitMixer.width + 24 : 300))
+                id: audioRow
                 anchors { right: parent.right; rightMargin: 20; verticalCenter: parent.verticalCenter }
-                spacing: 4
-                Row {
-                    spacing: 8; anchors.right: parent.right
-                    Rectangle { width: 9; height: 9; radius: 4.5; anchors.verticalCenter: parent.verticalCenter; color: App.audioOk ? "#58D68D" : "#FF5A4D" }
-                    Text { width: Math.min(implicitWidth, statusText.room - 17); elide: Text.ElideRight; text: App.audioStatus; color: Theme.text; font.family: Theme.uiFont; font.pixelSize: 13 }
-                }
-                Text {
-                    anchors.right: parent.right; visible: App.message.length > 0
-                    width: Math.min(implicitWidth, statusText.room, 360); wrapMode: Text.WordWrap; maximumLineCount: 3; elide: Text.ElideRight; horizontalAlignment: Text.AlignRight
-                    text: App.message; color: Theme.text; font.family: Theme.uiFont; font.pixelSize: 12
-                }
-                Text {
-                    anchors.right: parent.right; visible: !App.touch && implicitWidth <= statusText.room
-                    text: "Space: play   Enter: start   M: click   R: arm"
-                    color: Theme.subText; font.family: Theme.uiFont; font.pixelSize: 11
-                }
+                spacing: 8
+                Rectangle { width: 9; height: 9; radius: 4.5; anchors.verticalCenter: parent.verticalCenter; color: App.audioOk ? "#58D68D" : "#FF5A4D" }
+                Text { text: App.audioStatus; color: Theme.text; font.family: Theme.uiFont; font.pixelSize: 12 }
             }
         }
     }

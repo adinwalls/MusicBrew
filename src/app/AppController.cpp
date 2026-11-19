@@ -15,7 +15,7 @@ AppController::AppController(bool startAudio, QObject* parent) : QObject(parent)
     isTouch = s.value("input/touch", false).toBool();
     session.tempo = s.value("transport/tempo", 120.0).toDouble();
     engine.setMetronome(s.value("transport/metronome", true).toBool());
-    engine.setVolume((float) s.value("mixer/volume", 0.8).toDouble());
+    engine.setVolume(0.8f);   // master at unity: levels are set on the tracks (there is no master control for now)
     engine.prepare(48000.0);
     {
         std::string error;

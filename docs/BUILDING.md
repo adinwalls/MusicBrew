@@ -41,7 +41,7 @@ To force a display type: `QT_QPA_PLATFORM=wayland build/musicbrew` or `QT_QPA_PL
 ## What to check (milestone M3: the Drummer)
 
 1. `build/musicbrew --demo` (or **Add a Drummer** on the empty screen): Dex starts on drums with a "Steady on" groove
-   at the song's tempo (set with the Tempo knob or the display). Press Space.
+   at the song's tempo. To change the tempo, drag the BPM in the display up or down (or scroll over it; double-click for 120). Press Space.
 2. The Drummer editor sits under the timeline while the Drummer track is selected (click the track to bring it back):
    - **Drummer**: eight drummer cards, each with a line about how they play (scroll for more). Clicking one keeps
      the same mood if they have it.
