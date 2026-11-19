@@ -1,0 +1,3 @@
+[submodule "engines/space-brew"]
+	path = engines/space-brew
+	url = https://github.com/adinwalls/space-brew
