@@ -12,7 +12,7 @@ Item {
     property string valueText: ""
     signal moved(real newValue)
 
-    readonly property real size: Math.round(44 * Theme.unit)
+    property real size: Math.round(44 * Theme.unit)
     readonly property real norm: Math.max(0, Math.min(1, (value - from) / (to - from)))
     width: size + 28; height: size + 50
     Accessible.role: Accessible.Slider

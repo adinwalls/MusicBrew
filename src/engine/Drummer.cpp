@@ -72,7 +72,7 @@ std::vector<int> DrummerLibrary::groovesOf(int drummer, const std::string& mood)
     return out;
 }
 
-std::shared_ptr<DrumPattern> DrummerLibrary::perform(int groove, double loudness, double complexity, int bars, bool percussion) const
+std::shared_ptr<DrumPattern> DrummerLibrary::perform(int groove, double loudness, double complexity, int bars, bool percussion, Style style) const
 {
     auto pat = std::make_shared<DrumPattern>();
     if (groove < 0 || groove >= (int) grooves.size()) return pat;
@@ -80,39 +80,57 @@ std::shared_ptr<DrumPattern> DrummerLibrary::perform(int groove, double loudness
     const Drummer& d = drummers[(size_t) g.drummer];
     const double loud = std::clamp(loudness, 0.0, 1.0), cx = std::clamp(complexity, 0.0, 1.0);
     const double target = 42.0 + 85.0 * loud;            // velocity of a full accent
-    const bool crash = loud >= 0.7, fills = cx >= 0.34 && !d.fill.empty();
-    const double fillFrom = cx >= 0.67 ? 0.0 : 2.0;       // the whole last bar, or its last two beats
     pat->name = g.mood.empty() ? d.name : g.mood;
     pat->tempo = g.bpm;
     pat->lengthBeats = bars * 4.0;
 
+    // Half time plays the groove at half speed (each of its bars takes two), double time at twice.
+    // The groove is laid out in its own bars ("source" bars), then stretched to the song's.
+    const double scale = style.time < 0 ? 2.0 : style.time > 0 ? 0.5 : 1.0;
+    const int sourceBars = (int) std::lround(bars / scale);
+    const int phrase = (int) std::lround(8 / scale);     // a crash and a fill every 8 of the song's bars
+    const double fillAmount = std::clamp(style.fills, 0.0, 1.0);
+    const bool fills = fillAmount >= 0.15 && !d.fill.empty();
+    const double fillFrom = fillAmount >= 0.55 ? 0.0 : 2.0;   // the whole last bar, or its last two beats
+    const int fillEvery = std::max(4, fillAmount >= 0.8 ? phrase / 2 : phrase);
+    const bool crash = loud >= 0.7;
+
+    // Swing: the groove's own "and" (where its hats and ride put it) is moved towards a shuffle,
+    // and everything between follows in proportion, so 16ths swing along with the 8ths.
+    const double own = std::clamp(swingOf(groove), 0.45, 0.70);
+    const double to = own + (0.70 - own) * std::clamp(style.swing, 0.0, 1.0);
+    auto swung = [&](double b) {
+        const double whole = std::floor(b), f = b - whole;
+        return whole + (f < own ? f * to / own : to + (f - own) * (1.0 - to) / (1.0 - own));
+    };
+
     auto add = [&](double beat, int piece, float rel) {
         const double v = std::clamp(rel * target, 6.0, 127.0);
         if (piece == HatClosed && v >= 108.0) piece = HatHard;   // hard hats open up a little
-        pat->hits.push_back({ beat, (uint8_t) piece, (float) (v / 127.0) });
+        pat->hits.push_back({ swung(beat) * scale, (uint8_t) piece, (float) (v / 127.0) });
     };
-    for (int bar = 0; bar < bars; bar += 4)
+    for (int bar = 0; bar < sourceBars; bar += 4)
     {
-        const bool phraseStart = bar % 8 == 0;
-        const bool fillHere = fills && (bar + 4) % 8 == 0;   // ends of bars 8, 16, ...
+        const bool phraseStart = bar % phrase == 0;
+        const bool fillHere = fills && (bar + 4) % fillEvery == 0;
         const double fillBar = (bar + 3) * 4.0;
         for (const Hit& h : g.hits)
         {
             if (h.cxMin > cx + 1e-6) continue;
             const double beat = bar * 4.0 + h.beat;
-            if (beat >= bars * 4.0) continue;
+            if (beat >= sourceBars * 4.0) continue;
             if (fillHere && beat >= fillBar + fillFrom) continue;
             if (crash && phraseStart && h.keeperOnOne) continue;
             int piece = h.piece;
             if (h.backbeat && loud >= 0.75 && h.rel * target >= 100.0) piece = Rimshot;
             add(beat, piece, h.rel);
         }
-        if (crash && phraseStart) pat->hits.push_back({ bar * 4.0, Crash, (float) (std::min(127.0, target) / 127.0) });
+        if (crash && phraseStart) pat->hits.push_back({ bar * 4.0 * scale, Crash, (float) (std::min(127.0, target) / 127.0) });
         if (fillHere)
             for (const Hit& h : d.fill)
-                if (h.cxMin <= cx + 1e-6 && h.beat >= fillFrom) add(fillBar + h.beat, h.piece, h.rel);
+                if (h.beat >= fillFrom) add(fillBar + h.beat, h.piece, h.rel);
     }
-    if (percussion) addPercussion(*pat, g, d, loud, cx, bars);
+    if (percussion) addPercussion(*pat, g, d, loud, cx, bars, std::clamp(to, 0.48, 0.70));
     std::stable_sort(pat->hits.begin(), pat->hits.end(), [](const DrumHit& a, const DrumHit& b) { return a.beat < b.beat; });
     return pat;
 }
@@ -136,16 +154,15 @@ double DrummerLibrary::swingOf(int groove) const
 // drummer plays simply, sixteenths (or triplets in a shuffle) when busy; the "and" of each beat is
 // the strong stroke; a shaker alternates down and up strokes; a cabasa rubs hard on the accents
 // once it gets loud. A little human looseness in time and level, the same every time for a groove.
-void DrummerLibrary::addPercussion(DrumPattern& p, const Groove& g, const Drummer& d, double loud, double cx, int bars) const
+void DrummerLibrary::addPercussion(DrumPattern& p, const Groove& g, const Drummer& d, double loud, double cx, int bars, double swing) const
 {
     const std::string& what = d.percussion;
     if (what.empty()) return;
-    const double swing = std::clamp(swingOf((int) (&g - grooves.data())), 0.48, 0.70);   // follow the feel, not every push
     const bool shuffle = swing > 0.58, busy = cx >= 0.34;
     std::vector<std::pair<double, double>> strokes;    // (offset in the beat, accent)
     if (shuffle) strokes = busy ? std::vector<std::pair<double, double>> { { 0.0, 0.72 }, { 1.0 / 3, 0.48 }, { swing, 1.0 } }
                                 : std::vector<std::pair<double, double>> { { 0.0, 0.7 }, { swing, 1.0 } };
-    else strokes = busy ? std::vector<std::pair<double, double>> { { 0.0, 0.72 }, { 0.25, 0.48 }, { swing, 1.0 }, { 0.75, 0.48 } }
+    else strokes = busy ? std::vector<std::pair<double, double>> { { 0.0, 0.72 }, { swing / 2, 0.48 }, { swing, 1.0 }, { (1.0 + swing) / 2, 0.48 } }
                         : std::vector<std::pair<double, double>> { { 0.0, 0.7 }, { swing, 1.0 } };
     uint32_t seed = 2166136261u;
     for (char c : g.id) seed = (seed ^ (uint8_t) c) * 16777619u;

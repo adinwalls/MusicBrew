@@ -239,7 +239,7 @@ const musicbrew::Track* AppController::drummerTrack() const { return const_cast<
 void AppController::perform(musicbrew::Track& t)
 {
     if (!library || t.groove < 0) return;
-    t.drumRegions = { { library->perform(t.groove, t.loudness, t.complexity, (int) (musicbrew::Engine::kLoopBeats / 4), t.percussion), 0.0, musicbrew::Engine::kLoopBeats } };
+    t.drumRegions = { { library->perform(t.groove, t.loudness, t.complexity, (int) (musicbrew::Engine::kLoopBeats / 4), t.percussion, t.style), 0.0, musicbrew::Engine::kLoopBeats } };
     sessionChanged();
 }
 
@@ -358,6 +358,30 @@ QString AppController::percussionOf(const musicbrew::Track& t) const
 }
 
 QString AppController::percussionName() const { auto* t = drummerTrack(); return t ? percussionOf(*t) : QString(); }
+
+void AppController::setDrumFills(double v)
+{
+    auto* t = drummerTrack();
+    v = std::clamp(v, 0.0, 1.0);
+    if (!t || v == t->style.fills) return;
+    t->style.fills = v; perform(*t); emit drummerChanged();
+}
+
+void AppController::setDrumSwing(double v)
+{
+    auto* t = drummerTrack();
+    v = std::clamp(v, 0.0, 1.0);
+    if (!t || v == t->style.swing) return;
+    t->style.swing = v; perform(*t); emit drummerChanged();
+}
+
+void AppController::setDrumTime(int v)
+{
+    auto* t = drummerTrack();
+    v = std::clamp(v, -1, 1);
+    if (!t || v == t->style.time) return;
+    t->style.time = v; perform(*t); emit drummerChanged();
+}
 
 QString AppController::grooveTitle() const
 {

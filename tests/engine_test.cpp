@@ -4,6 +4,7 @@
 #include <sndfile.h>
 #include <cstdio>
 #include <map>
+#include <set>
 #include <thread>
 #include <vector>
 
@@ -275,8 +276,27 @@ int main()
             auto toms = [&](const std::shared_ptr<DrumPattern>& p, double from, double to) { return has(p, TomHi, from, to) || has(p, TomMid, from, to) || has(p, TomLo, from, to); };
             int dex = 0; for (size_t i = 0; i < lib->drummers.size(); ++i) if (lib->drummers[i].name == "Dex") dex = (int) i;
             const int dg = lib->groovesOf(dex, "Steady on").front();
-            auto simple = lib->perform(dg, 0.5, 0.1), half = lib->perform(dg, 0.5, 0.5), busy = lib->perform(dg, 0.5, 0.9);
-            check(!toms(simple, 28, 32) && toms(half, 30, 32) && toms(busy, 28, 32) && toms(busy, 60, 64), "fills come in with complexity, at the end of bars 8 and 16");
+            using Style = DrummerLibrary::Style;
+            auto fillsAt = [&](double f) { Style st; st.fills = f; return lib->perform(dg, 0.5, 0.5, 16, false, st); };
+            auto simple = fillsAt(0.0), half = fillsAt(0.4), busy = fillsAt(0.7), often = fillsAt(0.9);
+            check(!toms(simple, 0, 64) && toms(half, 30, 32) && !toms(half, 28, 30) && toms(busy, 28, 30) && toms(busy, 60, 64), "the Fills knob: none, the last two beats, the whole bar, at bars 8 and 16");
+            check(!toms(busy, 12, 16) && toms(often, 12, 16) && toms(often, 44, 48), "turned right up, a fill every 4 bars");
+            auto normal = lib->perform(dg, 0.5, 0.5, 16, false, {});
+            Style halfT; halfT.time = -1; Style dbl; dbl.time = 1;
+            auto halfTime = lib->perform(dg, 0.5, 0.5, 16, false, halfT), doubleTime = lib->perform(dg, 0.5, 0.5, 16, false, dbl);
+            auto snareBeats = [](const std::shared_ptr<DrumPattern>& p, double to) { std::vector<double> o; for (auto& h : p->hits) if ((h.piece == Snare || h.piece == Rimshot) && h.velocity > 0.45 && h.beat < to) o.push_back(h.beat); return o; };
+            const auto ns = snareBeats(normal, 4), hs = snareBeats(halfTime, 8), ds = snareBeats(doubleTime, 2);
+            check(!ns.empty() && hs.size() == ns.size() && ds.size() == ns.size() && std::fabs(hs[0] - 2 * ns[0]) < 1e-6 && std::fabs(ds[0] - ns[0] / 2) < 1e-6, "half time stretches the groove to twice the length, double time halves it");
+            check(halfTime->hits.size() < normal->hits.size() * 0.6 && doubleTime->hits.size() > normal->hits.size() * 1.6 && halfTime->lengthBeats == 64 && doubleTime->lengthBeats == 64, "both still fill the 16-bar cycle");
+            check(toms(halfTime, 56, 64) && toms(doubleTime, 30, 32) && toms(doubleTime, 62, 64), "fills still land at the end of bars 8 and 16");
+            Style sw; sw.swing = 1.0;
+            const double ownSwing = std::clamp(lib->swingOf(dg), 0.45, 0.70);
+            auto swingAnds = [&](const std::shared_ptr<DrumPattern>& p) { double s = 0; int n = 0; for (auto& h : p->hits) { const double f = h.beat - std::floor(h.beat); if ((h.piece == HatClosed || h.piece == HatHard || h.piece == Ride) && f > 0.4 && f < 0.85) { s += f; ++n; } } return n ? s / n : 0.0; };
+            auto swungP = lib->perform(dg, 0.5, 0.5, 16, false, sw);
+            check(normal->hits.size() == swungP->hits.size() && swingAnds(swungP) > swingAnds(normal) + 0.08 && swingAnds(swungP) < 0.75, "the Swing knob moves the 'and' late towards a shuffle, same hits");
+            auto onBeats = [](const std::shared_ptr<DrumPattern>& p) { std::multiset<std::pair<double, int>> o; for (auto& h : p->hits) if (h.beat - std::floor(h.beat) < 1e-9) o.insert({ h.beat, h.piece }); return o; };
+            const bool downbeats = onBeats(normal) == onBeats(swungP);
+            check(downbeats && ownSwing > 0, "beats themselves stay put");
             check(simple->lengthBeats == 64.0 && simple->tempo == lib->grooves[(size_t) dg].bpm, "a performance covers the 16-bar cycle and knows its tempo");
             bool sorted = true; for (size_t i = 1; i < busy->hits.size(); ++i) sorted = sorted && busy->hits[i - 1].beat <= busy->hits[i].beat;
             check(sorted, "hits come out in time order");

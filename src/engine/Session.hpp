@@ -36,6 +36,7 @@ struct Track
     int groove = -1;
     double loudness = 0.5, complexity = 0.5;
     bool percussion = false;          // the drummer's shaker, cabasa or tambourine plays along
+    DrummerStyle style;               // fills, swing, and half or double time
 };
 
 struct Session

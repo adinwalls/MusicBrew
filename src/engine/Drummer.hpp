@@ -17,6 +17,14 @@
 namespace musicbrew
 {
 
+// How the drummer plays beyond the pad.
+struct DrummerStyle
+{
+    double fills = 0.5;   // 0: none; then the last two beats, the whole last bar, and from 0.8 every 4 bars instead of 8
+    double swing = 0.0;   // 0: the groove as played; 1: a full shuffle (the "and" pushed late to about 0.7 of the beat)
+    int time = 0;         // -1 half time, 0 as played, 1 double time
+};
+
 struct DrummerLibrary
 {
     struct Hit
@@ -52,17 +60,19 @@ struct DrummerLibrary
     // The grooves of one drummer that carry `mood` (all of them when mood is empty).
     std::vector<int> groovesOf(int drummer, const std::string& mood) const;
 
+    using Style = DrummerStyle;
+
     // Plays groove `groove` at the given loudness and complexity (both 0..1) for `bars` bars:
-    // the phrase repeats, with the drummer's fill at the end of every 8 bars. With `percussion`
-    // the drummer's shaker, cabasa or tambourine plays along (see addPercussion()).
-    std::shared_ptr<DrumPattern> perform(int groove, double loudness, double complexity, int bars = 16, bool percussion = false) const;
+    // the phrase repeats, with the drummer's fill at the end of every 8 bars (see Style). With
+    // `percussion` the drummer's shaker, cabasa or tambourine plays along (see addPercussion()).
+    std::shared_ptr<DrumPattern> perform(int groove, double loudness, double complexity, int bars = 16, bool percussion = false, Style style = {}) const;
 
     // How much a groove swings: where its hats and ride put the "and" of the beat (0.5 straight,
     // about 0.67 for a shuffle).
     double swingOf(int groove) const;
 
 private:
-    void addPercussion(DrumPattern& p, const Groove& g, const Drummer& d, double loud, double cx, int bars) const;
+    void addPercussion(DrumPattern& p, const Groove& g, const Drummer& d, double loud, double cx, int bars, double swing) const;
 };
 
 } // namespace musicbrew

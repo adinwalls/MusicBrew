@@ -45,6 +45,9 @@ class AppController : public QObject
     Q_PROPERTY(bool drumPercussion READ drumPercussion WRITE setDrumPercussion NOTIFY drummerChanged)
     Q_PROPERTY(QString percussionName READ percussionName NOTIFY drummerChanged)
     Q_PROPERTY(QString grooveTitle READ grooveTitle NOTIFY drummerChanged)
+    Q_PROPERTY(double drumFills READ drumFills WRITE setDrumFills NOTIFY drummerChanged)
+    Q_PROPERTY(double drumSwing READ drumSwing WRITE setDrumSwing NOTIFY drummerChanged)
+    Q_PROPERTY(int drumTime READ drumTime WRITE setDrumTime NOTIFY drummerChanged)   // -1 half, 0 normal, 1 double
     Q_PROPERTY(int grooveNumber READ grooveNumber NOTIFY drummerChanged)   // 1-based place in the filtered list (0: not in it)
     Q_PROPERTY(int grooveCount READ grooveCount NOTIFY drummerChanged)
     Q_PROPERTY(bool dark READ dark WRITE setDark NOTIFY darkChanged)
@@ -98,6 +101,12 @@ public:
     void setDrumPercussion(bool on);
     QString percussionName() const;   // "Shaker", "Cabasa" or "Tambourine" for the selected Drummer track
     QString grooveTitle() const;
+    double drumFills() const { auto* t = drummerTrack(); return t ? t->style.fills : 0.5; }
+    double drumSwing() const { auto* t = drummerTrack(); return t ? t->style.swing : 0.0; }
+    int drumTime() const { auto* t = drummerTrack(); return t ? t->style.time : 0; }
+    void setDrumFills(double v);
+    void setDrumSwing(double v);
+    void setDrumTime(int v);
     int grooveNumber() const;
     int grooveCount() const { return grooves().size(); }
 
