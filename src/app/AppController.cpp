@@ -350,6 +350,29 @@ QString AppController::percussionOf(const musicbrew::Track& t) const
 
 QString AppController::percussionName() const { auto* t = drummerTrack(); return t ? percussionOf(*t) : QString(); }
 
+QString AppController::grooveTitle() const
+{
+    const int g = groove();
+    for (const QVariant& v : grooves()) if (v.toMap()["index"].toInt() == g) return v.toMap()["title"].toString();
+    return g >= 0 && library ? QString::fromStdString(library->grooves[(size_t) g].mood.empty() ? std::string("Groove") : library->grooves[(size_t) g].mood) : QString();
+}
+
+int AppController::grooveNumber() const
+{
+    const QVariantList list = grooves();
+    for (int i = 0; i < list.size(); ++i) if (list[i].toMap()["index"].toInt() == groove()) return i + 1;
+    return 0;
+}
+
+void AppController::stepGroove(int step)
+{
+    const QVariantList list = grooves();
+    if (list.isEmpty()) return;
+    const int at = grooveNumber() - 1;
+    const int next = at < 0 ? 0 : ((at + step) % (int) list.size() + (int) list.size()) % (int) list.size();
+    pickGroove(list[next].toMap()["index"].toInt());
+}
+
 void AppController::useGrooveTempo() { if (grooveTempo() > 0) setTempo(grooveTempo()); }
 
 void AppController::setKitVolume(int track, int channel, double v)

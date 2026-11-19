@@ -180,7 +180,7 @@ Window {
         DrummerEditor {
             id: editor
             anchors { left: parent.left; right: parent.right; bottom: status.top }
-            height: App.drummerShown ? Math.round(230 * Theme.unit) : 0
+            height: App.drummerShown ? Math.round(250 * Theme.unit) : 0
             visible: height > 0
         }
 
@@ -211,7 +211,7 @@ Window {
             Row {
                 id: kitMixer
                 readonly property var track: App.selectedTrack >= 0 && App.selectedTrack < App.tracks.length ? App.tracks[App.selectedTrack] : null
-                visible: !!track && track.kit.length > 0
+                visible: !!track && track.kit.length > 0 && !App.drummerShown   // a Drummer track shows its kit in the editor
                 anchors { left: parent.left; leftMargin: 20 + 2 * (Math.round(44 * Theme.unit) + 28) + 12 + 24; verticalCenter: parent.verticalCenter }
                 spacing: 6
                 Rectangle { width: 1; height: status.height - 28; color: Theme.border; anchors.verticalCenter: parent.verticalCenter }

@@ -42,21 +42,23 @@ To force a display type: `QT_QPA_PLATFORM=wayland build/musicbrew` or `QT_QPA_PL
 
 1. `build/musicbrew --demo` (or **Add a Drummer** on the empty screen): Dex starts on drums with a "Steady on" groove,
    and the song takes the tempo it was played at. Press Space.
-2. The Drummer editor sits under the timeline while the Drummer track is selected (click the track to bring it back):
-   - **Drummer**: eight drummers, each with a line about how they play. Clicking one keeps the same mood if they have it.
-   - **Mood**: your audition names, used as a filter across all drummers. Pick one and the drummers without it fade,
-     the others show how many grooves they have in it. **All moods** clears it.
-   - **Groove**: the chosen drummer's grooves, named after your moods, with the tempo each was played at.
-     "use this tempo" sets the song to it.
-   - **Loud and busy** pad: left to right is simple to complex, bottom to top is soft to loud. Changes are heard
-     straight away while playing. Arrow keys move it too.
-   - The button beside **DRUMMER** adds the drummer's own percussion: Maya, Jules and Kai bring a shaker,
-     Rio, Sam and Theo a tambourine, Nina and Dex a cabasa. It plays eighths when simple and sixteenths when busy
-     (triplets in a shuffle), with the "and" of each beat strongest, and follows the loudness. It gets its own
-     channel (named after the instrument) in the kit mixer.
+2. The Drummer editor sits under the timeline while the Drummer track is selected (click the track to bring it back),
+   laid out like the first design:
+   - **Drummer**: eight drummers, each with a line about how they play (scroll for more). Clicking one keeps the
+     same mood if they have it.
+   - **Feel**: the pad. Left to right is simple to busy, bottom to top is soft to loud; changes are heard straight
+     away. Arrow keys move it too.
+   - **Kit pieces**: Kick, Snare, Hi-hat, Toms, Cymbals and the drummer's own percussion (Shaker, Tambourine or
+     Cabasa). Click a piece to switch it on or off; the slider above it is its volume (double-click resets).
+     Maya, Jules and Kai bring a shaker, Rio, Sam and Theo a tambourine, Nina and Dex a cabasa. It plays eighths
+     when simple and sixteenths when busy (triplets in a shuffle), strongest on the "and", and follows the loudness.
+   - **Now playing** shows the drummer and groove; ◀ ▶ step through the grooves. "use it" sets the song to the
+     tempo the groove was played at.
+   - **Mood** (top right): your audition names as a filter across all drummers. Pick one and the drummers without it
+     fade, the others show how many grooves they have in it, and ◀ ▶ step only through that mood.
 3. Listen for: hats and ride thinning out on the simple side; fills (toms) at the end of bars 8 and 16 from the
    middle of the pad rightwards; rimshots on the backbeat and a crash on bars 1 and 9 near the top.
-4. The kit mixer, metronome, your own audio files and the dropout counter all work as before.
+4. The metronome, your own audio files and the dropout counter all work as before.
 5. Both themes, Touch mode, Xorg and Wayland.
 
 Known limits for now: one style (rock); one Drummer region covering the 16-bar cycle;

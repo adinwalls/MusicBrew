@@ -44,6 +44,9 @@ class AppController : public QObject
     Q_PROPERTY(double drumComplexity READ drumComplexity NOTIFY drummerChanged)
     Q_PROPERTY(bool drumPercussion READ drumPercussion WRITE setDrumPercussion NOTIFY drummerChanged)
     Q_PROPERTY(QString percussionName READ percussionName NOTIFY drummerChanged)
+    Q_PROPERTY(QString grooveTitle READ grooveTitle NOTIFY drummerChanged)
+    Q_PROPERTY(int grooveNumber READ grooveNumber NOTIFY drummerChanged)   // 1-based place in the filtered list (0: not in it)
+    Q_PROPERTY(int grooveCount READ grooveCount NOTIFY drummerChanged)
     Q_PROPERTY(bool dark READ dark WRITE setDark NOTIFY darkChanged)
     Q_PROPERTY(bool touch READ touch WRITE setTouch NOTIFY touchChanged)
 
@@ -94,6 +97,9 @@ public:
     bool drumPercussion() const { auto* t = drummerTrack(); return t && t->percussion; }
     void setDrumPercussion(bool on);
     QString percussionName() const;   // "Shaker", "Cabasa" or "Tambourine" for the selected Drummer track
+    QString grooveTitle() const;
+    int grooveNumber() const;
+    int grooveCount() const { return grooves().size(); }
 
     // Adds one track per audio file (WAV, FLAC, OGG, MP3), starting at bar 1.
     Q_INVOKABLE void addAudioFiles(const QList<QUrl>& files);
@@ -109,6 +115,7 @@ public:
     Q_INVOKABLE void pickGroove(int index);
     Q_INVOKABLE void setDrumPad(double loudness, double complexity);
     Q_INVOKABLE void useGrooveTempo();
+    Q_INVOKABLE void stepGroove(int step);   // the next or previous groove in the (mood-filtered) list
     Q_INVOKABLE void removeTrack(int index);
     Q_INVOKABLE void setTrackVolume(int index, double v);
     Q_INVOKABLE void setTrackMute(int index, bool on);
