@@ -5,6 +5,7 @@
 #include <QSettings>
 #include <algorithm>
 #include <cmath>
+#include <map>
 #include <thread>
 
 AppController::AppController(bool startAudio, QObject* parent) : QObject(parent)
@@ -16,6 +17,11 @@ AppController::AppController(bool startAudio, QObject* parent) : QObject(parent)
     engine.setMetronome(s.value("transport/metronome", true).toBool());
     engine.setVolume((float) s.value("mixer/volume", 0.8).toDouble());
     engine.prepare(48000.0);
+    {
+        std::string error;
+        library = musicbrew::DrummerLibrary::load(QDir(QStringLiteral(MB_DRUMMER_DIR)).filePath("rock.txt").toStdString(), error);
+        if (!library) say(QStringLiteral("The Drummer could not load its grooves: %1").arg(QString::fromStdString(error)));
+    }
     sessionChanged();
     if (startAudio) output.start(48000, 256);
 
@@ -128,7 +134,7 @@ void AppController::sessionChanged()
                                        { "solo", t.shared->solo.load() }, { "regions", regions },
                                        { "kitName", t.kit ? QString::fromStdString(t.kit->name) : QString() }, { "kit", kit } });
     }
-    if (selected >= (int) session.tracks.size()) { selected = (int) session.tracks.size() - 1; emit selectedTrackChanged(); }
+    if (selected >= (int) session.tracks.size()) { selected = (int) session.tracks.size() - 1; emit selectedTrackChanged(); emit drummerChanged(); }
     emit tracksChanged();
 }
 
@@ -166,42 +172,166 @@ void AppController::setSelectedTrack(int index)
     if (index == selected) return;
     selected = index;
     emit selectedTrackChanged();
+    emit drummerChanged();
 }
 
-void AppController::loadDemo()
+void AppController::loadDemo() { addDrummer(-1); }
+
+void AppController::addDrummer(int drummerIndex)
 {
-    if (loading) return;
+    if (loading || !library) return;
+    if (drummerIndex < 0)   // Dex: steady, and the first one the landing page shows playing
+    {
+        drummerIndex = 0;
+        for (size_t i = 0; i < library->drummers.size(); ++i) if (library->drummers[i].name == "Dex") drummerIndex = (int) i;
+    }
+    auto create = [this, drummerIndex] {
+        const auto list = library->groovesOf(drummerIndex, mood.toStdString());
+        const auto all = library->groovesOf(drummerIndex, {});
+        if (all.empty()) return;
+        musicbrew::Track t;
+        t.name = "Drummer"; t.kind = "drums";
+        t.kit = kit; t.drums = std::make_shared<musicbrew::DrumShared>();
+        t.groove = list.empty() ? all.front() : list.front();
+        if (mood.isEmpty())   // start on the drummer's take of the most used mood, if they have one
+            for (int g : all) if (library->grooves[(size_t) g].mood == library->moods.front()) { t.groove = g; break; }
+        t.loudness = 0.5; t.complexity = 0.5;
+        const bool first = std::none_of(session.tracks.begin(), session.tracks.end(), [](const musicbrew::Track& x) { return x.groove >= 0; });
+        session.tracks.push_back(std::move(t));
+        if (first && session.tracks.size() == 1)   // a new song takes the tempo the groove was played at
+        {
+            session.tempo = std::round(library->grooves[(size_t) session.tracks.back().groove].bpm);
+            engine.setMetronome(false);
+            emit tempoChanged(); emit metronomeChanged();
+        }
+        perform(session.tracks.back());
+        setSelectedTrack((int) session.tracks.size() - 1);
+        emit drummerChanged();
+        say(QStringLiteral("%1 is on drums. Drag the pad to change how loud and how busy they play.").arg(QString::fromStdString(library->drummers[(size_t) drummerIndex].name)));
+    };
+    if (kit) { create(); return; }
     loading = true; emit busyChanged();
     say(QStringLiteral("Loading Big Rusty Drums…"));
     const std::string kitDir = QDir(QStringLiteral(MB_KITS_DIR)).filePath("big-rusty").toStdString();
-    const std::string patternPath = QDir(QStringLiteral(MB_DEMO_DIR)).filePath("rock_groove.txt").toStdString();
     const double rate = engine.sampleRate();
-    // Decoding the kit takes a few seconds, so it happens off the interface thread.
     if (loader.joinable()) loader.join();
-    loader = std::thread([this, kitDir, patternPath, rate] {
+    // Decoding the kit takes a few seconds, so it happens off the interface thread.
+    loader = std::thread([this, kitDir, rate, create] {
         std::string error;
-        auto kit = musicbrew::DrumKit::load(kitDir, rate, error);
-        auto pattern = kit ? musicbrew::DrumPattern::load(patternPath, error) : nullptr;
-        QMetaObject::invokeMethod(this, [this, kit, pattern, error] {
+        auto k = musicbrew::DrumKit::load(kitDir, rate, error);
+        QMetaObject::invokeMethod(this, [this, k, error, create] {
             loading = false; emit busyChanged();
-            if (!kit || !pattern) { say(QStringLiteral("Could not load the demo: %1").arg(QString::fromStdString(error))); return; }
-            auto named = std::make_shared<musicbrew::DrumPattern>(*pattern);
-            named->name = "Rock groove";
-            musicbrew::Track t;
-            t.name = "Drummer"; t.kind = "drums";
-            t.kit = kit; t.drums = std::make_shared<musicbrew::DrumShared>();
-            for (double b = 0.0; b < musicbrew::Engine::kLoopBeats; b += named->lengthBeats) t.drumRegions.push_back({ named, b, named->lengthBeats });
-            session.tracks.clear();
-            session.tracks.push_back(std::move(t));
-            session.tempo = named->tempo;
-            engine.setMetronome(false);
-            emit tempoChanged(); emit metronomeChanged();
-            sessionChanged();
-            setSelectedTrack(0);
-            say(QStringLiteral("Demo loaded: Big Rusty Drums at %1 BPM. The drums follow the tempo.").arg(named->tempo));
+            if (!k) { say(QStringLiteral("Could not load the drum kit: %1").arg(QString::fromStdString(error))); return; }
+            kit = k;
+            create();
         }, Qt::QueuedConnection);
     });
 }
+
+musicbrew::Track* AppController::drummerTrack()
+{
+    if (!library || selected < 0 || selected >= (int) session.tracks.size()) return nullptr;
+    auto& t = session.tracks[(size_t) selected];
+    return t.groove >= 0 ? &t : nullptr;
+}
+const musicbrew::Track* AppController::drummerTrack() const { return const_cast<AppController*>(this)->drummerTrack(); }
+
+void AppController::perform(musicbrew::Track& t)
+{
+    if (!library || t.groove < 0) return;
+    t.drumRegions = { { library->perform(t.groove, t.loudness, t.complexity, (int) (musicbrew::Engine::kLoopBeats / 4)), 0.0, musicbrew::Engine::kLoopBeats } };
+    sessionChanged();
+}
+
+int AppController::drummer() const { auto* t = drummerTrack(); return t ? library->grooves[(size_t) t->groove].drummer : -1; }
+
+QVariantList AppController::drummers() const
+{
+    QVariantList out;
+    if (!library) return out;
+    for (size_t i = 0; i < library->drummers.size(); ++i)
+    {
+        const auto& d = library->drummers[i];
+        out.append(QVariantMap { { "name", QString::fromStdString(d.name) }, { "about", QString::fromStdString(d.about) },
+                                 { "count", (int) library->groovesOf((int) i, mood.toStdString()).size() } });
+    }
+    return out;
+}
+
+QStringList AppController::moods() const
+{
+    QStringList out;
+    if (library) for (const auto& m : library->moods) out.append(QString::fromStdString(m));
+    return out;
+}
+
+void AppController::setMoodFilter(const QString& m)
+{
+    if (m == mood) return;
+    mood = m;
+    emit drummerChanged();
+}
+
+QVariantList AppController::grooves() const
+{
+    QVariantList out;
+    const int d = drummer();
+    if (d < 0) return out;
+    // Grooves are named after Adin's moods; repeats of a name are numbered.
+    std::map<std::string, int> seen, total;
+    for (int g : library->groovesOf(d, {})) ++total[library->grooves[(size_t) g].mood];
+    for (int g : library->groovesOf(d, {}))
+    {
+        const auto& gr = library->grooves[(size_t) g];
+        const int n = ++seen[gr.mood];
+        if (!mood.isEmpty() && QString::fromStdString(gr.mood) != mood) continue;
+        QString title = gr.mood.empty() ? QStringLiteral("Groove") : QString::fromStdString(gr.mood);
+        if (total[gr.mood] > 1) title += QStringLiteral(" %1").arg(n);
+        out.append(QVariantMap { { "index", g }, { "title", title }, { "bpm", std::round(gr.bpm) } });
+    }
+    return out;
+}
+
+double AppController::grooveTempo() const { auto* t = drummerTrack(); return t ? library->grooves[(size_t) t->groove].bpm : 0.0; }
+
+void AppController::pickDrummer(int index)
+{
+    auto* t = drummerTrack();
+    if (!t || index < 0 || index >= (int) library->drummers.size()) return;
+    auto list = library->groovesOf(index, mood.toStdString());
+    if (list.empty()) list = library->groovesOf(index, {});
+    if (list.empty()) return;
+    // Keep the same mood if this drummer has it.
+    const std::string current = library->grooves[(size_t) t->groove].mood;
+    int pick = list.front();
+    for (int g : list) if (library->grooves[(size_t) g].mood == current) { pick = g; break; }
+    t->groove = pick;
+    perform(*t);
+    emit drummerChanged();
+    say(QStringLiteral("%1 is on drums: %2.").arg(QString::fromStdString(library->drummers[(size_t) index].name), QString::fromStdString(library->drummers[(size_t) index].about).toLower()));
+}
+
+void AppController::pickGroove(int index)
+{
+    auto* t = drummerTrack();
+    if (!t || index < 0 || index >= (int) library->grooves.size() || index == t->groove) return;
+    t->groove = index;
+    perform(*t);
+    emit drummerChanged();
+}
+
+void AppController::setDrumPad(double loudness, double complexity)
+{
+    auto* t = drummerTrack();
+    if (!t) return;
+    loudness = std::clamp(loudness, 0.0, 1.0); complexity = std::clamp(complexity, 0.0, 1.0);
+    if (loudness == t->loudness && complexity == t->complexity) return;
+    t->loudness = loudness; t->complexity = complexity;
+    perform(*t);
+    emit drummerChanged();
+}
+
+void AppController::useGrooveTempo() { if (grooveTempo() > 0) setTempo(grooveTempo()); }
 
 void AppController::setKitVolume(int track, int channel, double v)
 {
@@ -246,6 +376,7 @@ void AppController::removeTrack(int index)
     session.tracks.erase(session.tracks.begin() + index);
     trackLevel.erase(trackLevel.begin() + index);
     sessionChanged();
+    emit drummerChanged();
 }
 
 void AppController::setTrackVolume(int index, double v)

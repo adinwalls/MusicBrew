@@ -22,10 +22,11 @@ qt_add_executable(musicbrew
     src/audio/PipeWireOutput.cpp src/audio/PipeWireOutput.hpp
     src/engine/AudioClip.cpp src/engine/AudioClip.hpp
     src/engine/DrumKit.cpp src/engine/DrumKit.hpp
+    src/engine/Drummer.cpp src/engine/Drummer.hpp
     src/engine/Engine.hpp src/engine/Session.hpp)
 
 set(MB_QML Main.qml Theme.qml SideStrip.qml RoundButton.qml RecordButton.qml Knob.qml LevelMeter.qml Segment.qml
-    TrackHeader.qml SmallToggle.qml RegionItem.qml PillButton.qml)
+    TrackHeader.qml SmallToggle.qml RegionItem.qml PillButton.qml DrummerEditor.qml)
 set(MB_QML_FILES "")
 foreach(f ${MB_QML})
     set_source_files_properties(src/ui/${f} PROPERTIES QT_RESOURCE_ALIAS ${f})
@@ -48,10 +49,10 @@ qt_add_qml_module(musicbrew
     RESOURCES ${MB_FONT_FILES})
 
 target_link_libraries(musicbrew PRIVATE Qt6::Core Qt6::Gui Qt6::Qml Qt6::Quick PkgConfig::PIPEWIRE PkgConfig::SNDFILE PkgConfig::SAMPLERATE)
-target_compile_definitions(musicbrew PRIVATE MB_DEMO_DIR="${CMAKE_SOURCE_DIR}/resources/demo" MB_KITS_DIR="${CMAKE_SOURCE_DIR}/resources/kits")
+target_compile_definitions(musicbrew PRIVATE MB_DEMO_DIR="${CMAKE_SOURCE_DIR}/resources/demo" MB_KITS_DIR="${CMAKE_SOURCE_DIR}/resources/kits" MB_DRUMMER_DIR="${CMAKE_SOURCE_DIR}/resources/drummer")
 
 # Headless engine test (no Qt, no audio device).
-add_executable(engine-test tests/engine_test.cpp src/engine/AudioClip.cpp src/engine/DrumKit.cpp)
+add_executable(engine-test tests/engine_test.cpp src/engine/AudioClip.cpp src/engine/DrumKit.cpp src/engine/Drummer.cpp)
 target_compile_definitions(engine-test PRIVATE MB_SOURCE_DIR="${CMAKE_SOURCE_DIR}")
 target_link_libraries(engine-test PRIVATE PkgConfig::SNDFILE PkgConfig::SAMPLERATE pthread)
 enable_testing()

@@ -1,5 +1,6 @@
 // MusicBrew engine tests: timing, track playback, the cycle, mixing, and safe snapshot hand-over.
 #include "../src/engine/Session.hpp"
+#include "../src/engine/Drummer.hpp"
 #include <sndfile.h>
 #include <cstdio>
 #include <thread>
@@ -248,6 +249,37 @@ int main()
             std::string err2;
             check(DrumKit::load("/tmp/no-such-kit", sr, err2) == nullptr && DrumPattern::load("/tmp/no-such-pattern.txt", err2) == nullptr, "a missing kit or pattern gives an error, not a crash");
         }
+    }
+
+    {   // ---- the Drummer: Adin's groove library, graded live ----
+        std::string err;
+        auto lib = DrummerLibrary::load(MB_SOURCE_DIR "/resources/drummer/rock.txt", err);
+        check(lib != nullptr, "the Drummer's rock library loads");
+        if (lib)
+        {
+            bool fills = true; for (const auto& d : lib->drummers) fills = fills && !d.fill.empty();
+            check(lib->drummers.size() == 8 && lib->grooves.size() == 218 && fills, "8 drummers, 218 kept grooves, every drummer has a fill");
+            check(lib->moods.size() == 21 && lib->moods.front() == "Steady on", "21 moods, most used first");
+            int inMood = 0; for (size_t d = 0; d < lib->drummers.size(); ++d) inMood += (int) lib->groovesOf((int) d, "Jazzy swing").size();
+            check(inMood == 12, "the mood filter works across drummers (12 Jazzy swing grooves)");
+            const int g = lib->groovesOf(0, {}).front();
+            auto count = [&](double loud, double cx) { return lib->perform(g, loud, cx)->hits.size(); };
+            check(count(0.5, 0.0) < count(0.5, 0.5) && count(0.5, 0.5) < count(0.5, 1.0), "more complexity, more hits");
+            auto meanVel = [&](double loud) { auto p = lib->perform(g, loud, 0.5); double s = 0; for (auto& h : p->hits) s += h.velocity; return s / (double) p->hits.size(); };
+            check(meanVel(0.1) < meanVel(0.5) && meanVel(0.5) < meanVel(0.9), "more loudness, harder hits");
+            auto has = [](const std::shared_ptr<DrumPattern>& p, int piece, double from, double to) { for (auto& h : p->hits) if (h.piece == piece && h.beat >= from && h.beat < to) return true; return false; };
+            auto loud = lib->perform(g, 0.9, 0.2), soft = lib->perform(g, 0.3, 0.2);
+            check(has(loud, Crash, 0, 0.01) && has(loud, Crash, 32, 32.01) && !has(soft, Crash, 0, 0.01), "loud: a crash on bar 1 and after the fill at bar 9");
+            auto toms = [&](const std::shared_ptr<DrumPattern>& p, double from, double to) { return has(p, TomHi, from, to) || has(p, TomMid, from, to) || has(p, TomLo, from, to); };
+            int dex = 0; for (size_t i = 0; i < lib->drummers.size(); ++i) if (lib->drummers[i].name == "Dex") dex = (int) i;
+            const int dg = lib->groovesOf(dex, "Steady on").front();
+            auto simple = lib->perform(dg, 0.5, 0.1), half = lib->perform(dg, 0.5, 0.5), busy = lib->perform(dg, 0.5, 0.9);
+            check(!toms(simple, 28, 32) && toms(half, 30, 32) && toms(busy, 28, 32) && toms(busy, 60, 64), "fills come in with complexity, at the end of bars 8 and 16");
+            check(simple->lengthBeats == 64.0 && simple->tempo == lib->grooves[(size_t) dg].bpm, "a performance covers the 16-bar cycle and knows its tempo");
+            bool sorted = true; for (size_t i = 1; i < busy->hits.size(); ++i) sorted = sorted && busy->hits[i - 1].beat <= busy->hits[i].beat;
+            check(sorted, "hits come out in time order");
+        }
+        std::string err2; check(DrummerLibrary::load("/tmp/no-such-library.txt", err2) == nullptr && !err2.empty(), "a missing library gives an error, not a crash");
     }
 
     {   // ---- file loading: a 44.1 kHz mono WAV becomes 48 kHz stereo of the right length ----

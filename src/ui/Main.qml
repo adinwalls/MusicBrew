@@ -95,7 +95,7 @@ Window {
         // ---------------- tracks and timeline ----------------
         Rectangle {
             id: heads
-            anchors { left: parent.left; top: bar.bottom; bottom: status.top }
+            anchors { left: parent.left; top: bar.bottom; bottom: editor.top }
             width: 220; color: Theme.header; clip: true
             Rectangle { anchors.right: parent.right; width: 1; height: parent.height; color: Theme.border; z: 2 }
             Item {
@@ -116,15 +116,15 @@ Window {
                 x: 12; y: 46; width: parent.width - 24; spacing: 12
                 Text {
                     width: parent.width; wrapMode: Text.WordWrap
-                    text: "No tracks yet. Drop audio files anywhere on this window, or load the demo drums."
+                    text: "No tracks yet. Add a Drummer to start a song, or drop audio files anywhere on this window."
                     color: Theme.subText; font.family: Theme.uiFont; font.pixelSize: 12
                 }
-                PillButton { text: App.busy ? "Loading…" : "Load demo drums"; enabled: !App.busy; opacity: App.busy ? 0.6 : 1; onClicked: App.loadDemo() }
+                PillButton { text: App.busy ? "Loading…" : "Add a Drummer"; enabled: !App.busy; opacity: App.busy ? 0.6 : 1; onClicked: App.addDrummer(-1) }
             }
         }
         Rectangle {
             id: timeline
-            anchors { left: heads.right; right: parent.right; top: bar.bottom; bottom: status.top }
+            anchors { left: heads.right; right: parent.right; top: bar.bottom; bottom: editor.top }
             color: Theme.timeline; clip: true
             Flickable {
                 id: lanes
@@ -175,6 +175,13 @@ Window {
             anchors.fill: parent
             onDropped: (drop) => { if (drop.hasUrls) App.addAudioFiles(drop.urls) }
             Rectangle { anchors.fill: parent; visible: parent.containsDrag; color: "transparent"; border.width: 3; border.color: Theme.accent }
+        }
+
+        DrummerEditor {
+            id: editor
+            anchors { left: parent.left; right: parent.right; bottom: status.top }
+            height: App.drummerShown ? Math.round(230 * Theme.unit) : 0
+            visible: height > 0
         }
 
         // ---------------- status bar ----------------

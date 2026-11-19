@@ -2,6 +2,7 @@
 // Any change is turned into a fresh Snapshot for the engine with makeSnapshot().
 #pragma once
 
+#include "Drummer.hpp"
 #include "Engine.hpp"
 #include <string>
 
@@ -31,6 +32,9 @@ struct Track
     std::shared_ptr<const DrumKit> kit;
     std::shared_ptr<DrumShared> drums;
     std::vector<DrumRegion> drumRegions;
+    // A Drummer track: which groove it plays and where its pad is (groove -1: plays its regions as they are).
+    int groove = -1;
+    double loudness = 0.5, complexity = 0.5;
 };
 
 struct Session

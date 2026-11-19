@@ -5,6 +5,7 @@
 #include "../engine/Session.hpp"
 #include <QObject>
 #include <QString>
+#include <QStringList>
 #include <QTimer>
 #include <QUrl>
 #include <QVariantList>
@@ -30,6 +31,17 @@ class AppController : public QObject
     Q_PROPERTY(int selectedTrack READ selectedTrack WRITE setSelectedTrack NOTIFY selectedTrackChanged)
     Q_PROPERTY(QVariantList kitLevels READ kitLevels NOTIFY tick)
     Q_PROPERTY(bool busy READ busy NOTIFY busyChanged)
+    // The Drummer editor, for the selected track when it is a Drummer track.
+    Q_PROPERTY(bool drummerShown READ drummerShown NOTIFY drummerChanged)
+    Q_PROPERTY(QVariantList drummers READ drummers NOTIFY drummerChanged)
+    Q_PROPERTY(QStringList moods READ moods CONSTANT)
+    Q_PROPERTY(QString moodFilter READ moodFilter WRITE setMoodFilter NOTIFY drummerChanged)
+    Q_PROPERTY(int drummer READ drummer NOTIFY drummerChanged)
+    Q_PROPERTY(QVariantList grooves READ grooves NOTIFY drummerChanged)
+    Q_PROPERTY(int groove READ groove NOTIFY drummerChanged)
+    Q_PROPERTY(double grooveTempo READ grooveTempo NOTIFY drummerChanged)
+    Q_PROPERTY(double drumLoudness READ drumLoudness NOTIFY drummerChanged)
+    Q_PROPERTY(double drumComplexity READ drumComplexity NOTIFY drummerChanged)
     Q_PROPERTY(bool dark READ dark WRITE setDark NOTIFY darkChanged)
     Q_PROPERTY(bool touch READ touch WRITE setTouch NOTIFY touchChanged)
 
@@ -66,6 +78,18 @@ public:
     QVariantList kitLevels() const { return kitLevelList; }   // the selected drum track's five kit channels
     bool busy() const { return loading; }
 
+    bool drummerShown() const { return drummerTrack() != nullptr; }
+    QVariantList drummers() const;
+    QStringList moods() const;
+    QString moodFilter() const { return mood; }
+    void setMoodFilter(const QString& m);
+    int drummer() const;
+    QVariantList grooves() const;
+    int groove() const { auto* t = drummerTrack(); return t ? t->groove : -1; }
+    double grooveTempo() const;
+    double drumLoudness() const { auto* t = drummerTrack(); return t ? t->loudness : 0.5; }
+    double drumComplexity() const { auto* t = drummerTrack(); return t ? t->complexity : 0.5; }
+
     // Adds one track per audio file (WAV, FLAC, OGG, MP3), starting at bar 1.
     Q_INVOKABLE void addAudioFiles(const QList<QUrl>& files);
     // A Drummer track: Big Rusty Drums playing an 8-bar rock groove, at the groove's own tempo.
@@ -74,6 +98,12 @@ public:
     Q_INVOKABLE void loadStemsDemo();
     Q_INVOKABLE void setKitVolume(int track, int channel, double v);
     Q_INVOKABLE void setKitMute(int track, int channel, bool on);
+    // Adds a Drummer track (loading the kit the first time), playing `drummer`'s first groove.
+    Q_INVOKABLE void addDrummer(int drummer = -1);
+    Q_INVOKABLE void pickDrummer(int index);
+    Q_INVOKABLE void pickGroove(int index);
+    Q_INVOKABLE void setDrumPad(double loudness, double complexity);
+    Q_INVOKABLE void useGrooveTempo();
     Q_INVOKABLE void removeTrack(int index);
     Q_INVOKABLE void setTrackVolume(int index, double v);
     Q_INVOKABLE void setTrackMute(int index, bool on);
@@ -91,6 +121,7 @@ signals:
     void messageChanged();
     void selectedTrackChanged();
     void busyChanged();
+    void drummerChanged();
     void darkChanged();
     void touchChanged();
     void tick();
@@ -107,6 +138,12 @@ private:
     int selected = -1;
     bool loading = false;
     std::thread loader;
+    std::shared_ptr<const musicbrew::DrummerLibrary> library;
+    std::shared_ptr<const musicbrew::DrumKit> kit;      // loaded once, shared by every Drummer track
+    QString mood;
+    musicbrew::Track* drummerTrack();
+    const musicbrew::Track* drummerTrack() const;
+    void perform(musicbrew::Track& t);                  // regenerates the track's region from its groove and pad
     std::vector<double> trackLevel;
     QString msg;
     musicbrew::PipeWireOutput output { engine };

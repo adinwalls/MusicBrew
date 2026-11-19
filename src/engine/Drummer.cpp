@@ -1,0 +1,118 @@
+// MusicBrew - the Drummer's library and performance.
+#include "Drummer.hpp"
+#include <algorithm>
+#include <cmath>
+#include <fstream>
+#include <map>
+#include <sstream>
+
+namespace musicbrew
+{
+
+std::shared_ptr<const DrummerLibrary> DrummerLibrary::load(const std::string& path, std::string& error)
+{
+    std::ifstream f(path);
+    if (!f) { error = "Could not open " + path; return nullptr; }
+    auto lib = std::make_shared<DrummerLibrary>();
+    std::vector<Hit>* target = nullptr;
+    int lineNo = 0;
+    for (std::string line; std::getline(f, line);)
+    {
+        ++lineNo;
+        if (line.empty() || line[0] == '#') continue;
+        std::istringstream in(line);
+        std::string key; in >> key;
+        auto rest = [&] { std::string r; std::getline(in >> std::ws, r); return r; };
+        if (key == "h")
+        {
+            if (target == nullptr) { error = "A hit before any drummer or groove, line " + std::to_string(lineNo); return nullptr; }
+            Hit h; std::string piece, flags;
+            in >> h.beat >> piece >> h.rel >> h.cxMin >> flags;
+            const int p = pieceFromName(piece);
+            if (in.fail() || p < 0) { error = "Unreadable hit on line " + std::to_string(lineNo); return nullptr; }
+            h.piece = (uint8_t) p;
+            h.backbeat = flags.find('b') != std::string::npos;
+            h.keeperOnOne = flags.find('k') != std::string::npos;
+            target->push_back(h);
+        }
+        else if (key == "style") lib->style = rest();
+        else if (key == "drummer")
+        {
+            Drummer d; in >> d.id; d.name = rest();
+            lib->drummers.push_back(d);
+            target = nullptr;
+        }
+        else if (key == "about" && !lib->drummers.empty()) lib->drummers.back().about = rest();
+        else if (key == "fill" && !lib->drummers.empty()) target = &lib->drummers.back().fill;
+        else if (key == "groove" && !lib->drummers.empty())
+        {
+            Groove g; in >> g.id >> g.bpm;
+            g.drummer = (int) lib->drummers.size() - 1;
+            lib->drummers.back().grooves.push_back((int) lib->grooves.size());
+            lib->grooves.push_back(g);
+            target = &lib->grooves.back().hits;
+        }
+        else if (key == "mood" && !lib->grooves.empty()) lib->grooves.back().mood = rest();
+    }
+    if (lib->grooves.empty()) { error = "No grooves in " + path; return nullptr; }
+    std::map<std::string, int> count;
+    for (const auto& g : lib->grooves) if (!g.mood.empty()) ++count[g.mood];
+    for (const auto& [m, n] : count) lib->moods.push_back(m);
+    std::stable_sort(lib->moods.begin(), lib->moods.end(), [&](const std::string& a, const std::string& b) { return count[a] > count[b]; });
+    return lib;
+}
+
+std::vector<int> DrummerLibrary::groovesOf(int drummer, const std::string& mood) const
+{
+    std::vector<int> out;
+    if (drummer < 0 || drummer >= (int) drummers.size()) return out;
+    for (int g : drummers[(size_t) drummer].grooves)
+        if (mood.empty() || grooves[(size_t) g].mood == mood) out.push_back(g);
+    return out;
+}
+
+std::shared_ptr<DrumPattern> DrummerLibrary::perform(int groove, double loudness, double complexity, int bars) const
+{
+    auto pat = std::make_shared<DrumPattern>();
+    if (groove < 0 || groove >= (int) grooves.size()) return pat;
+    const Groove& g = grooves[(size_t) groove];
+    const Drummer& d = drummers[(size_t) g.drummer];
+    const double loud = std::clamp(loudness, 0.0, 1.0), cx = std::clamp(complexity, 0.0, 1.0);
+    const double target = 42.0 + 85.0 * loud;            // velocity of a full accent
+    const bool crash = loud >= 0.7, fills = cx >= 0.34 && !d.fill.empty();
+    const double fillFrom = cx >= 0.67 ? 0.0 : 2.0;       // the whole last bar, or its last two beats
+    pat->name = g.mood.empty() ? d.name : g.mood;
+    pat->tempo = g.bpm;
+    pat->lengthBeats = bars * 4.0;
+
+    auto add = [&](double beat, int piece, float rel) {
+        const double v = std::clamp(rel * target, 6.0, 127.0);
+        if (piece == HatClosed && v >= 108.0) piece = HatHard;   // hard hats open up a little
+        pat->hits.push_back({ beat, (uint8_t) piece, (float) (v / 127.0) });
+    };
+    for (int bar = 0; bar < bars; bar += 4)
+    {
+        const bool phraseStart = bar % 8 == 0;
+        const bool fillHere = fills && (bar + 4) % 8 == 0;   // ends of bars 8, 16, ...
+        const double fillBar = (bar + 3) * 4.0;
+        for (const Hit& h : g.hits)
+        {
+            if (h.cxMin > cx + 1e-6) continue;
+            const double beat = bar * 4.0 + h.beat;
+            if (beat >= bars * 4.0) continue;
+            if (fillHere && beat >= fillBar + fillFrom) continue;
+            if (crash && phraseStart && h.keeperOnOne) continue;
+            int piece = h.piece;
+            if (h.backbeat && loud >= 0.75 && h.rel * target >= 100.0) piece = Rimshot;
+            add(beat, piece, h.rel);
+        }
+        if (crash && phraseStart) pat->hits.push_back({ bar * 4.0, Crash, (float) (std::min(127.0, target) / 127.0) });
+        if (fillHere)
+            for (const Hit& h : d.fill)
+                if (h.cxMin <= cx + 1e-6 && h.beat >= fillFrom) add(fillBar + h.beat, h.piece, h.rel);
+    }
+    std::stable_sort(pat->hits.begin(), pat->hits.end(), [](const DrumHit& a, const DrumHit& b) { return a.beat < b.beat; });
+    return pat;
+}
+
+} // namespace musicbrew
