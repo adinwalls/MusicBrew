@@ -35,6 +35,7 @@ class AppController : public QObject
     Q_PROPERTY(bool drummerShown READ drummerShown NOTIFY drummerChanged)
     Q_PROPERTY(QVariantList drummers READ drummers NOTIFY drummerChanged)
     Q_PROPERTY(QStringList moods READ moods CONSTANT)
+    Q_PROPERTY(QVariantList moodList READ moodList NOTIFY drummerChanged)   // [{name, count}]: count = the chosen drummer's grooves in it
     Q_PROPERTY(QString moodFilter READ moodFilter WRITE setMoodFilter NOTIFY drummerChanged)
     Q_PROPERTY(int drummer READ drummer NOTIFY drummerChanged)
     Q_PROPERTY(QVariantList grooves READ grooves NOTIFY drummerChanged)
@@ -86,6 +87,7 @@ public:
     bool drummerShown() const { return drummerTrack() != nullptr; }
     QVariantList drummers() const;
     QStringList moods() const;
+    QVariantList moodList() const;
     QString moodFilter() const { return mood; }
     void setMoodFilter(const QString& m);
     int drummer() const;

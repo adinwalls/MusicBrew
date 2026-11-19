@@ -1,7 +1,8 @@
-// The Drummer editor, shown under the timeline while a Drummer track is selected. Laid out like the
-// first design: the drummers on the left, the Feel pad in the middle (left to right simple to busy,
-// bottom to top soft to loud), and the kit pieces on the right, each with its volume, with what is
-// playing underneath. Adin's moods are a filter in the header; the groove is stepped in the display.
+// The Drummer editor, shown under the timeline while a Drummer track is selected:
+//   Drummer (a dropdown) and Mood (a list, Adin's audition names, filtering across all drummers),
+//   Groove (the chosen drummer's grooves in that mood), the Feel pad (left to right simple to busy,
+//   bottom to top soft to loud), and Kit Pieces: a button for each part of the kit with its volume
+//   slider, as in the first design, with what is playing underneath.
 import QtQuick
 import MusicBrew
 import MusicBrew.Backend
@@ -11,104 +12,157 @@ Rectangle {
     color: Theme.panel
     clip: true
     readonly property real u: Theme.unit
+    readonly property real w: Math.min(Theme.unit, 1.1)   // column widths grow less than heights in Touch mode
     readonly property var track: App.selectedTrack >= 0 && App.selectedTrack < App.tracks.length ? App.tracks[App.selectedTrack] : null
     readonly property var kit: track && track.kit ? track.kit : []
+    readonly property var current: App.drummer >= 0 && App.drummer < App.drummers.length ? App.drummers[App.drummer] : null
     Rectangle { width: parent.width; height: 1; color: Theme.border }
     Rectangle { y: 1; width: parent.width; height: 1; color: Theme.dark ? "#14ffffff" : "#90ffffff" }
 
     component Heading: Text {
+        height: 17
         color: Theme.label; font.family: Theme.uiFont; font.pixelSize: 11; font.bold: true; font.letterSpacing: 1.8
     }
+    component Well: Rectangle {   // a recessed area holding a list
+        radius: Theme.radius; color: Theme.dark ? "#0f1a17" : "#EEEDE8"
+        border.width: 1; border.color: Theme.border; clip: true
+    }
+    // One row of a single-column list.
+    component Choice: Rectangle {
+        id: choice
+        property string label: ""
+        property string detail: ""
+        property bool on: false
+        property bool dim: false
+        signal picked()
+        height: Math.round(26 * root.u); radius: Math.min(Theme.radius, 6)
+        color: on ? Theme.accent : hover.hovered ? (Theme.dark ? "#1affffff" : "#12000000") : "transparent"
+        opacity: dim && !on ? 0.4 : 1
+        Accessible.role: Accessible.RadioButton; Accessible.name: label; Accessible.checked: on
+        Text { x: 9; anchors.verticalCenter: parent.verticalCenter; width: parent.width - 18 - detailText.width; elide: Text.ElideRight; text: choice.label; color: choice.on ? Theme.accentText : Theme.text; font.family: Theme.uiFont; font.pixelSize: 12; font.bold: choice.on }
+        Text { id: detailText; anchors { right: parent.right; rightMargin: 9; verticalCenter: parent.verticalCenter } text: choice.detail; color: choice.on ? Theme.accentText : Theme.subText; opacity: 0.8; font.family: Theme.uiFont; font.pixelSize: 10 }
+        HoverHandler { id: hover }
+        TapHandler { onTapped: choice.picked() }
+    }
 
-    // ---------------- header: what this is, and the mood filter ----------------
+    // ---------------- header ----------------
     Item {
         id: header
-        x: 16; width: parent.width - 32; height: Math.round(36 * root.u)
+        x: 16; width: parent.width - 32; height: Math.round(40 * root.u)
         Rectangle { id: dot; anchors.verticalCenter: parent.verticalCenter; width: 8; height: 8; radius: 4; color: Theme.accent }
         Text {
             id: title
             anchors { left: dot.right; leftMargin: 10; verticalCenter: parent.verticalCenter }
             text: "DRUMMER"; color: Theme.text; font.family: Theme.uiFont; font.pixelSize: 13; font.bold: true; font.letterSpacing: 2
         }
-        Text {
-            anchors { left: title.right; leftMargin: 16; verticalCenter: parent.verticalCenter }
-            text: "Bars 1–16 · rock"; color: Theme.subText; font.family: Theme.uiFont; font.pixelSize: 12
-        }
-        Rectangle {   // the mood filter: a small dropdown instead of a panel of its own
-            id: moodButton
-            anchors { right: parent.right; verticalCenter: parent.verticalCenter }
-            height: Math.round(26 * root.u); width: moodText.width + 40; radius: Math.min(Theme.radius, 8)
-            color: App.moodFilter.length ? Theme.accent : "transparent"
-            border.width: 1; border.color: App.moodFilter.length ? Theme.accent : Theme.border
-            Accessible.role: Accessible.ComboBox; Accessible.name: "Mood filter: " + (App.moodFilter || "all moods")
-            Text {
-                id: moodText; x: 12; anchors.verticalCenter: parent.verticalCenter
-                text: "Mood: " + (App.moodFilter || "All")
-                color: App.moodFilter.length ? Theme.accentText : Theme.text; font.family: Theme.uiFont; font.pixelSize: 12; font.bold: true
+        // the drummer: a dropdown showing just the one playing
+        Rectangle {
+            id: drummerButton
+            anchors { left: title.right; leftMargin: 14; verticalCenter: parent.verticalCenter }
+            width: Math.round(320 * root.w); height: Math.round(30 * root.u); radius: Theme.radius
+            border.width: 1; border.color: drummerMenu.visible ? Theme.accent : Theme.border
+            gradient: Gradient {
+                GradientStop { position: 0; color: Theme.buttonTop }
+                GradientStop { position: 1; color: Theme.buttonBottom }
             }
-            Text { anchors { right: parent.right; rightMargin: 10; verticalCenter: parent.verticalCenter } text: moods.visible ? "▴" : "▾"; color: moodText.color; font.pixelSize: 11 }
-            TapHandler { onTapped: moods.visible = !moods.visible }
+            Accessible.role: Accessible.ComboBox; Accessible.name: "Drummer: " + (root.current ? root.current.name + ", " + root.current.about : "")
+            Rectangle {
+                id: av; x: 7; anchors.verticalCenter: parent.verticalCenter
+                width: parent.height - 10; height: width; radius: width / 2; color: Theme.accent
+                Text { anchors.centerIn: parent; text: root.current ? root.current.name.charAt(0) : ""; color: Theme.accentText; font.family: Theme.uiFont; font.pixelSize: 13; font.bold: true }
+            }
+            Text {
+                id: nameText
+                anchors { left: av.right; leftMargin: 8; verticalCenter: parent.verticalCenter }
+                text: root.current ? root.current.name : ""; color: Theme.buttonText; font.family: Theme.uiFont; font.pixelSize: 13; font.bold: true
+            }
+            Text {
+                anchors { left: nameText.right; leftMargin: 8; right: arrow.left; rightMargin: 6; verticalCenter: parent.verticalCenter }
+                elide: Text.ElideRight; text: root.current ? root.current.about : ""; color: Theme.buttonText; opacity: 0.7; font.family: Theme.uiFont; font.pixelSize: 11
+            }
+            Text { id: arrow; anchors { right: parent.right; rightMargin: 10; verticalCenter: parent.verticalCenter } text: drummerMenu.visible ? "▴" : "▾"; color: Theme.buttonText; font.pixelSize: 12 }
+            TapHandler { onTapped: drummerMenu.visible = !drummerMenu.visible }
+        }
+        Text {
+            anchors { right: parent.right; verticalCenter: parent.verticalCenter }
+            text: "Bars 1–16 · rock"; color: Theme.subText; font.family: Theme.uiFont; font.pixelSize: 12
         }
         Rectangle { anchors.bottom: parent.bottom; width: parent.width; height: 1; color: Theme.border; opacity: 0.6 }
     }
 
-    // ---------------- the three columns ----------------
     Row {
         id: cols
         anchors { left: parent.left; right: parent.right; top: header.bottom; bottom: parent.bottom; leftMargin: 16; rightMargin: 16; topMargin: 10; bottomMargin: 12 }
-        spacing: 18
+        spacing: 16
 
-        // drummers
+        // ---------------- mood (list) ----------------
         Column {
-            id: drummerCol
-            width: Math.round(250 * root.u); height: parent.height; spacing: 6
-            Heading { text: "DRUMMER" }
-            ListView {
-                id: drummerList
-                width: parent.width; height: parent.height - 23
-                clip: true; spacing: 6; boundsBehavior: Flickable.StopAtBounds
-                model: App.drummers
-                currentIndex: App.drummer
-                snapMode: ListView.SnapToItem
-                // keep the chosen drummer in view, with whole cards showing
-                function reveal() { if (currentIndex >= 0) positionViewAtIndex(Math.max(0, currentIndex - 1), ListView.Beginning) }
-                onCurrentIndexChanged: Qt.callLater(reveal)
-                onCountChanged: Qt.callLater(reveal)
-                delegate: Rectangle {
-                    readonly property bool current: index === App.drummer
-                    readonly property bool fits: modelData.count > 0
-                    width: drummerList.width; height: Math.round(44 * root.u); radius: Theme.radius
-                    color: current ? (Theme.dark ? "#2a3a2a" : "#FFF3EA") : "transparent"
-                    opacity: fits || current ? 1 : 0.4
-                    border.width: current ? 2 : 1; border.color: current ? Theme.accent : Theme.border
-                    Accessible.role: Accessible.RadioButton; Accessible.name: modelData.name + ", " + modelData.about; Accessible.checked: current
-                    Rectangle {
-                        id: av; x: 10; anchors.verticalCenter: parent.verticalCenter
-                        width: Math.round(28 * root.u); height: width; radius: width / 2
-                        color: current ? Theme.accent : Theme.knobTrack
-                        Text { anchors.centerIn: parent; text: modelData.name.charAt(0); color: current ? Theme.accentText : Theme.text; font.family: Theme.uiFont; font.pixelSize: 13; font.bold: true }
+            id: whoCol
+            width: Math.round(220 * root.w); height: parent.height; spacing: 6
+            Heading { text: "MOOD" }
+            Well {
+                width: parent.width; height: parent.height - y
+                ListView {
+                    id: moodView
+                    anchors { fill: parent; margins: 4 }
+                    clip: true; boundsBehavior: Flickable.StopAtBounds
+                    model: App.moodList
+                    delegate: Choice {
+                        width: moodView.width
+                        label: modelData.name || "All moods"
+                        detail: modelData.count
+                        on: App.moodFilter === modelData.name
+                        dim: modelData.count === 0
+                        onPicked: App.moodFilter = modelData.name
                     }
-                    Column {
-                        anchors { left: av.right; leftMargin: 10; right: parent.right; rightMargin: 8; verticalCenter: parent.verticalCenter }
-                        Text { width: parent.width; elide: Text.ElideRight; text: modelData.name + (App.moodFilter.length && fits ? "  · " + modelData.count : ""); color: Theme.text; font.family: Theme.uiFont; font.pixelSize: 13; font.bold: true }
-                        Text { width: parent.width; elide: Text.ElideRight; text: modelData.about; color: Theme.subText; font.family: Theme.uiFont; font.pixelSize: 11 }
-                    }
-                    TapHandler { onTapped: App.pickDrummer(index) }
                 }
             }
         }
 
-        // the Feel pad
+        // ---------------- groove (list) ----------------
+        Column {
+            id: grooveCol
+            width: Math.round(200 * root.w); height: parent.height; spacing: 6
+            Heading { text: "GROOVE" }
+            Well {
+                width: parent.width; height: parent.height - 23
+                ListView {
+                    id: grooveView
+                    anchors { fill: parent; margins: 4 }
+                    clip: true; boundsBehavior: Flickable.StopAtBounds
+                    model: App.grooves
+                    delegate: Choice {
+                        width: grooveView.width
+                        label: modelData.title
+                        detail: modelData.bpm + " BPM"
+                        on: modelData.index === App.groove
+                        onPicked: App.pickGroove(modelData.index)
+                    }
+                    // keep the playing groove in view
+                    function showCurrent() { for (let i = 0; i < count; ++i) if (model[i].index === App.groove) { positionViewAtIndex(i, ListView.Contain); return } }
+                    onCountChanged: Qt.callLater(showCurrent)
+                    Connections { target: App; function onDrummerChanged() { Qt.callLater(grooveView.showCurrent) } }
+                    Component.onCompleted: Qt.callLater(showCurrent)
+                    Text {
+                        anchors.centerIn: parent; visible: grooveView.count === 0; width: parent.width - 20; wrapMode: Text.WordWrap; horizontalAlignment: Text.AlignHCenter
+                        text: "No grooves in this mood for " + (root.current ? root.current.name : "this drummer") + ". The drummer menu shows who has it."
+                        color: Theme.subText; font.family: Theme.uiFont; font.pixelSize: 11
+                    }
+                }
+            }
+        }
+
+        // ---------------- the Feel pad ----------------
         Column {
             id: feelCol
-            width: Math.max(180, cols.width - drummerCol.width - kitCol.width - 2 * cols.spacing); height: parent.height; spacing: 6
+            width: Math.max(160, cols.width - whoCol.width - grooveCol.width - kitCol.width - 3 * cols.spacing); height: parent.height; spacing: 6
             Item {
                 width: parent.width; height: 17
                 Heading { text: "FEEL" }
                 Text {
                     anchors.right: parent.right
                     text: "Complexity " + Math.round(App.drumComplexity * 100) + " · Loudness " + Math.round(App.drumLoudness * 100)
-                    color: Theme.label; font.family: Theme.uiFont; font.pixelSize: 11; font.letterSpacing: 1
+                    color: Theme.label; font.family: Theme.uiFont; font.pixelSize: 11
                 }
             }
             Rectangle {
@@ -120,11 +174,7 @@ Rectangle {
                 readonly property real py: 8 + (1 - App.drumLoudness) * (height - 16)
                 Repeater { model: 2; Rectangle { x: pad.width * (index + 1) / 3; width: 1; height: pad.height; color: Theme.lcdText; opacity: 0.10 } }
                 Repeater { model: 2; Rectangle { y: pad.height * (index + 1) / 3; height: 1; width: pad.width; color: Theme.lcdText; opacity: 0.10 } }
-                Rectangle {   // the glow around the puck
-                    width: Math.min(pad.width, pad.height) * 0.9; height: width; radius: width / 2
-                    x: pad.px - width / 2; y: pad.py - height / 2
-                    color: Theme.accent; opacity: 0.07
-                }
+                Rectangle { width: Math.min(pad.width, pad.height) * 0.9; height: width; radius: width / 2; x: pad.px - width / 2; y: pad.py - height / 2; color: Theme.accent; opacity: 0.07 }
                 Rectangle { width: 54; height: 54; radius: 27; x: pad.px - 27; y: pad.py - 27; color: Theme.accent; opacity: 0.14 }
                 Text { x: 10; y: 8; text: "Loud"; color: Theme.lcdText; opacity: 0.75; font.family: Theme.uiFont; font.pixelSize: 12 }
                 Text { x: 10; anchors { bottom: parent.bottom; bottomMargin: 24 } text: "Soft"; color: Theme.lcdText; opacity: 0.75; font.family: Theme.uiFont; font.pixelSize: 12 }
@@ -151,10 +201,10 @@ Rectangle {
             }
         }
 
-        // kit pieces and what is playing
+        // ---------------- kit pieces: a button and a volume slider for each ----------------
         Column {
             id: kitCol
-            width: Math.round(420 * root.u * (root.width < 1150 ? 0.85 : 1)); height: parent.height; spacing: 6
+            width: Math.round(380 * root.w); height: parent.height; spacing: 6
             Heading { text: "KIT PIECES" }
             Grid {
                 id: pieces
@@ -183,7 +233,7 @@ Rectangle {
                             DragHandler { target: null; onCentroidChanged: if (active) parent.set(centroid.position.x) }
                             TapHandler { onTapped: (pt) => parent.set(pt.position.x); onDoubleTapped: App.setKitVolume(App.selectedTrack, index, 0.8) }
                         }
-                        Rectangle {   // the pad: on or off
+                        Rectangle {   // the button: on or off
                             width: parent.width; height: Math.round(30 * root.u); radius: Theme.radius
                             border.width: 1; border.color: piece.on ? Qt.darker(Theme.drumRegion, 1.3) : Theme.border
                             gradient: Gradient {
@@ -202,12 +252,12 @@ Rectangle {
                     }
                 }
             }
-            Rectangle {   // now playing, and the groove stepper
+            Rectangle {   // now playing
                 width: parent.width; height: parent.height - 23 - pieces.height - 6
                 radius: Theme.radius; color: Theme.lcd; border.width: 1; border.color: Theme.border
                 Column {
-                    anchors { left: parent.left; leftMargin: 12; right: stepper.left; rightMargin: 8; verticalCenter: parent.verticalCenter }
-                    spacing: 1
+                    anchors { left: parent.left; leftMargin: 12; right: parent.right; rightMargin: 12; verticalCenter: parent.verticalCenter }
+                    spacing: 2
                     Text {
                         width: parent.width; elide: Text.ElideRight
                         text: "Now playing · played at " + Math.round(App.grooveTempo) + " BPM" + (Math.round(App.grooveTempo) !== Math.round(App.tempo) ? " · <u>use it</u>" : "")
@@ -216,61 +266,52 @@ Rectangle {
                     }
                     Text {
                         width: parent.width; elide: Text.ElideRight
-                        text: (App.drummer >= 0 ? App.drummers[App.drummer].name : "") + " · " + App.grooveTitle + (App.drumPercussion ? " · + " + App.percussionName : "")
+                        text: (root.current ? root.current.name : "") + " · " + App.grooveTitle + (App.drumPercussion ? " · + " + App.percussionName : "")
                         color: Theme.lcdText; font.family: Theme.lcdFont; font.pixelSize: Math.round(15 * root.u)
                     }
-                }
-                Row {
-                    id: stepper
-                    anchors { right: parent.right; rightMargin: 8; verticalCenter: parent.verticalCenter }
-                    spacing: 4
-                    component Step: Rectangle {
-                        property string glyph: ""
-                        property int step: 1
-                        width: Math.round(26 * root.u); height: width; radius: 6; color: "transparent"; border.width: 1; border.color: Theme.lcdText; opacity: 0.8
-                        Accessible.role: Accessible.Button; Accessible.name: step > 0 ? "Next groove" : "Previous groove"
-                        Text { anchors.centerIn: parent; text: parent.glyph; color: Theme.lcdText; font.pixelSize: 11 }
-                        TapHandler { onTapped: App.stepGroove(parent.step) }
-                    }
-                    Step { glyph: "◀"; step: -1 }
-                    Text { anchors.verticalCenter: parent.verticalCenter; width: Math.round(46 * root.u); horizontalAlignment: Text.AlignHCenter; text: App.grooveNumber + " / " + App.grooveCount; color: Theme.lcdText; font.family: Theme.lcdFont; font.pixelSize: 12 }
-                    Step { glyph: "▶"; step: 1 }
                 }
             }
         }
     }
 
-    // ---------------- the mood dropdown ----------------
-    MouseArea {   // while the dropdown is open, a click anywhere else only closes it
-        anchors.fill: parent; z: 9; visible: moods.visible
-        onClicked: moods.visible = false
+    // ---------------- the drummer menu ----------------
+    MouseArea {   // while the menu is open, a click anywhere else only closes it
+        anchors.fill: parent; z: 9; visible: drummerMenu.visible
+        onClicked: drummerMenu.visible = false
     }
     Rectangle {
-        id: moods
-        visible: false
-        anchors { right: parent.right; rightMargin: 16; top: header.bottom; topMargin: 2 }
-        width: Math.round(470 * root.u); height: Math.min(moodFlow.height + 20, root.height - header.height - 10)
+        id: drummerMenu
+        visible: false; z: 10
+        x: header.x + drummerButton.x; y: header.y + drummerButton.y + drummerButton.height + 3
+        width: Math.round(290 * root.w); height: Math.min(menuList.contentHeight + 12, root.height - y - 6)
         radius: Theme.radius; color: Theme.panel; border.width: 1; border.color: Theme.accent
-        z: 10
         Rectangle { anchors.fill: parent; anchors.topMargin: 4; z: -1; radius: parent.radius; color: "#000000"; opacity: 0.25 }
-        MouseArea { anchors.fill: parent }   // clicks between the chips stop here
-        Flickable {
-            anchors { fill: parent; margins: 10 }
-            contentHeight: moodFlow.height; clip: true; boundsBehavior: Flickable.StopAtBounds
-            Flow {
-                id: moodFlow; width: parent.width; spacing: 5
-                Repeater {
-                    model: [""].concat(App.moods)
-                    Rectangle {
-                        readonly property bool on: App.moodFilter === modelData
-                        height: Math.round(24 * root.u); width: chip.width + 16; radius: height / 2
-                        color: on ? Theme.accent : "transparent"
-                        border.width: 1; border.color: on ? Theme.accent : Theme.border
-                        Accessible.role: Accessible.RadioButton; Accessible.name: modelData || "All moods"; Accessible.checked: on
-                        Text { id: chip; anchors.centerIn: parent; text: modelData || "All moods"; color: on ? Theme.accentText : Theme.text; font.family: Theme.uiFont; font.pixelSize: 11; font.bold: on }
-                        MouseArea { anchors.fill: parent; onClicked: { App.moodFilter = modelData; moods.visible = false } }
-                    }
+        MouseArea { anchors.fill: parent }   // clicks between the rows stop here
+        ListView {
+            id: menuList
+            anchors { fill: parent; margins: 6 }
+            clip: true; boundsBehavior: Flickable.StopAtBounds; spacing: 2
+            model: App.drummers
+            delegate: Rectangle {
+                readonly property bool isCurrent: index === App.drummer
+                readonly property bool fits: modelData.count > 0
+                width: menuList.width; height: Math.round(38 * root.u); radius: Math.min(Theme.radius, 6)
+                color: isCurrent ? Theme.accent : rowHover.hovered ? (Theme.dark ? "#1affffff" : "#12000000") : "transparent"
+                opacity: fits || isCurrent ? 1 : 0.4
+                Accessible.role: Accessible.RadioButton; Accessible.name: modelData.name + ", " + modelData.about; Accessible.checked: isCurrent
+                Rectangle {
+                    id: mav; x: 6; anchors.verticalCenter: parent.verticalCenter
+                    width: parent.height - 12; height: width; radius: width / 2
+                    color: isCurrent ? Theme.accentText : Theme.knobTrack
+                    Text { anchors.centerIn: parent; text: modelData.name.charAt(0); color: isCurrent ? Theme.accent : Theme.text; font.family: Theme.uiFont; font.pixelSize: 12; font.bold: true }
                 }
+                Column {
+                    anchors { left: mav.right; leftMargin: 8; right: parent.right; rightMargin: 8; verticalCenter: parent.verticalCenter }
+                    Text { width: parent.width; elide: Text.ElideRight; text: modelData.name + (App.moodFilter.length ? "  · " + modelData.count + " in " + App.moodFilter : ""); color: isCurrent ? Theme.accentText : Theme.text; font.family: Theme.uiFont; font.pixelSize: 12; font.bold: true }
+                    Text { width: parent.width; elide: Text.ElideRight; text: modelData.about; color: isCurrent ? Theme.accentText : Theme.subText; font.family: Theme.uiFont; font.pixelSize: 10 }
+                }
+                HoverHandler { id: rowHover }
+                MouseArea { anchors.fill: parent; onClicked: { App.pickDrummer(index); drummerMenu.visible = false } }
             }
         }
     }

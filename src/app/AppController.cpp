@@ -266,6 +266,17 @@ QStringList AppController::moods() const
     return out;
 }
 
+QVariantList AppController::moodList() const
+{
+    QVariantList out;
+    if (!library) return out;
+    const int d = drummer();
+    auto count = [&](const std::string& m) { return d < 0 ? 0 : (int) library->groovesOf(d, m).size(); };
+    out.append(QVariantMap { { "name", QString() }, { "count", count({}) } });
+    for (const auto& m : library->moods) out.append(QVariantMap { { "name", QString::fromStdString(m) }, { "count", count(m) } });
+    return out;
+}
+
 void AppController::setMoodFilter(const QString& m)
 {
     if (m == mood) return;
