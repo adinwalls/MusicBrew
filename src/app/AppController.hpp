@@ -42,6 +42,8 @@ class AppController : public QObject
     Q_PROPERTY(double grooveTempo READ grooveTempo NOTIFY drummerChanged)
     Q_PROPERTY(double drumLoudness READ drumLoudness NOTIFY drummerChanged)
     Q_PROPERTY(double drumComplexity READ drumComplexity NOTIFY drummerChanged)
+    Q_PROPERTY(bool drumPercussion READ drumPercussion WRITE setDrumPercussion NOTIFY drummerChanged)
+    Q_PROPERTY(QString percussionName READ percussionName NOTIFY drummerChanged)
     Q_PROPERTY(bool dark READ dark WRITE setDark NOTIFY darkChanged)
     Q_PROPERTY(bool touch READ touch WRITE setTouch NOTIFY touchChanged)
 
@@ -89,6 +91,9 @@ public:
     double grooveTempo() const;
     double drumLoudness() const { auto* t = drummerTrack(); return t ? t->loudness : 0.5; }
     double drumComplexity() const { auto* t = drummerTrack(); return t ? t->complexity : 0.5; }
+    bool drumPercussion() const { auto* t = drummerTrack(); return t && t->percussion; }
+    void setDrumPercussion(bool on);
+    QString percussionName() const;   // "Shaker", "Cabasa" or "Tambourine" for the selected Drummer track
 
     // Adds one track per audio file (WAV, FLAC, OGG, MP3), starting at bar 1.
     Q_INVOKABLE void addAudioFiles(const QList<QUrl>& files);
@@ -143,7 +148,8 @@ private:
     QString mood;
     musicbrew::Track* drummerTrack();
     const musicbrew::Track* drummerTrack() const;
-    void perform(musicbrew::Track& t);                  // regenerates the track's region from its groove and pad
+    void perform(musicbrew::Track& t);
+    QString percussionOf(const musicbrew::Track& t) const;                  // regenerates the track's region from its groove and pad
     std::vector<double> trackLevel;
     QString msg;
     musicbrew::PipeWireOutput output { engine };

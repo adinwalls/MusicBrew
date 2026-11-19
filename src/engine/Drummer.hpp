@@ -40,6 +40,7 @@ struct DrummerLibrary
         std::string id, name, about;
         std::vector<Hit> fill;
         std::vector<int> grooves; // indices into `grooves`
+        std::string percussion;   // the shaken percussion they bring: "shaker", "cabasa" or "tambourine"
     };
     std::string style;
     std::vector<Drummer> drummers;
@@ -52,8 +53,16 @@ struct DrummerLibrary
     std::vector<int> groovesOf(int drummer, const std::string& mood) const;
 
     // Plays groove `groove` at the given loudness and complexity (both 0..1) for `bars` bars:
-    // the phrase repeats, with the drummer's fill at the end of every 8 bars.
-    std::shared_ptr<DrumPattern> perform(int groove, double loudness, double complexity, int bars = 16) const;
+    // the phrase repeats, with the drummer's fill at the end of every 8 bars. With `percussion`
+    // the drummer's shaker, cabasa or tambourine plays along (see addPercussion()).
+    std::shared_ptr<DrumPattern> perform(int groove, double loudness, double complexity, int bars = 16, bool percussion = false) const;
+
+    // How much a groove swings: where its hats and ride put the "and" of the beat (0.5 straight,
+    // about 0.67 for a shuffle).
+    double swingOf(int groove) const;
+
+private:
+    void addPercussion(DrumPattern& p, const Groove& g, const Drummer& d, double loud, double cx, int bars) const;
 };
 
 } // namespace musicbrew

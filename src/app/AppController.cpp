@@ -128,7 +128,7 @@ void AppController::sessionChanged()
         }
         if (t.drums)
             for (int b = 0; b < musicbrew::kBuses; ++b)
-                kit.append(QVariantMap { { "name", QString::fromLatin1(musicbrew::busName(b)) }, { "volume", (double) t.drums->gain[b].load() }, { "mute", t.drums->mute[b].load() } });
+                kit.append(QVariantMap { { "name", b == musicbrew::BusPercussion ? percussionOf(t) : QString::fromLatin1(musicbrew::busName(b)) }, { "volume", (double) t.drums->gain[b].load() }, { "mute", t.drums->mute[b].load() } });
         trackList.append(QVariantMap { { "name", QString::fromStdString(t.name) }, { "kind", QString::fromStdString(t.kind) },
                                        { "volume", (double) t.shared->gain.load() }, { "mute", t.shared->mute.load() },
                                        { "solo", t.shared->solo.load() }, { "regions", regions },
@@ -212,13 +212,14 @@ void AppController::addDrummer(int drummerIndex)
     if (kit) { create(); return; }
     loading = true; emit busyChanged();
     say(QStringLiteral("Loading Big Rusty Drums…"));
-    const std::string kitDir = QDir(QStringLiteral(MB_KITS_DIR)).filePath("big-rusty").toStdString();
+    const QDir kits(QStringLiteral(MB_KITS_DIR));
+    const std::vector<std::string> kitDirs { kits.filePath("big-rusty").toStdString(), kits.filePath("percussion").toStdString() };
     const double rate = engine.sampleRate();
     if (loader.joinable()) loader.join();
     // Decoding the kit takes a few seconds, so it happens off the interface thread.
-    loader = std::thread([this, kitDir, rate, create] {
+    loader = std::thread([this, kitDirs, rate, create] {
         std::string error;
-        auto k = musicbrew::DrumKit::load(kitDir, rate, error);
+        auto k = musicbrew::DrumKit::load(kitDirs, rate, error);
         QMetaObject::invokeMethod(this, [this, k, error, create] {
             loading = false; emit busyChanged();
             if (!k) { say(QStringLiteral("Could not load the drum kit: %1").arg(QString::fromStdString(error))); return; }
@@ -239,7 +240,7 @@ const musicbrew::Track* AppController::drummerTrack() const { return const_cast<
 void AppController::perform(musicbrew::Track& t)
 {
     if (!library || t.groove < 0) return;
-    t.drumRegions = { { library->perform(t.groove, t.loudness, t.complexity, (int) (musicbrew::Engine::kLoopBeats / 4)), 0.0, musicbrew::Engine::kLoopBeats } };
+    t.drumRegions = { { library->perform(t.groove, t.loudness, t.complexity, (int) (musicbrew::Engine::kLoopBeats / 4), t.percussion), 0.0, musicbrew::Engine::kLoopBeats } };
     sessionChanged();
 }
 
@@ -330,6 +331,24 @@ void AppController::setDrumPad(double loudness, double complexity)
     perform(*t);
     emit drummerChanged();
 }
+
+void AppController::setDrumPercussion(bool on)
+{
+    auto* t = drummerTrack();
+    if (!t || t->percussion == on) return;
+    t->percussion = on;
+    perform(*t);
+    emit drummerChanged();
+}
+
+QString AppController::percussionOf(const musicbrew::Track& t) const
+{
+    if (!library || t.groove < 0) return QStringLiteral("Percussion");
+    QString p = QString::fromStdString(library->drummers[(size_t) library->grooves[(size_t) t.groove].drummer].percussion);
+    return p.isEmpty() ? QStringLiteral("Percussion") : p.left(1).toUpper() + p.mid(1);
+}
+
+QString AppController::percussionName() const { auto* t = drummerTrack(); return t ? percussionOf(*t) : QString(); }
 
 void AppController::useGrooveTempo() { if (grooveTempo() > 0) setTempo(grooveTempo()); }
 

@@ -3,6 +3,7 @@
 style rock
 drummer drummer1 Maya
 about Busy, ghost notes, pushes ahead
+percussion shaker
 fill
 h 0.0000 tom_hi 1.108 0.67 -
 h 0.0125 tom_lo 1.410 0.67 -
@@ -2696,6 +2697,7 @@ h 15.4104 hat_pedal 0.277 0.83 -
 h 15.4146 tom_lo 0.717 0.50 -
 drummer drummer2 Jules
 about Lays back on the ride, loves a shuffle
+percussion shaker
 fill
 h 0.0000 tom_hi 0.968 0.67 -
 h 0.0458 kick 1.000 0.67 -
@@ -3680,6 +3682,7 @@ h 15.7479 snare 0.745 0.34 -
 h 15.7688 hat_open 0.833 0.79 -
 drummer drummer3 Rio
 about Hard hitter, sits on the grid
+percussion tambourine
 fill
 h 0.0542 tom_hi 1.093 0.67 -
 h 0.5271 tom_hi 0.878 0.67 -
@@ -5797,6 +5800,7 @@ h 15.5000 kick 0.925 0.29 -
 h 15.5187 hat_closed 0.628 0.49 -
 drummer drummer5 Nina
 about Loose and human, lots of ghost notes
+percussion cabasa
 fill
 h 0.0000 tom_hi 0.976 0.67 -
 h 0.0000 hat_pedal 0.608 0.67 -
@@ -6760,6 +6764,7 @@ h 15.4667 ride 0.329 0.83 -
 h 15.7792 snare 0.063 0.65 -
 drummer drummer6 Sam
 about Bright, plays the ride bell, any tempo
+percussion tambourine
 fill
 h 0.0000 kick 1.000 0.67 -
 h 0.0000 tom_mid 1.000 0.67 -
@@ -8521,6 +8526,7 @@ h 15.4750 tom_mid 0.934 0.50 -
 h 15.5396 tom_hi 0.766 0.50 -
 drummer drummer7 Dex
 about Steady, syncopated kick
+percussion cabasa
 fill
 h 0.0000 snare 0.924 0.67 -
 h 0.0896 snare 0.936 0.67 -
@@ -11754,6 +11760,7 @@ h 14.9354 snare 1.000 0.00 b
 h 14.9375 hat_open 1.046 0.00 -
 drummer drummer8 Theo
 about Clean and tight, indie and shuffle
+percussion tambourine
 fill
 h 0.0000 hat_pedal 0.603 0.67 -
 h 0.0000 kick 0.938 0.67 -
@@ -14399,6 +14406,7 @@ h 15.2771 kick 0.087 0.89 -
 h 15.4854 ride_bell 1.000 0.83 -
 drummer drummer9 Kai
 about Ride-led and swinging
+percussion shaker
 fill
 h 0.0000 tom_lo 1.071 0.67 -
 h 0.4312 tom_lo 0.556 0.67 -

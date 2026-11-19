@@ -3,6 +3,7 @@
 #include "../src/engine/Drummer.hpp"
 #include <sndfile.h>
 #include <cstdio>
+#include <map>
 #include <thread>
 #include <vector>
 
@@ -229,13 +230,14 @@ int main()
         }
         {   // the real kit and the demo pattern from the repository
             std::string err;
-            auto real = DrumKit::load(MB_SOURCE_DIR "/resources/kits/big-rusty", sr, err);
+            auto real = DrumKit::load(std::vector<std::string> { MB_SOURCE_DIR "/resources/kits/big-rusty", MB_SOURCE_DIR "/resources/kits/percussion" }, sr, err);
             auto pat = DrumPattern::load(MB_SOURCE_DIR "/resources/demo/rock_groove.txt", err);
             check(real != nullptr && pat != nullptr, "Big Rusty Drums and the demo groove load");
             if (real && pat)
             {
                 int pieces = 0; for (const auto& p : real->pieces) pieces += p.layers.empty() ? 0 : 1;
-                check(pieces == kPieces && real->name == "Big Rusty Drums", "the kit has all 15 pieces");
+                check(pieces == kPieces && real->name == "Big Rusty Drums", "the kit has all 20 pieces (15 drums, 5 percussion)");
+                check(real->pieces[ShakerDown].lead > 0.04f && real->pieces[Tambourine].linearVelocity && !real->pieces[Snare].linearVelocity, "percussion strokes carry their run-up and play with linear velocity");
                 check(pat->hits.size() > 80 && pat->lengthBeats == 32.0 && pat->tempo == 125.0, "the groove has its hits, length and tempo");
                 Session s; s.tempo = pat->tempo;
                 Track t; t.kit = real; t.drums = std::make_shared<DrumShared>(); t.drumRegions.push_back({ pat, 0.0, 64.0 });
@@ -278,8 +280,50 @@ int main()
             check(simple->lengthBeats == 64.0 && simple->tempo == lib->grooves[(size_t) dg].bpm, "a performance covers the 16-bar cycle and knows its tempo");
             bool sorted = true; for (size_t i = 1; i < busy->hits.size(); ++i) sorted = sorted && busy->hits[i - 1].beat <= busy->hits[i].beat;
             check(sorted, "hits come out in time order");
+            // ---- the drummer's own shaken percussion ----
+            auto percOf = [](const std::shared_ptr<DrumPattern>& p) { std::vector<DrumHit> o; for (auto& h : p->hits) if (busOf(h.piece) == BusPercussion) o.push_back(h); return o; };
+            check(percOf(lib->perform(dg, 0.5, 0.5)).empty(), "no percussion unless it is switched on");
+            std::map<std::string, int> kinds; for (const auto& d : lib->drummers) ++kinds[d.percussion];
+            check(kinds["shaker"] == 3 && kinds["tambourine"] == 3 && kinds["cabasa"] == 2, "every drummer brings a shaker, tambourine or cabasa");
+            int maya = 0, rio = 0; for (size_t i = 0; i < lib->drummers.size(); ++i) { if (lib->drummers[i].name == "Maya") maya = (int) i; if (lib->drummers[i].name == "Rio") rio = (int) i; }
+            int straight = -1; for (int gg : lib->groovesOf(maya, {})) if (lib->swingOf(gg) < 0.55) { straight = gg; break; }
+            auto eighths = percOf(lib->perform(straight, 0.5, 0.2, 16, true)), sixteenths = percOf(lib->perform(straight, 0.5, 0.8, 16, true));
+            check(eighths.size() == 128 && sixteenths.size() == 256, "eighth notes when simple, sixteenths when busy (16 bars)");
+            bool alternates = true; for (size_t i = 1; i < eighths.size(); ++i) alternates = alternates && eighths[i].piece != eighths[i - 1].piece && (eighths[i].piece == ShakerDown || eighths[i].piece == ShakerUp);
+            check(alternates, "Maya's shaker alternates down and up strokes");
+            bool onGrid = true; for (size_t i = 0; i < eighths.size(); ++i) { const double want = i * 0.5; onGrid = onGrid && std::fabs(eighths[i].beat - (std::floor(want) + (i % 2 ? std::clamp(lib->swingOf(straight), 0.48, 0.70) : 0.0))) < 0.01; }
+            check(onGrid, "strokes sit on the beat and on the groove's own 'and', within a few milliseconds");
+            double accent = 0, weak = 0; for (size_t i = 0; i < sixteenths.size(); ++i) (i % 4 == 2 ? accent : weak) += sixteenths[i].velocity;
+            check(accent / 64.0 > weak / 192.0 * 1.6, "the 'and' is the strong stroke");
+            check(percOf(lib->perform(lib->groovesOf(rio, {}).front(), 0.5, 0.5, 16, true)).front().piece == Tambourine, "Rio plays tambourine");
+            auto softP = percOf(lib->perform(straight, 0.2, 0.5, 16, true)), loudP = percOf(lib->perform(straight, 0.9, 0.5, 16, true));
+            double sv = 0, lv = 0; for (auto& h : softP) sv += h.velocity; for (auto& h : loudP) lv += h.velocity;
+            check(lv > sv * 2.0, "percussion follows the loudness");
+            int shuffled = -1; for (size_t gg = 0; gg < lib->grooves.size(); ++gg) if (lib->swingOf((int) gg) > 0.62) { shuffled = (int) gg; break; }
+            if (shuffled >= 0)
+            {
+                auto trip = percOf(lib->perform(shuffled, 0.5, 0.8, 16, true));
+                const double frac = trip.size() > 2 ? trip[1].beat - std::floor(trip[1].beat) : 0;
+                check(trip.size() == 192 && std::fabs(frac - 1.0 / 3) < 0.01, "in a shuffle it plays triplets instead of straight sixteenths");
+            }
         }
         std::string err2; check(DrummerLibrary::load("/tmp/no-such-library.txt", err2) == nullptr && !err2.empty(), "a missing library gives an error, not a crash");
+    }
+
+    {   // ---- percussion strokes stop the one before; their run-up starts early ----
+        auto flatS = [](long frames, float v) { auto c = std::make_shared<AudioClip>(); c->left.assign((size_t) frames, v); return std::shared_ptr<const AudioClip>(c); };
+        auto kit = std::make_shared<DrumKit>(); kit->id = 7777;
+        kit->pieces[ShakerDown].layers = { { flatS(24000, 0.4f) } }; kit->pieces[ShakerDown].linearVelocity = true; kit->pieces[ShakerDown].lead = 0.01f;
+        kit->pieces[ShakerUp].layers = { { flatS(24000, 0.4f) } }; kit->pieces[ShakerUp].linearVelocity = true; kit->pieces[ShakerUp].lead = 0.01f;
+        auto pat = std::make_shared<DrumPattern>(); pat->lengthBeats = 4; pat->hits = { { 1.0, ShakerDown, 0.5f }, { 1.5, ShakerUp, 0.25f } };
+        Session s; s.tempo = 120.0;
+        Track t; t.kit = kit; t.drums = std::make_shared<DrumShared>(); t.drumRegions.push_back({ pat, 0.0, 4.0 }); s.tracks.push_back(t);
+        Engine e; e.prepare(sr); e.setMetronome(false); e.publish(s.makeSnapshot(sr));
+        std::vector<float> L, R; run(e, L, R, 48000); e.setPlaying(true); run(e, L, R, 60000);
+        auto nz = nonZero(L);
+        check(!nz.empty() && nz.front() == 24000 - 480, "a stroke starts its run-up early (10 ms before the beat)");
+        check(std::fabs(L[24000 + 100] - 0.4f * 0.5f) < 0.003f, "percussion level follows velocity directly");
+        check(std::fabs(L[36000 + 3000]) > 0.09f && std::fabs(L[36000 + 3000]) < 0.11f, "the next stroke stops the one before (only the second is heard)");
     }
 
     {   // ---- file loading: a 44.1 kHz mono WAV becomes 48 kHz stereo of the right length ----

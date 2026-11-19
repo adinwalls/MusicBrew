@@ -35,6 +35,7 @@ struct Track
     // A Drummer track: which groove it plays and where its pad is (groove -1: plays its regions as they are).
     int groove = -1;
     double loudness = 0.5, complexity = 0.5;
+    bool percussion = false;          // the drummer's shaker, cabasa or tambourine plays along
 };
 
 struct Session
@@ -79,16 +80,18 @@ struct Session
                     // The velocity picks a layer; inside a layer the level still moves a little.
                     const float x = h.velocity * (float) layers;
                     const int layer = std::clamp((int) std::ceil(x), 1, layers);
-                    const float level = (0.6f + 0.4f * std::clamp(x - (float) (layer - 1), 0.0f, 1.0f)) * piece.gain;
+                    const float level = (piece.linearVelocity ? h.velocity : 0.6f + 0.4f * std::clamp(x - (float) (layer - 1), 0.0f, 1.0f)) * piece.gain;
                     const auto& robins = piece.layers[(size_t) layer - 1];
                     const float angle = (std::clamp(piece.pan, -1.0f, 1.0f) + 1.0f) * 0.25f * (float) M_PI;   // equal power, unity in the centre
                     HitRT out;
-                    out.start = (int64_t) std::llround(h.beat * s->samplesPerBeat);
+                    // A stroke with a run-up (a shaker's swoosh) starts early so its peak lands on the beat.
+                    out.start = std::max<int64_t>(0, (int64_t) std::llround(h.beat * s->samplesPerBeat - piece.lead * sampleRate));
                     out.clip = robins[(size_t) (robin[h.piece]++ % (int) robins.size())].get();
                     out.gl = level * std::cos(angle) * (float) M_SQRT2; out.gr = level * std::sin(angle) * (float) M_SQRT2;
                     out.piece = h.piece; out.bus = (uint8_t) busOf(h.piece);
                     if (out.start < s->loopLength) rt.hits.push_back(out);
                 }
+                std::stable_sort(rt.hits.begin(), rt.hits.end(), [](const HitRT& a, const HitRT& b) { return a.start < b.start; });
             }
             s->tracks.push_back(std::move(rt));
         }

@@ -43,6 +43,7 @@ std::shared_ptr<const DrummerLibrary> DrummerLibrary::load(const std::string& pa
             target = nullptr;
         }
         else if (key == "about" && !lib->drummers.empty()) lib->drummers.back().about = rest();
+        else if (key == "percussion" && !lib->drummers.empty()) lib->drummers.back().percussion = rest();
         else if (key == "fill" && !lib->drummers.empty()) target = &lib->drummers.back().fill;
         else if (key == "groove" && !lib->drummers.empty())
         {
@@ -71,7 +72,7 @@ std::vector<int> DrummerLibrary::groovesOf(int drummer, const std::string& mood)
     return out;
 }
 
-std::shared_ptr<DrumPattern> DrummerLibrary::perform(int groove, double loudness, double complexity, int bars) const
+std::shared_ptr<DrumPattern> DrummerLibrary::perform(int groove, double loudness, double complexity, int bars, bool percussion) const
 {
     auto pat = std::make_shared<DrumPattern>();
     if (groove < 0 || groove >= (int) grooves.size()) return pat;
@@ -111,8 +112,57 @@ std::shared_ptr<DrumPattern> DrummerLibrary::perform(int groove, double loudness
             for (const Hit& h : d.fill)
                 if (h.cxMin <= cx + 1e-6 && h.beat >= fillFrom) add(fillBar + h.beat, h.piece, h.rel);
     }
+    if (percussion) addPercussion(*pat, g, d, loud, cx, bars);
     std::stable_sort(pat->hits.begin(), pat->hits.end(), [](const DrumHit& a, const DrumHit& b) { return a.beat < b.beat; });
     return pat;
+}
+
+double DrummerLibrary::swingOf(int groove) const
+{
+    if (groove < 0 || groove >= (int) grooves.size()) return 0.5;
+    std::vector<double> ands;
+    for (const Hit& h : grooves[(size_t) groove].hits)
+    {
+        const bool keeper = h.piece == HatClosed || h.piece == HatHard || h.piece == HatOpen || h.piece == Ride || h.piece == RideBell;
+        const double frac = h.beat - std::floor(h.beat);
+        if (keeper && frac > 0.4 && frac < 0.8) ands.push_back(frac);
+    }
+    if (ands.size() < 4) return 0.5;
+    std::nth_element(ands.begin(), ands.begin() + (long) ands.size() / 2, ands.end());
+    return ands[ands.size() / 2];
+}
+
+// The shaken percussion, played the way a percussionist sitting in would: eighth notes when the
+// drummer plays simply, sixteenths (or triplets in a shuffle) when busy; the "and" of each beat is
+// the strong stroke; a shaker alternates down and up strokes; a cabasa rubs hard on the accents
+// once it gets loud. A little human looseness in time and level, the same every time for a groove.
+void DrummerLibrary::addPercussion(DrumPattern& p, const Groove& g, const Drummer& d, double loud, double cx, int bars) const
+{
+    const std::string& what = d.percussion;
+    if (what.empty()) return;
+    const double swing = std::clamp(swingOf((int) (&g - grooves.data())), 0.48, 0.70);   // follow the feel, not every push
+    const bool shuffle = swing > 0.58, busy = cx >= 0.34;
+    std::vector<std::pair<double, double>> strokes;    // (offset in the beat, accent)
+    if (shuffle) strokes = busy ? std::vector<std::pair<double, double>> { { 0.0, 0.72 }, { 1.0 / 3, 0.48 }, { swing, 1.0 } }
+                                : std::vector<std::pair<double, double>> { { 0.0, 0.7 }, { swing, 1.0 } };
+    else strokes = busy ? std::vector<std::pair<double, double>> { { 0.0, 0.72 }, { 0.25, 0.48 }, { swing, 1.0 }, { 0.75, 0.48 } }
+                        : std::vector<std::pair<double, double>> { { 0.0, 0.7 }, { swing, 1.0 } };
+    uint32_t seed = 2166136261u;
+    for (char c : g.id) seed = (seed ^ (uint8_t) c) * 16777619u;
+    auto rnd = [&seed] { seed = seed * 1664525u + 1013904223u; return (double) (seed >> 8) / 16777216.0; };
+    const double level = 0.25 + 0.75 * loud;
+    int n = 0;
+    for (int beat = 0; beat < bars * 4; ++beat)
+        for (const auto& [at, accent] : strokes)
+        {
+            int piece = Tambourine;
+            if (what == "shaker") piece = n % 2 == 0 ? ShakerDown : ShakerUp;
+            else if (what == "cabasa") piece = accent >= 1.0 && loud > 0.33 ? CabasaHard : CabasaSoft;
+            const double v = std::clamp(level * accent * (0.88 + 0.24 * rnd()), 0.02, 1.0);
+            const double t = std::max(0.0, beat + at + (rnd() - 0.5) * 0.016);
+            p.hits.push_back({ t, (uint8_t) piece, (float) v });
+            ++n;
+        }
 }
 
 } // namespace musicbrew

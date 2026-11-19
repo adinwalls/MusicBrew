@@ -50,12 +50,16 @@ To force a display type: `QT_QPA_PLATFORM=wayland build/musicbrew` or `QT_QPA_PL
      "use this tempo" sets the song to it.
    - **Loud and busy** pad: left to right is simple to complex, bottom to top is soft to loud. Changes are heard
      straight away while playing. Arrow keys move it too.
+   - The button beside **DRUMMER** adds the drummer's own percussion: Maya, Jules and Kai bring a shaker,
+     Rio, Sam and Theo a tambourine, Nina and Dex a cabasa. It plays eighths when simple and sixteenths when busy
+     (triplets in a shuffle), with the "and" of each beat strongest, and follows the loudness. It gets its own
+     channel (named after the instrument) in the kit mixer.
 3. Listen for: hats and ride thinning out on the simple side; fills (toms) at the end of bars 8 and 16 from the
    middle of the pad rightwards; rimshots on the backbeat and a crash on bars 1 and 9 near the top.
 4. The kit mixer, metronome, your own audio files and the dropout counter all work as before.
 5. Both themes, Touch mode, Xorg and Wayland.
 
-Known limits for now: one style (rock); no shaker or tambourine yet; one Drummer region covering the 16-bar cycle;
+Known limits for now: one style (rock); one Drummer region covering the 16-bar cycle;
 audio files do not follow the tempo; nothing is saved.
 
 ## Tests
@@ -77,6 +81,7 @@ src/app/                     main() and AppController, the bridge between the en
 src/ui/*.qml                 the interface; Theme.qml holds every colour and size for both themes
 engines/space-brew/          SpaceBrew (git submodule), to be built in as the first effect
 resources/drummer/rock.txt   the Drummer's grooves: Adin's 218 kept auditions (tools/drummer/export_library.py)
+resources/kits/percussion/   shaker, cabasa and tambourine from Virtuosity Drums (Versilian Studios, CC0), tools/kits/build_percussion.py
 resources/kits/big-rusty/    Big Rusty Drums (Karoryfer Samples, CC0), packed by tools/kits/build_kit.py
 resources/demo/              the demo groove (from the Groove MIDI Dataset, CC BY 4.0) and the four drum stems
 tests/engine_test.cpp        headless engine test

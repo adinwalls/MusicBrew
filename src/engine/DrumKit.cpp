@@ -11,10 +11,12 @@ namespace musicbrew
 {
 
 static const char* const kPieceNames[kPieces] = { "kick", "snare", "rimshot", "sidestick", "hat_closed", "hat_hard", "hat_open", "hat_pedal",
-                                                  "tom_hi", "tom_mid", "tom_lo", "crash", "crash2", "ride", "ride_bell" };
+                                                  "tom_hi", "tom_mid", "tom_lo", "crash", "crash2", "ride", "ride_bell",
+                                                  "shaker_down", "shaker_up", "cabasa_soft", "cabasa_hard", "tambourine" };
 static const uint8_t kPieceBus[kPieces] = { BusKick, BusSnare, BusSnare, BusSnare, BusHats, BusHats, BusHats, BusHats,
-                                            BusToms, BusToms, BusToms, BusCymbals, BusCymbals, BusCymbals, BusCymbals };
-static const char* const kBusNames[kBuses] = { "Kick", "Snare", "Hi-hat", "Toms", "Cymbals" };
+                                            BusToms, BusToms, BusToms, BusCymbals, BusCymbals, BusCymbals, BusCymbals,
+                                            BusPercussion, BusPercussion, BusPercussion, BusPercussion, BusPercussion };
+static const char* const kBusNames[kBuses] = { "Kick", "Snare", "Hi-hat", "Toms", "Cymbals", "Percussion" };
 
 const char* pieceName(int piece) { return piece >= 0 && piece < kPieces ? kPieceNames[piece] : ""; }
 int pieceFromName(const std::string& name)
@@ -23,56 +25,79 @@ int pieceFromName(const std::string& name)
     return -1;
 }
 int busOf(int piece) { return piece >= 0 && piece < kPieces ? kPieceBus[piece] : BusKick; }
+int chokeGroupOf(int piece)
+{
+    switch (piece)
+    {
+    case HatClosed: case HatHard: case HatPedal: case HatOpen: return 0;
+    case ShakerDown: case ShakerUp: return 1;
+    case CabasaSoft: case CabasaHard: return 2;
+    case Tambourine: return 3;
+    default: return -1;
+    }
+}
 const char* busName(int bus) { return bus >= 0 && bus < kBuses ? kBusNames[bus] : ""; }
 
 std::shared_ptr<const DrumKit> DrumKit::load(const std::string& folder, double engineRate, std::string& error)
+{
+    return load(std::vector<std::string> { folder }, engineRate, error);
+}
+
+std::shared_ptr<const DrumKit> DrumKit::load(const std::vector<std::string>& folders, double engineRate, std::string& error)
 {
     namespace fs = std::filesystem;
     static std::atomic<uint64_t> nextId { 1 };
     auto kit = std::make_shared<DrumKit>();
     kit->id = nextId.fetch_add(1);
-    kit->name = fs::path(folder).filename().string();
-
-    std::ifstream info(folder + "/kit.txt");
-    for (std::string line; std::getline(info, line);)
-    {
-        std::istringstream in(line);
-        std::string key; in >> key;
-        if (key == "name") { std::getline(in >> std::ws, kit->name); }
-        else if (key == "piece")
-        {
-            std::string piece, word; in >> piece;
-            const int p = pieceFromName(piece);
-            if (p < 0) continue;
-            while (in >> word)
-            {
-                if (word == "pan") in >> kit->pieces[(size_t) p].pan;
-                else if (word == "gain") in >> kit->pieces[(size_t) p].gain;
-                else { std::string skip; in >> skip; }
-            }
-        }
-    }
-
+    if (folders.empty()) { error = "No kit folder given"; return nullptr; }
+    kit->name = fs::path(folders.front()).filename().string();
     int found = 0;
-    for (int p = 0; p < kPieces; ++p)
-        for (int layer = 1; layer <= 32; ++layer)
+    for (size_t fi = 0; fi < folders.size(); ++fi)
+    {
+        const std::string& folder = folders[fi];
+
+        std::ifstream info(folder + "/kit.txt");
+        for (std::string line; std::getline(info, line);)
         {
-            std::vector<std::shared_ptr<const AudioClip>> robins;
-            for (int rr = 1; rr <= 16; ++rr)
+            std::istringstream in(line);
+            std::string key; in >> key;
+            if (key == "name") { if (fi == 0) std::getline(in >> std::ws, kit->name); }
+            else if (key == "piece")
             {
-                const std::string path = folder + "/" + kPieceNames[p] + "_v" + std::to_string(layer) + "_r" + std::to_string(rr) + ".flac";
-                std::error_code ec;
-                if (!fs::exists(path, ec)) break;
-                auto clip = AudioClip::load(path, engineRate, error, true);
-                if (!clip) return nullptr;
-                kit->totalFrames += clip->frames();
-                robins.push_back(std::move(clip));
-                ++found;
+                std::string piece, word; in >> piece;
+                const int p = pieceFromName(piece);
+                if (p < 0) continue;
+                while (in >> word)
+                {
+                    if (word == "pan") in >> kit->pieces[(size_t) p].pan;
+                    else if (word == "gain") in >> kit->pieces[(size_t) p].gain;
+                    else if (word == "lead") in >> kit->pieces[(size_t) p].lead;
+                    else if (word == "velocity") { std::string how; in >> how; kit->pieces[(size_t) p].linearVelocity = how == "linear"; }
+                    else { std::string skip; in >> skip; }
+                }
             }
-            if (robins.empty()) break;
-            kit->pieces[(size_t) p].layers.push_back(std::move(robins));
         }
-    if (found == 0) { error = "No drum samples were found in " + folder; return nullptr; }
+
+        for (int p = 0; p < kPieces; ++p)
+            for (int layer = 1; layer <= 32; ++layer)
+            {
+                std::vector<std::shared_ptr<const AudioClip>> robins;
+                for (int rr = 1; rr <= 16; ++rr)
+                {
+                    const std::string path = folder + "/" + kPieceNames[p] + "_v" + std::to_string(layer) + "_r" + std::to_string(rr) + ".flac";
+                    std::error_code ec;
+                    if (!fs::exists(path, ec)) break;
+                    auto clip = AudioClip::load(path, engineRate, error, true);
+                    if (!clip) return nullptr;
+                    kit->totalFrames += clip->frames();
+                    robins.push_back(std::move(clip));
+                    ++found;
+                }
+                if (robins.empty()) break;
+                kit->pieces[(size_t) p].layers.push_back(std::move(robins));
+            }
+    }
+    if (found == 0) { error = "No drum samples were found in " + folders.front(); return nullptr; }
     return kit;
 }
 

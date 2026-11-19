@@ -14,13 +14,16 @@ namespace musicbrew
 {
 
 enum Piece : uint8_t { Kick, Snare, Rimshot, Sidestick, HatClosed, HatHard, HatOpen, HatPedal,
-                       TomHi, TomMid, TomLo, Crash, Crash2, Ride, RideBell, kPieces };
-// The kit mixer groups the pieces into five channels.
-enum Bus : uint8_t { BusKick, BusSnare, BusHats, BusToms, BusCymbals, kBuses };
+                       TomHi, TomMid, TomLo, Crash, Crash2, Ride, RideBell,
+                       ShakerDown, ShakerUp, CabasaSoft, CabasaHard, Tambourine, kPieces };
+// The kit mixer groups the pieces into six channels; the last is the drummer's shaken percussion.
+enum Bus : uint8_t { BusKick, BusSnare, BusHats, BusToms, BusCymbals, BusPercussion, kBuses };
 
 const char* pieceName(int piece);
 int pieceFromName(const std::string& name);   // -1 if unknown
 int busOf(int piece);
+// Pieces that stop each other when played (an open hat closing, one shaker stroke into the next); -1: none.
+int chokeGroupOf(int piece);
 const char* busName(int bus);
 
 struct DrumKit
@@ -30,6 +33,8 @@ struct DrumKit
         std::vector<std::vector<std::shared_ptr<const AudioClip>>> layers;   // [velocity layer][round robin], soft to hard
         float pan = 0.0f;                                                     // -1 left .. 1 right
         float gain = 1.0f;
+        float lead = 0.0f;                // seconds from the start of the sample to the stroke: started this early
+        bool linearVelocity = false;      // level follows velocity all the way down (one-layer percussion)
     };
     uint64_t id = 0;                      // unique per loaded kit; lets the audio thread notice a kit change
     std::string name;
@@ -38,6 +43,8 @@ struct DrumKit
 
     // Reads a kit folder and converts it to `engineRate`. Slow (decodes every hit): never on the audio thread.
     static std::shared_ptr<const DrumKit> load(const std::string& folder, double engineRate, std::string& error);
+    // Several folders make one kit (the drums, then the percussion); later folders add pieces.
+    static std::shared_ptr<const DrumKit> load(const std::vector<std::string>& folders, double engineRate, std::string& error);
 };
 
 struct DrumHit

@@ -254,9 +254,13 @@ private:
             for (; it != t.hits.end() && it->start < pos + n; ++it)
             {
                 const int delay = (int) (it->start - pos);
-                if (it->piece == HatClosed || it->piece == HatHard || it->piece == HatPedal)
-                    for (auto& v : d.voices)                           // closing the hi-hat chokes an open one
-                        if (v.clip != nullptr && v.piece == HatOpen && v.choke < 0) { v.choke = delay; v.fade = fadeLen; }
+                // Closing the hi-hat chokes an open one; a shaker, cabasa or tambourine stroke stops the one before.
+                const int group = chokeGroupOf(it->piece);
+                const bool closesHat = it->piece == HatClosed || it->piece == HatHard || it->piece == HatPedal;
+                if (group > 0 || closesHat)
+                    for (auto& v : d.voices)
+                        if (v.clip != nullptr && v.choke < 0 && chokeGroupOf(v.piece) == group && (group > 0 || v.piece == HatOpen))
+                            { v.choke = delay; v.fade = fadeLen; }
                 DrumShared::Voice* use = nullptr;
                 for (auto& v : d.voices) if (v.clip == nullptr) { use = &v; break; }
                 if (use == nullptr)                                    // all busy: take over the oldest

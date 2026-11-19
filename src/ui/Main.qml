@@ -243,20 +243,23 @@ Window {
                 }
             }
             Column {
+                id: statusText
+                // whatever room the knobs leave; long lines are cut short with "…" rather than overlapping them
+                readonly property real room: Math.max(140, status.width - 20 - (kitMixer.visible ? kitMixer.x + kitMixer.width + 24 : 300))
                 anchors { right: parent.right; rightMargin: 20; verticalCenter: parent.verticalCenter }
                 spacing: 4
                 Row {
                     spacing: 8; anchors.right: parent.right
                     Rectangle { width: 9; height: 9; radius: 4.5; anchors.verticalCenter: parent.verticalCenter; color: App.audioOk ? "#58D68D" : "#FF5A4D" }
-                    Text { text: App.audioStatus; color: Theme.text; font.family: Theme.uiFont; font.pixelSize: 13 }
+                    Text { width: Math.min(implicitWidth, statusText.room - 17); elide: Text.ElideRight; text: App.audioStatus; color: Theme.text; font.family: Theme.uiFont; font.pixelSize: 13 }
                 }
                 Text {
                     anchors.right: parent.right; visible: App.message.length > 0
-                    width: Math.min(implicitWidth, App.touch ? 230 : 360); wrapMode: Text.WordWrap; horizontalAlignment: Text.AlignRight
+                    width: Math.min(implicitWidth, statusText.room, 360); wrapMode: Text.WordWrap; maximumLineCount: 3; elide: Text.ElideRight; horizontalAlignment: Text.AlignRight
                     text: App.message; color: Theme.text; font.family: Theme.uiFont; font.pixelSize: 12
                 }
                 Text {
-                    anchors.right: parent.right; visible: !App.touch
+                    anchors.right: parent.right; visible: !App.touch && implicitWidth <= statusText.room
                     text: "Space: play   Enter: start   M: click   R: arm"
                     color: Theme.subText; font.family: Theme.uiFont; font.pixelSize: 11
                 }

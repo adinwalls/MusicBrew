@@ -30,8 +30,25 @@ Rectangle {
         Column {
             id: drummerCol
             spacing: 8
-            Heading { text: "DRUMMER" }
+            Item {
+                width: drummerGrid.width; height: 19
+                Heading { anchors.verticalCenter: parent.verticalCenter; text: "DRUMMER" }
+                Rectangle {   // the drummer's own shaker, cabasa or tambourine, on or off
+                    id: percToggle
+                    anchors { right: parent.right; verticalCenter: parent.verticalCenter }
+                    height: Math.round(22 * root.u); width: percLabel.width + 30; radius: height / 2
+                    color: App.drumPercussion ? Theme.accent : "transparent"
+                    border.width: 1; border.color: App.drumPercussion ? Theme.accent : Theme.border
+                    Accessible.role: Accessible.CheckBox; Accessible.name: "Add " + App.percussionName; Accessible.checked: App.drumPercussion
+                    activeFocusOnTab: true
+                    Keys.onSpacePressed: App.drumPercussion = !App.drumPercussion
+                    Rectangle { x: 9; anchors.verticalCenter: parent.verticalCenter; width: 7; height: 7; radius: 3.5; color: App.drumPercussion ? Theme.accentText : Theme.label }
+                    Text { id: percLabel; x: 21; anchors.verticalCenter: parent.verticalCenter; text: App.percussionName; color: App.drumPercussion ? Theme.accentText : Theme.text; font.family: Theme.uiFont; font.pixelSize: 11; font.bold: true }
+                    TapHandler { onTapped: App.drumPercussion = !App.drumPercussion }
+                }
+            }
             Grid {
+                id: drummerGrid
                 columns: 2; spacing: 6
                 Repeater {
                     model: App.drummers

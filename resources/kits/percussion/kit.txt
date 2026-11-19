@@ -1,0 +1,8 @@
+name Percussion
+source Versilian Studios, Virtuosity Drums
+licence CC0 1.0
+piece shaker_down pan 0.3 gain 0.1 lead 0.045 velocity linear
+piece shaker_up pan 0.3 gain 0.1 lead 0.045 velocity linear
+piece cabasa_soft pan 0.3 gain 0.3 lead 0.03 velocity linear
+piece cabasa_hard pan 0.3 gain 0.14 lead 0.03 velocity linear
+piece tambourine pan -0.3 gain 0.17 lead 0.03 velocity linear

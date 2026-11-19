@@ -21,15 +21,15 @@ from groove import load_bars, slot_prior, find_fill, METRIC, KEEPERS, PHRASE
 from analyze_gmd import PIECE
 from render import ROLE
 
-PERSONAS = {   # name, one line about how they play (from the dataset statistics and the auditions)
-    'drummer1': ('Maya', 'Busy, ghost notes, pushes ahead'),
-    'drummer2': ('Jules', 'Lays back on the ride, loves a shuffle'),
-    'drummer3': ('Rio', 'Hard hitter, sits on the grid'),
-    'drummer5': ('Nina', 'Loose and human, lots of ghost notes'),
-    'drummer6': ('Sam', 'Bright, plays the ride bell, any tempo'),
-    'drummer7': ('Dex', 'Steady, syncopated kick'),
-    'drummer8': ('Theo', 'Clean and tight, indie and shuffle'),
-    'drummer9': ('Kai', 'Ride-led and swinging'),
+PERSONAS = {   # name, one line about how they play, and the shaken percussion they bring
+    'drummer1': ('Maya', 'Busy, ghost notes, pushes ahead', 'shaker'),
+    'drummer2': ('Jules', 'Lays back on the ride, loves a shuffle', 'shaker'),
+    'drummer3': ('Rio', 'Hard hitter, sits on the grid', 'tambourine'),
+    'drummer5': ('Nina', 'Loose and human, lots of ghost notes', 'cabasa'),
+    'drummer6': ('Sam', 'Bright, plays the ride bell, any tempo', 'tambourine'),
+    'drummer7': ('Dex', 'Steady, syncopated kick', 'cabasa'),
+    'drummer8': ('Theo', 'Clean and tight, indie and shuffle', 'tambourine'),
+    'drummer9': ('Kai', 'Ride-led and swinging', 'shaker'),
 }
 GRID = [i / 100 for i in range(101)]
 
@@ -104,13 +104,13 @@ def main(root, ratings_dir, out_path):
         by_drummer[c['drummer']].append(c)
     total = 0
     for d in sorted(by_drummer, key=lambda s: int(s[7:])):
-        name, about = PERSONAS[d]
+        name, about, percussion = PERSONAS[d]
         bars = load_bars(root, d, 'rock')
         prior = slot_prior(bars)
         index = {(b['file'], b['bar']): b for b in bars}
         median_bpm = float(np.median([c['bpm'] for c in by_drummer[d]]))
         fill = find_fill(root, d, 'rock', median_bpm) or fill_from_grooves(bars, median_bpm) or []
-        lines += [f'drummer {d} {name}', f'about {about}', 'fill']
+        lines += [f'drummer {d} {name}', f'about {about}', f'percussion {percussion}', 'fill']
         fill_p90 = p90_by_piece(fill) if fill else {}
         for p, n, v in fill:
             if n in ROLE:
