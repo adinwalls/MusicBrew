@@ -33,7 +33,7 @@ qt_add_executable(musicbrew
     src/engine/Engine.hpp src/engine/Session.hpp)
 
 set(MB_QML Main.qml Theme.qml SideStrip.qml RoundButton.qml RecordButton.qml Knob.qml LevelMeter.qml Segment.qml
-    TrackHeader.qml SmallToggle.qml RegionItem.qml PillButton.qml DrummerEditor.qml SongMenu.qml)
+    TrackHeader.qml SmallToggle.qml RegionItem.qml PillButton.qml DrummerEditor.qml SongMenu.qml MixerView.qml Fader.qml VuMeter.qml TapeReels.qml)
 set(MB_QML_FILES "")
 foreach(f ${MB_QML})
     set_source_files_properties(src/ui/${f} PROPERTIES QT_RESOURCE_ALIAS ${f})
@@ -46,6 +46,12 @@ set(MB_FONT_FILES "")
 foreach(f ${MB_FONTS})
     set_source_files_properties(resources/fonts/${f} PROPERTIES QT_RESOURCE_ALIAS fonts/${f})
     list(APPEND MB_FONT_FILES resources/fonts/${f})
+endforeach()
+
+set(MB_TEXTURES ash-left.png ash-right.png copper-left.png copper-right.png)
+foreach(f ${MB_TEXTURES})
+    set_source_files_properties(resources/textures/${f} PROPERTIES QT_RESOURCE_ALIAS textures/${f})
+    list(APPEND MB_FONT_FILES resources/textures/${f})
 endforeach()
 
 qt_add_qml_module(musicbrew

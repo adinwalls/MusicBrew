@@ -13,12 +13,14 @@ Window {
     color: Theme.window
 
     readonly property real barWidth: 60   // pixels per bar on the ruler
+    property bool mixer: false            // the console instead of the timeline
 
     // The transport keys rest while the song menu is open, so they can be typed into the name.
     Shortcut { sequence: "Space"; enabled: !songMenu.visible; onActivated: App.togglePlay() }
     Shortcut { sequence: "Return"; enabled: !songMenu.visible; onActivated: App.rewind() }
     Shortcut { sequence: "R"; enabled: !songMenu.visible; onActivated: App.record() }
     Shortcut { sequence: "M"; enabled: !songMenu.visible; onActivated: App.metronome = !App.metronome }
+    Shortcut { sequence: "X"; enabled: !songMenu.visible; onActivated: win.mixer = !win.mixer }
     Shortcut { sequence: StandardKey.Save; onActivated: App.songName.length > 0 ? App.saveSong() : songMenu.open() }
     Shortcut { sequence: StandardKey.Open; onActivated: songMenu.open() }
     Shortcut { sequence: StandardKey.New; onActivated: songMenu.open() }
@@ -55,7 +57,7 @@ Window {
                 anchors { left: parent.left; leftMargin: 20; verticalCenter: parent.verticalCenter }
                 spacing: 18
                 Column {
-                    width: 140; anchors.verticalCenter: parent.verticalCenter
+                    width: 128; anchors.verticalCenter: parent.verticalCenter
                     Text { text: "MusicBrew"; color: Theme.text; font.family: Theme.uiFont; font.pixelSize: 16; font.bold: true }
                     Text {   // the song: click to save, open or start a new one
                         width: parent.width; elide: Text.ElideRight
@@ -76,9 +78,10 @@ Window {
                     }
                     RecordButton { armed: App.recordState > 0; recording: App.recordState === 2; onClicked: App.record() }
                     RoundButton { name: App.metronome ? "Turn the metronome off" : "Turn the metronome on"; filled: false; lit: App.metronome; icon: "M8 21h8l-2.5-17h-3zM12 17L16 8"; onClicked: App.metronome = !App.metronome }
+                    RoundButton { name: win.mixer ? "Back to the song" : "Show the mixer"; lit: win.mixer; icon: "M5 3h2v8H5zM4 12h4v3H4zM5 16h2v5H5zM11 3h2v3h-2zM10 7h4v3h-4zM11 11h2v10h-2zM17 3h2v10h-2zM16 14h4v3h-4zM17 18h2v3h-2z"; onClicked: win.mixer = !win.mixer }
                 }
                 Rectangle {
-                    width: App.touch ? 232 : 290; height: 48; radius: 8; color: Theme.lcd; anchors.verticalCenter: parent.verticalCenter
+                    width: App.touch ? 232 : 270; height: 48; radius: 8; color: Theme.lcd; anchors.verticalCenter: parent.verticalCenter
                     border.width: 1; border.color: Theme.dark ? "#000000" : "#00000000"
                     Rectangle {   // recessed: shadow along the top edge, light catching the bottom lip
                         anchors { fill: parent; margins: 1 } radius: 7
@@ -120,6 +123,7 @@ Window {
                 spacing: 16
                 Row {
                     spacing: 4; anchors.verticalCenter: parent.verticalCenter
+                    visible: !(App.touch && win.width < 1420)      // no room at this size; the mixer has the VU meters
                     LevelMeter { level: App.levelLeft }
                     LevelMeter { level: App.levelRight }
                 }
@@ -129,15 +133,33 @@ Window {
         }
 
         // ---------------- tracks and timeline ----------------
+        MixerView {
+            id: mixerView
+            anchors { left: parent.left; right: parent.right; top: bar.bottom; bottom: status.top }
+            visible: win.mixer; z: 5
+        }
         Rectangle {
             id: heads
             anchors { left: parent.left; top: bar.bottom; bottom: editor.top }
-            width: 220; color: Theme.header; clip: true
+            width: 220; color: Theme.header; clip: true; visible: !win.mixer
             Rectangle { anchors.right: parent.right; width: 1; height: parent.height; color: Theme.border; z: 2 }
             Item {
                 id: headTop; width: parent.width; height: 30
                 Text { x: 12; anchors.verticalCenter: parent.verticalCenter; text: "TRACKS"; color: Theme.label; font.family: Theme.uiFont; font.pixelSize: 11; font.bold: true; font.letterSpacing: 1.8 }
-                Text { anchors { right: parent.right; rightMargin: 12; verticalCenter: parent.verticalCenter } text: App.tracks.length; color: Theme.label; font.family: Theme.uiFont; font.pixelSize: 11 }
+                Row {   // add a track
+                    anchors { right: parent.right; rightMargin: 8; verticalCenter: parent.verticalCenter }
+                    spacing: 5
+                    Repeater {
+                        model: [{ t: "+ Drummer", n: "Add a Drummer track" }, { t: "+ Audio", n: "Add an audio track to record onto" }]
+                        Rectangle {
+                            height: 20; width: addText.width + 12; radius: 5; color: "transparent"; border.width: 1; border.color: Theme.border
+                            opacity: index === 0 && App.busy ? 0.5 : 1
+                            Accessible.role: Accessible.Button; Accessible.name: modelData.n
+                            Text { id: addText; anchors.centerIn: parent; text: modelData.t; color: Theme.text; font.family: Theme.uiFont; font.pixelSize: 10; font.bold: true }
+                            TapHandler { onTapped: index === 0 ? App.addDrummer(-1) : App.addAudioTrack() }
+                        }
+                    }
+                }
                 Rectangle { anchors.bottom: parent.bottom; width: parent.width; height: 1; color: Theme.border }
             }
             Column {
@@ -161,7 +183,7 @@ Window {
         Rectangle {
             id: timeline
             anchors { left: heads.right; right: parent.right; top: bar.bottom; bottom: editor.top }
-            color: Theme.timeline; clip: true
+            color: Theme.timeline; clip: true; visible: !win.mixer
             Flickable {
                 id: lanes
                 anchors { fill: parent; topMargin: 30 }
@@ -185,11 +207,23 @@ Window {
                                 model: modelData.regions
                                 RegionItem { region: modelData; kind: lane.kind; barWidth: win.barWidth }
                             }
+                            Rectangle {   // the take being recorded grows with the playhead
+                                visible: App.recordState === 2 && App.recordTrack === index
+                                x: App.recordStartBeat / 4 * win.barWidth; width: Math.max(2, (App.positionBeats - App.recordStartBeat) / 4 * win.barWidth)
+                                y: 4; height: parent.height - 8; radius: Math.min(Theme.radius, 8)
+                                color: "#c8321e"; opacity: 0.75; border.width: 1; border.color: "#7a1a10"
+                                Text { x: 7; y: 3; text: "Recording"; color: "#ffffff"; font.family: Theme.uiFont; font.pixelSize: 10; font.bold: true; visible: parent.width > 70 }
+                            }
                         }
                     }
                 }
             }
-            Rectangle { id: ruler; width: parent.width; height: 30; color: Theme.header }
+            Rectangle {   // click the ruler to move the playhead to that beat
+                id: ruler; width: parent.width; height: 30; color: Theme.header
+                Accessible.role: Accessible.Slider; Accessible.name: "Song position"
+                TapHandler { onTapped: (pt) => App.seek(Math.round(pt.position.x / win.barWidth * 4)) }
+                HoverHandler { cursorShape: Qt.PointingHandCursor }
+            }
             Repeater {
                 model: Math.max(0, Math.ceil(timeline.width / win.barWidth))
                 Item {
@@ -217,7 +251,7 @@ Window {
             id: editor
             anchors { left: parent.left; right: parent.right; bottom: status.top }
             height: App.drummerShown ? Math.round(250 * Theme.unit) : 0
-            visible: height > 0
+            visible: height > 0 && !win.mixer
         }
 
         // ---------------- status bar ----------------
@@ -235,7 +269,7 @@ Window {
             Text {
                 anchors { left: parent.left; leftMargin: 20; right: audioRow.left; rightMargin: 24; verticalCenter: parent.verticalCenter }
                 elide: Text.ElideRight
-                text: App.message.length > 0 ? App.message : (App.touch ? "" : "Space: play   Enter: start   M: click   Ctrl+S: save")
+                text: App.message.length > 0 ? App.message : (App.touch ? "" : "Space: play   Enter: start   R: record   X: mixer   M: click   Ctrl+S: save")
                 color: App.message.length > 0 ? Theme.text : Theme.subText; font.family: Theme.uiFont; font.pixelSize: 12
             }
             Row {

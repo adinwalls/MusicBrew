@@ -1,0 +1,259 @@
+// The mixer: an old console. A channel strip for every track (Space send, Tape, Pan, fader, mute
+// and solo, with its name on a strip of masking tape), and a master section with VU meters, the
+// tape machine, the Space reverb and the switch that turns the analog path on and off.
+import QtQuick
+import MusicBrew
+import MusicBrew.Backend
+
+Rectangle {
+    id: root
+    readonly property real u: Theme.unit
+    readonly property real stripW: Math.round(92 * Math.min(u, 1.12))
+    readonly property color face: Theme.dark ? "#1b2b25" : "#DEDBD2"
+    readonly property color faceAlt: Theme.dark ? "#17251f" : "#D5D2C8"
+    readonly property color engraved: Theme.dark ? "#C9B88F" : "#5E646B"
+    color: face
+    clip: true
+
+    component Engraved: Text {
+        color: root.engraved; font.family: Theme.uiFont; font.pixelSize: 10; font.bold: true; font.letterSpacing: 1.6
+    }
+    component Screw: Rectangle {
+        width: 9; height: 9; radius: 4.5
+        gradient: Gradient { GradientStop { position: 0; color: "#e8e6e0" } GradientStop { position: 1; color: "#77736a" } }
+        Rectangle { anchors.centerIn: parent; width: 7; height: 1.4; color: "#3a3a3a"; rotation: 35 }
+    }
+    // A 12-light level ladder beside a fader.
+    component Ladder: Column {
+        id: ladder
+        property real level: 0
+        readonly property int lit: level <= 0.0001 ? 0 : Math.max(0, Math.min(12, Math.round((20 * Math.log(level) / Math.LN10 + 42) / 3.5)))
+        spacing: 2
+        Repeater {
+            model: 12
+            Rectangle {
+                readonly property int n: 11 - index
+                width: 6; height: (ladder.height - 22) / 12; radius: 1
+                color: n < ladder.lit ? (n > 9 ? "#FF5A4D" : n > 7 ? "#FFC247" : "#58D68D") : (Theme.dark ? "#0c1512" : "#b9b6ad")
+            }
+        }
+    }
+
+    // ---------------- the channels ----------------
+    Flickable {
+        id: channels
+        anchors { left: parent.left; right: master.left; top: parent.top; bottom: armrest.top }
+        contentWidth: Math.max(width, row.width + 24); clip: true; boundsBehavior: Flickable.StopAtBounds
+        Row {
+            id: row
+            x: 12; height: parent.height
+            Repeater {
+                model: App.tracks
+                Rectangle {
+                    id: strip
+                    readonly property bool selected: App.selectedTrack === index
+                    readonly property color tint: modelData.kind === "drums" ? Theme.drumRegion : Theme.audioRegion
+                    width: root.stripW; height: row.height
+                    color: index % 2 ? root.faceAlt : root.face
+                    Rectangle { anchors.right: parent.right; width: 1; height: parent.height; color: "#000000"; opacity: 0.35 }
+                    Rectangle { width: 1; height: parent.height; color: "#ffffff"; opacity: Theme.dark ? 0.05 : 0.5 }
+                    Rectangle { width: parent.width; height: 3; color: strip.tint; opacity: strip.selected ? 1 : 0.55 }
+                    TapHandler { onTapped: App.selectedTrack = index }
+                    Screw { x: 5; y: 8 } Screw { x: parent.width - 14; y: 8 }
+
+                    Column {
+                        id: knobs
+                        y: 22; width: parent.width; spacing: 2
+                        Knob {
+                            anchors.horizontalCenter: parent.horizontalCenter
+                            size: Math.round(30 * root.u); label: "Space"; from: 0; to: 1; value: modelData.send; defaultValue: 0.3
+                            valueText: modelData.send < 0.005 ? "Off" : Math.round(modelData.send * 125) + "%"
+                            onMoved: (v) => App.setTrackSend(index, v)
+                        }
+                        Knob {
+                            anchors.horizontalCenter: parent.horizontalCenter
+                            size: Math.round(30 * root.u); label: "Tape"; from: 0; to: 1; value: modelData.tape; defaultValue: 0
+                            valueText: modelData.tape < 0.005 ? "Off" : Math.round(modelData.tape * 100) + "%"
+                            onMoved: (v) => App.setTrackTape(index, v)
+                        }
+                        Knob {
+                            anchors.horizontalCenter: parent.horizontalCenter
+                            size: Math.round(30 * root.u); label: "Pan"; from: -1; to: 1; value: modelData.pan; defaultValue: 0
+                            valueText: Math.abs(modelData.pan) < 0.02 ? "Centre" : (modelData.pan < 0 ? "L " : "R ") + Math.round(Math.abs(modelData.pan) * 100)
+                            onMoved: (v) => App.setTrackPan(index, Math.abs(v) < 0.04 ? 0 : v)
+                        }
+                    }
+                    Row {
+                        id: buttons
+                        anchors { horizontalCenter: parent.horizontalCenter; top: knobs.bottom; topMargin: 2 }
+                        spacing: 6
+                        SmallToggle { text: "M"; name: "Mute " + modelData.name; on: !!modelData.mute; onColor: "#E0A72E"; onToggled: App.setTrackMute(index, !modelData.mute) }
+                        SmallToggle { text: "S"; name: "Solo " + modelData.name; on: !!modelData.solo; onColor: "#3FA9D6"; onToggled: App.setTrackSolo(index, !modelData.solo) }
+                    }
+                    Row {
+                        anchors { horizontalCenter: parent.horizontalCenter; top: buttons.bottom; topMargin: 12; bottom: label.top; bottomMargin: 10 }
+                        spacing: 8
+                        Fader { height: parent.height; value: modelData.volume; name: modelData.name + " level"; capColor: strip.tint; onMoved: (v) => App.setTrackVolume(index, v) }
+                        Ladder { height: parent.height; y: 11; level: App.trackLevels[index] || 0 }
+                    }
+                    Rectangle {   // the name, written on a strip of masking tape
+                        id: label
+                        anchors { horizontalCenter: parent.horizontalCenter; bottom: parent.bottom; bottomMargin: 10 }
+                        width: parent.width - 10; height: Math.round(24 * root.u); radius: 1
+                        color: "#efe3c0"; rotation: (index % 3 - 1) * 1.1
+                        border.width: 1; border.color: "#c9b98a"
+                        Rectangle { width: parent.width; height: parent.height / 2; color: "#ffffff"; opacity: 0.18 }
+                        Text {
+                            anchors { fill: parent; leftMargin: 4; rightMargin: 4 } elide: Text.ElideRight
+                            horizontalAlignment: Text.AlignHCenter; verticalAlignment: Text.AlignVCenter
+                            text: modelData.name; color: "#2a2118"; font.family: Theme.uiFont; font.pixelSize: 12; font.bold: true; font.italic: true
+                        }
+                    }
+                }
+            }
+        }
+        Column {   // nothing to mix yet
+            visible: App.tracks.length === 0
+            anchors.centerIn: parent; spacing: 12
+            Text { anchors.horizontalCenter: parent.horizontalCenter; text: "The console is empty."; color: Theme.subText; font.family: Theme.uiFont; font.pixelSize: 14 }
+            PillButton { anchors.horizontalCenter: parent.horizontalCenter; text: App.busy ? "Loading…" : "Add a Drummer"; enabled: !App.busy; onClicked: App.addDrummer(-1) }
+        }
+    }
+
+    // ---------------- the master section ----------------
+    Rectangle {
+        id: master
+        anchors { right: parent.right; top: parent.top; bottom: armrest.top }
+        width: Math.round(372 * Math.min(root.u, 1.1))
+        gradient: Gradient {
+            GradientStop { position: 0; color: Theme.dark ? "#22352d" : "#ECE9E1" }
+            GradientStop { position: 1; color: Theme.dark ? "#16241e" : "#D8D5CB" }
+        }
+        Rectangle { width: 2; height: parent.height; color: "#000000"; opacity: 0.45 }
+        Rectangle { x: 2; width: 1; height: parent.height; color: "#ffffff"; opacity: Theme.dark ? 0.08 : 0.6 }
+        Screw { x: 10; y: 8 } Screw { x: parent.width - 19; y: 8 } Screw { x: 10; y: parent.height - 17 } Screw { x: parent.width - 19; y: parent.height - 17 }
+
+        Column {
+            id: masterCol
+            x: 18; y: 20; width: parent.width - 36 - 76; spacing: 10
+            Row {
+                spacing: 8
+                VuMeter { width: (masterCol.width - 8) / 2; level: App.levelLeft; label: "L" }
+                VuMeter { width: (masterCol.width - 8) / 2; level: App.levelRight; label: "R" }
+            }
+            // The analog switch: the whole console and tape path, in or out, for comparing.
+            Row {
+                spacing: 12
+                Rectangle {
+                    width: 64; height: 30; radius: 15
+                    color: App.analog ? Theme.accent : (Theme.dark ? "#0c1512" : "#b9b6ad"); border.width: 1; border.color: "#000000"
+                    Accessible.role: Accessible.CheckBox; Accessible.name: "Analog console and tape"; Accessible.checked: App.analog
+                    activeFocusOnTab: true; Keys.onSpacePressed: App.analog = !App.analog
+                    Rectangle {
+                        width: 26; height: 26; radius: 13; y: 2; x: App.analog ? parent.width - 28 : 2
+                        gradient: Gradient { GradientStop { position: 0; color: "#ffffff" } GradientStop { position: 1; color: "#b5b1a8" } }
+                        border.width: 1; border.color: "#55000000"
+                        Behavior on x { NumberAnimation { duration: 90 } }
+                    }
+                    TapHandler { onTapped: App.analog = !App.analog }
+                }
+                Column {
+                    anchors.verticalCenter: parent.verticalCenter
+                    Engraved { text: "ANALOG"; color: App.analog ? Theme.accent : root.engraved }
+                    Text { text: App.analog ? "Console and tape in" : "Clean digital mix"; color: Theme.subText; font.family: Theme.uiFont; font.pixelSize: 11 }
+                }
+            }
+            Rectangle { width: parent.width; height: 1; color: "#000000"; opacity: 0.3 }
+            // The tape machine.
+            Row {
+                spacing: 10; opacity: App.analog ? 1 : 0.4
+                TapeReels { width: masterCol.width - 78; height: Math.round(78 * Math.min(root.u, 1.1)); running: App.playing; amount: App.masterTape }
+                Knob {
+                    anchors.verticalCenter: parent.verticalCenter
+                    size: Math.round(34 * root.u); label: "Tape"; from: 0; to: 1; value: App.masterTape; defaultValue: 0.3
+                    valueText: App.masterTape < 0.005 ? "Off" : Math.round(App.masterTape * 100) + "%"
+                    onMoved: (v) => App.masterTape = v
+                }
+            }
+            Rectangle { width: parent.width; height: 1; color: "#000000"; opacity: 0.3 }
+            // The Space reverb every channel sends to (SpaceBrew).
+            Engraved { text: "SPACE" }
+            Row {
+                spacing: 10
+                Column {
+                    width: masterCol.width - 78; spacing: 5
+                    Rectangle {
+                        width: parent.width; height: Math.round(34 * root.u); radius: Math.min(Theme.radius, 8); color: Theme.lcd; border.width: 1; border.color: "#000000"
+                        Text {
+                            anchors { left: prev.right; right: next.left; verticalCenter: parent.verticalCenter; margins: 4 }
+                            horizontalAlignment: Text.AlignHCenter; elide: Text.ElideRight
+                            text: App.spacePresets[App.spacePreset].name
+                            color: Theme.lcdText; font.family: Theme.lcdFont; font.pixelSize: Math.round(13 * root.u)
+                        }
+                        Text { id: prev; x: 8; anchors.verticalCenter: parent.verticalCenter; text: "◀"; color: Theme.lcdText; font.pixelSize: 12
+                            Accessible.role: Accessible.Button; Accessible.name: "Previous space"
+                            TapHandler { margin: 8; onTapped: App.spacePreset = (App.spacePreset + App.spacePresets.length - 1) % App.spacePresets.length } }
+                        Text { id: next; anchors { right: parent.right; rightMargin: 8; verticalCenter: parent.verticalCenter } text: "▶"; color: Theme.lcdText; font.pixelSize: 12
+                            Accessible.role: Accessible.Button; Accessible.name: "Next space"
+                            TapHandler { margin: 8; onTapped: App.spacePreset = (App.spacePreset + 1) % App.spacePresets.length } }
+                    }
+                    Text {
+                        width: parent.width; wrapMode: Text.WordWrap; maximumLineCount: 3; elide: Text.ElideRight
+                        text: App.spacePresets[App.spacePreset].use
+                        color: Theme.subText; font.family: Theme.uiFont; font.pixelSize: 11; font.italic: true
+                    }
+                }
+                Knob {
+                    size: Math.round(34 * root.u); label: "Return"; from: 0; to: 1; value: App.spaceReturn; defaultValue: 0.8
+                    valueText: Math.round(App.spaceReturn * 125) + "%"
+                    onMoved: (v) => App.spaceReturn = v
+                }
+            }
+        }
+        // master fader
+        Item {
+            anchors { right: parent.right; rightMargin: 14; top: parent.top; topMargin: 22; bottom: parent.bottom; bottomMargin: 12 }
+            width: 62
+            Engraved { id: masterTitle; anchors.horizontalCenter: parent.horizontalCenter; text: "MASTER" }
+            Row {
+                anchors { horizontalCenter: parent.horizontalCenter; top: masterTitle.bottom; topMargin: 10; bottom: masterTape.top; bottomMargin: 10 }
+                spacing: 6
+                Fader { height: parent.height; value: App.volume; name: "Master level"; capColor: "#FF5A4D"; onMoved: (v) => App.volume = v }
+                Ladder { height: parent.height; y: 11; level: Math.max(App.levelLeft, App.levelRight) }
+            }
+            Rectangle {
+                id: masterTape
+                anchors { horizontalCenter: parent.horizontalCenter; bottom: parent.bottom }
+                width: parent.width; height: Math.round(24 * root.u); radius: 1; color: "#efe3c0"; rotation: -1.2; border.width: 1; border.color: "#c9b98a"
+                Text { anchors.centerIn: parent; text: "MIX"; color: "#c8321e"; font.family: Theme.uiFont; font.pixelSize: 12; font.bold: true; font.italic: true }
+            }
+        }
+    }
+
+    // ---------------- the armrest ----------------
+    Rectangle {
+        id: armrest
+        anchors { left: parent.left; right: parent.right; bottom: parent.bottom }
+        height: Math.round(26 * root.u)
+        gradient: Gradient {
+            GradientStop { position: 0.0; color: Theme.dark ? "#d99a5b" : "#e9d7b3" }
+            GradientStop { position: 0.12; color: Theme.dark ? "#b0602f" : "#dcc69d" }
+            GradientStop { position: 1.0; color: Theme.dark ? "#5a2c14" : "#b99f72" }
+        }
+        Rectangle { width: parent.width; height: 1; color: "#000000"; opacity: 0.5 }
+        Item {   // the same material as the side strips, laid on its side
+            anchors.fill: parent; clip: true
+            Image {
+                width: armrest.height; height: armrest.width; anchors.centerIn: parent; rotation: -90
+                source: "qrc:/MusicBrew/textures/" + (Theme.dark ? "copper-left.png" : "ash-right.png")
+                sourceSize: Qt.size(armrest.height * 2, Math.round(armrest.height * 2 * 2048 / 96)); fillMode: Image.TileVertically
+            }
+            Rectangle { anchors.fill: parent; gradient: Gradient { GradientStop { position: 0; color: "#40ffffff" } GradientStop { position: 0.25; color: "#00000000" } GradientStop { position: 1; color: "#55000000" } } }
+        }
+        Text {
+            anchors { right: parent.right; rightMargin: 16; verticalCenter: parent.verticalCenter }
+            text: "MUSICBREW  ·  MODEL 8 CONSOLE"; color: Theme.dark ? "#3a1c0c" : "#6b5a3c"; opacity: 0.8
+            font.family: Theme.uiFont; font.pixelSize: 10; font.bold: true; font.letterSpacing: 3
+        }
+    }
+}

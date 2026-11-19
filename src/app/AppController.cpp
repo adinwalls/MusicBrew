@@ -416,6 +416,7 @@ void AppController::newSong()
     if (taking) return;
     session.tracks.clear();
     session.tempo = 120.0;
+    engine.setVolume(0.8f); emit volumeChanged();
     engine.analog.store(true); engine.masterTape.store(0.3f); engine.spaceReturn.store(0.8f); engine.spacePreset.store(7);
     emit mixerChanged();
     selected = -1;
@@ -497,7 +498,7 @@ bool AppController::saveTo(const QString& folder)
     }
     const QJsonObject root { { "format", "MusicBrew song" }, { "version", 1 }, { "tempo", session.tempo },
                              { "metronome", engine.getMetronome() }, { "selectedTrack", selected }, { "tracks", tracks },
-                             { "mixer", QJsonObject { { "analog", analog() }, { "tape", masterTape() }, { "spaceLevel", spaceReturn() },
+                             { "mixer", QJsonObject { { "analog", analog() }, { "level", volume() }, { "tape", masterTape() }, { "spaceLevel", spaceReturn() },
                                                       { "space", QString::fromUtf8(spacebrew::kPresets[spacePreset()].id) } } } };
     QSaveFile out(dir.filePath(QStringLiteral("project.json")));    // written whole or not at all
     if (!out.open(QIODevice::WriteOnly) || out.write(QJsonDocument(root).toJson()) < 0 || !out.commit())
@@ -584,6 +585,7 @@ void AppController::openSong(const QString& path)
         {
             const QJsonObject m = root.value("mixer").toObject();
             engine.analog.store(m.value("analog").toBool(true));
+            engine.setVolume((float) std::clamp(m.value("level").toDouble(0.8), 0.0, 1.0)); emit volumeChanged();
             engine.masterTape.store((float) std::clamp(m.value("tape").toDouble(0.3), 0.0, 1.0));
             engine.spaceReturn.store((float) std::clamp(m.value("spaceLevel").toDouble(0.8), 0.0, 1.0));
             const std::string id = m.value("space").toString().toStdString();
@@ -864,7 +866,7 @@ void AppController::setVolume(double v)
     v = std::clamp(v, 0.0, 1.0);
     if (v == engine.getVolume()) return;
     engine.setVolume((float) v);
-    QSettings().setValue("mixer/volume", v);
+    markChanged();
     emit volumeChanged();
 }
 

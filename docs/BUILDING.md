@@ -60,6 +60,40 @@ To force a display type: `QT_QPA_PLATFORM=wayland build/musicbrew` or `QT_QPA_PL
 Known limits for now: one style (rock); one Drummer region covering the 16-bar cycle;
 audio files do not follow the tempo.
 
+## Recording
+
+1. Press the red record button (or **R**). If the selected track is not an audio track, a new one is added.
+2. You hear one bar of clicks, then the song starts and the take is recorded onto that track, shown growing in red.
+3. Press Space or the record button to stop. The take becomes a region. It also ends by itself at the end of bar 16.
+
+- **Where to start:** click the ruler to move the playhead first; the take starts there.
+- **Which input:** MusicBrew records from the system's default input. Choose it in your system sound settings
+  (or `pavucontrol`, or Helvum / qpwgraph to patch a specific input to "MusicBrew input").
+- **Hearing yourself:** MusicBrew does not play the input back (that would add delay). Use your interface's direct
+  monitoring, or take one headphone off.
+- **Timing:** the take is moved earlier by the delays PipeWire reports plus one buffer, so it lines up with what you
+  played along to. Tested in a loopback (the click fed straight back in): within one sample. With real hardware, clap
+  along to the click, record it, and check it sits on the grid; tell me the offset if it does not.
+- **Use headphones**, or the drums will be recorded into the take through the microphone.
+- A microphone or guitar on one input is recorded onto both sides. Takes are kept as WAV files and copied into the
+  song when you save.
+
+## The mixer
+
+Press the mixer button (the three faders beside the metronome) or **X**.
+
+- **Each channel:** *Space* (how much goes to the shared reverb), *Tape* (tape on that channel; off at zero), *Pan*,
+  mute and solo, a fader with a level ladder, and the name on a strip of masking tape.
+- **Master:** two VU meters (0 VU is about -10 dBFS), the **Analog** switch (console and tape in, or a clean digital
+  mix, for comparing), the tape machine with its *Tape* amount, the **Space** display (step through SpaceBrew's 27
+  settings with the arrows, with your note about each) and its *Return* level, and the master fader.
+- **What "Analog" is:** every channel runs through an Airwindows Console8 channel and the mix through the Console8
+  bus, which is what gives the glue as tracks add up; ToTape8 is the tape. All by Chris Johnson (MIT).
+- Mixer settings are saved with the song.
+
+Listen for: flip **Analog** off and on with a full mix playing; raise the master Tape to hear it thicken; turn a
+channel's Space up and step through the spaces. Watch the dropout counter with many tracks and tape on several.
+
 ## Saving and opening songs
 
 Click the song name under "MusicBrew" (top left), or press Ctrl+S or Ctrl+O:
@@ -85,10 +119,12 @@ build/engine-test   # timing, regions, loop, faders, mute/solo, drum sampler, th
 ```
 src/engine/Engine.hpp        transport, track mixer, metronome; the real-time code (no allocation, locks or I/O)
 src/engine/Session.hpp       the song as the interface edits it; turned into an immutable snapshot for the audio thread
+src/engine/Analog.*          the analog path: console and tape per channel, the bus, the Space reverb
+src/engine/analog/           the Airwindows effects it is built from (vendor/airwindows/, unmodified)
 src/engine/DrumKit.*         drum kits (velocity layers, round robins) and drum patterns
 src/engine/Drummer.*         the Drummer: groove library, live loudness / complexity and fills
 src/engine/AudioClip.*       audio file loading (libsndfile) and conversion to the engine rate (libsamplerate)
-src/audio/PipeWireOutput.*   stereo output stream on PipeWire's real-time thread
+src/audio/PipeWireOutput.*   stereo output on PipeWire's real-time thread, and the input while recording
 src/app/                     main() and AppController, the bridge between the engine and the interface
 src/ui/*.qml                 the interface; Theme.qml holds every colour and size for both themes
 engines/space-brew/          SpaceBrew (git submodule), to be built in as the first effect

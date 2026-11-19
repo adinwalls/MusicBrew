@@ -20,6 +20,8 @@ class AppController : public QObject
     // 0: not recording, 1: counting in, 2: recording
     Q_PROPERTY(int recordState READ recordState NOTIFY tick)
     Q_PROPERTY(double inputLevel READ inputLevel NOTIFY tick)
+    Q_PROPERTY(int recordTrack READ recordTrack NOTIFY tick)
+    Q_PROPERTY(double recordStartBeat READ recordStartBeat NOTIFY tick)
     // The mixer's master section.
     Q_PROPERTY(bool analog READ analog WRITE setAnalog NOTIFY mixerChanged)
     Q_PROPERTY(double masterTape READ masterTape WRITE setMasterTape NOTIFY mixerChanged)
@@ -76,6 +78,8 @@ public:
     void setPlaying(bool p);
     int recordState() const { return engine.isCountingIn() ? 1 : (engine.isRecording() || (taking && engine.isRecordArmed())) ? 2 : 0; }
     double inputLevel() const { return inLevel; }
+    int recordTrack() const { return taking ? takeTrack : -1; }
+    double recordStartBeat() const { return engine.recordStart() < 0 ? 0.0 : (double) engine.recordStart() / engine.samplesPerBeat(); }
     bool analog() const { return engine.analog.load(); }
     void setAnalog(bool on);
     double masterTape() const { return engine.masterTape.load(); }
