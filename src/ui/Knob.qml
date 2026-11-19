@@ -35,6 +35,8 @@ Item {
             var c = getContext("2d"), cx = width / 2, r = root.size / 2;
             var a0 = 0.75 * Math.PI, a1 = a0 + 1.5 * Math.PI * n;
             c.clearRect(0, 0, width, height);
+            c.fillStyle = Theme.dark ? "rgba(0,0,0,0.45)" : "rgba(0,0,0,0.20)";   // drop shadow
+            c.beginPath(); c.ellipse(cx - r - 1, cx - r + 3, 2 * r + 2, 2 * r + 2); c.fill();
             c.lineCap = "round"; c.lineWidth = 4;
             c.strokeStyle = Theme.knobTrack; c.beginPath(); c.arc(cx, cx, r + 5, a0, a0 + 1.5 * Math.PI); c.stroke();
             c.strokeStyle = Theme.accent; c.beginPath(); c.arc(cx, cx, r + 5, a0, Math.max(a0 + 0.01, a1)); c.stroke();
@@ -42,6 +44,7 @@ Item {
             g.addColorStop(0, Theme.knobCapLight); g.addColorStop(1, Theme.knobCapDark);
             c.fillStyle = g; c.beginPath(); c.arc(cx, cx, r, 0, 2 * Math.PI); c.fill();
             c.strokeStyle = "#40000000"; c.lineWidth = 1; c.beginPath(); c.arc(cx, cx, r, 0, 2 * Math.PI); c.stroke();
+            c.strokeStyle = "rgba(255,255,255,0.55)"; c.lineWidth = 1; c.beginPath(); c.arc(cx, cx, r - 1.5, 1.15 * Math.PI, 1.85 * Math.PI); c.stroke();   // rim light
             c.strokeStyle = Theme.knobTick; c.lineWidth = 3; c.beginPath();
             c.moveTo(cx + Math.cos(a1) * r * 0.35, cx + Math.sin(a1) * r * 0.35);
             c.lineTo(cx + Math.cos(a1) * r * 0.82, cx + Math.sin(a1) * r * 0.82); c.stroke();

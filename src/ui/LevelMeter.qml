@@ -13,6 +13,7 @@ Row {
             width: 5; height: 8 + index * 2.2; radius: 1
             anchors.bottom: parent.bottom
             color: index < root.lit ? (index > 9 ? "#FF5A4D" : index > 7 ? "#FFC247" : "#58D68D") : Theme.meterOff
+            border.width: index < root.lit ? 0 : 1; border.color: Theme.dark ? "#22000000" : "#14000000"
         }
     }
 }

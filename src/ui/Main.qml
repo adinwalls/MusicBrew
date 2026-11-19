@@ -19,7 +19,7 @@ Window {
     Shortcut { sequence: "R"; onActivated: App.recordArmed = !App.recordArmed }
 
     SideStrip { id: leftStrip; anchors { left: parent.left; top: parent.top; bottom: parent.bottom } }
-    SideStrip { id: rightStrip; anchors { right: parent.right; top: parent.top; bottom: parent.bottom } }
+    SideStrip { id: rightStrip; rightSide: true; anchors { right: parent.right; top: parent.top; bottom: parent.bottom } }
 
     Item {
         anchors { left: leftStrip.right; right: rightStrip.left; top: parent.top; bottom: parent.bottom }
@@ -33,6 +33,7 @@ Window {
                 GradientStop { position: 0; color: Theme.barTop }
                 GradientStop { position: 1; color: Theme.barBottom }
             }
+            Rectangle { width: parent.width; height: 1; color: Theme.dark ? "#40ffffff" : "#ffffff" }   // top highlight
             Rectangle { anchors.bottom: parent.bottom; width: parent.width; height: 1; color: Theme.border }
 
             Row {
@@ -55,6 +56,16 @@ Window {
                 }
                 Rectangle {
                     width: 330; height: 48; radius: 8; color: Theme.lcd; anchors.verticalCenter: parent.verticalCenter
+                    border.width: 1; border.color: Theme.dark ? "#000000" : "#00000000"
+                    Rectangle {   // recessed: shadow along the top edge, light catching the bottom lip
+                        anchors { fill: parent; margins: 1 } radius: 7
+                        gradient: Gradient {
+                            GradientStop { position: 0.0; color: "#99000000" }
+                            GradientStop { position: 0.22; color: "#00000000" }
+                            GradientStop { position: 1.0; color: "#00000000" }
+                        }
+                    }
+                    Rectangle { anchors { left: parent.left; right: parent.right; top: parent.bottom; leftMargin: 8; rightMargin: 8 } height: 1; color: Theme.dark ? "#30ffffff" : "#ccffffff" }
                     Text {
                         anchors { left: parent.left; leftMargin: 16; verticalCenter: parent.verticalCenter }
                         text: App.positionText; color: Theme.lcdText; font.family: Theme.lcdFont; font.pixelSize: 28; font.letterSpacing: 2
@@ -106,6 +117,10 @@ Window {
                 }
             }
             Rectangle { y: 30; width: parent.width; height: 1; color: Theme.border }
+            Rectangle {   // the timeline sits below the bar: shadow under the ruler
+                y: 31; width: parent.width; height: 10
+                gradient: Gradient { GradientStop { position: 0; color: Theme.dark ? "#66000000" : "#22000000" } GradientStop { position: 1; color: "#00000000" } }
+            }
             Rectangle {   // the 16-bar cycle
                 x: 0; y: 26; width: 16 * win.barWidth; height: 4; color: Theme.accent; opacity: 0.55
             }
@@ -118,8 +133,13 @@ Window {
         Rectangle {
             id: status
             anchors { left: parent.left; right: parent.right; bottom: parent.bottom }
-            height: Math.round(112 * Theme.unit); color: Theme.panel
+            height: Math.round(96 * Theme.unit)
+            gradient: Gradient {
+                GradientStop { position: 0; color: Qt.lighter(Theme.panel, Theme.dark ? 1.18 : 1.04) }
+                GradientStop { position: 1; color: Qt.darker(Theme.panel, Theme.dark ? 1.15 : 1.06) }
+            }
             Rectangle { width: parent.width; height: 1; color: Theme.border }
+            Rectangle { y: 1; width: parent.width; height: 1; color: Theme.dark ? "#1affffff" : "#b0ffffff" }
             Row {
                 anchors { left: parent.left; leftMargin: 20; verticalCenter: parent.verticalCenter }
                 spacing: 12

@@ -413,6 +413,7 @@ Notes made while reviewing the preview are design decisions for the real app. Th
 | 2026-11-18 | Reverb set chosen from Airwindows auditions (5 core, 6 character, 3 situational); no separate Brew reverb engine | 7.5 |
 | 2026-11-19 | SpaceBrew alpha: 27 factory presets from round 2 auditions; engine shared with MusicBrew | 7.5 |
 | 2026-11-19 | M0 app skeleton built: Qt 6.4 window in both themes, engine transport + metronome on PipeWire (256 frames), touch profile switch; awaiting Adin's test on Xorg and Wayland | 9 |
+| 2026-11-19 | Feedback on M0: UI too flat versus the mockups (depth pass started: shadows, recessed LCD, domed buttons, procedural wood and copper); side strips must look like real wood (photographic or better procedural texture, still to do); bottom panel height is fine since it will fill up | 4.3 |
 | 2026-11-18 | Develop a Brew suite to replace GPL modules: delay/reverb (own repo), tape, amps; explore Airwindows reverbs | 7.5 |
 | 2026-11-18 | Moved the project to github.com/adinwalls/MusicBrew | — |
 | 2026-11-18 | Amp modelling via TONE3000 (NAM) with our own amp face and an AI tone assistant, pending their terms | 7.3 |
