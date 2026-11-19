@@ -321,7 +321,7 @@ MusicBrew has its own version of the Plugsalot concept, inside the app and in Mu
 | Drums | sfizz (BSD) for kits | BSD |
 
 **Brew suite, to develop (our own replacements for the GPL modules we lose):**
-- **Delay/reverb plugin** in its own repository with a Brew name (placeholder "SpaceBrew"): Plugsalot's Clean Delay plus the curated Airwindows reverb set (see `docs/reverb-selection.md`), with friendly names, presets per reverb, and the AI choosing by role.
+- **SpaceBrew** (github.com/adinwalls/space-brew), the delay/reverb plugin: Clean Delay plus 14 Airwindows reverb spaces under friendly names, and 27 factory presets picked by ear in two rounds of auditions, each with Adin's note on what it is for (`presets/factory.json`); the AI chooses a preset by role from those notes and tags. Status 2026-11-19: alpha plug-in (LV2, VST3, CLAP, VST2) working with host controls; its framework-free engine (`src/core/`) is what MusicBrew builds in.
 - **Tape** to rival Dusk Audio TapeMachine 2 (Airwindows ToTape9 and IronOxide are the starting point).
 - **Reverb character:** covered by the chosen Airwindows set (room, studio room, two plates, hall, plus character reverbs), so no separate Brew reverb engine is planned.
 - **Amps** to replace Guitarix, light on CPU (NAM can be heavy): Airwindows amps/cabs first, a Brew amp later.
@@ -411,6 +411,7 @@ Notes made while reviewing the preview are design decisions for the real app. Th
 | 2026-11-18 | MusicBrew stays closed-source-capable; Airwindows console and tape built into every channel | 6, 7.5 |
 | 2026-11-18 | AI plugin chains built into MusicBrew (Plugsalot concept, Adin's own Plugsalot code + Airwindows + Brew plugins, MusicBrew design); replaces the separate-plugin plan | 7.5 |
 | 2026-11-18 | Reverb set chosen from Airwindows auditions (5 core, 6 character, 3 situational); no separate Brew reverb engine | 7.5 |
+| 2026-11-19 | SpaceBrew alpha: 27 factory presets from round 2 auditions; engine shared with MusicBrew | 7.5 |
 | 2026-11-18 | Develop a Brew suite to replace GPL modules: delay/reverb (own repo), tape, amps; explore Airwindows reverbs | 7.5 |
 | 2026-11-18 | Moved the project to github.com/adinwalls/MusicBrew | — |
 | 2026-11-18 | Amp modelling via TONE3000 (NAM) with our own amp face and an AI tone assistant, pending their terms | 7.3 |
