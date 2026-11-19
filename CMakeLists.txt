@@ -1,0 +1,50 @@
+cmake_minimum_required(VERSION 3.21)
+project(MusicBrew VERSION 0.0.1 LANGUAGES CXX)
+
+set(CMAKE_CXX_STANDARD 20)
+set(CMAKE_CXX_STANDARD_REQUIRED ON)
+set(CMAKE_AUTOMOC ON)
+if(NOT CMAKE_BUILD_TYPE)
+    set(CMAKE_BUILD_TYPE Release)
+endif()
+
+find_package(Qt6 6.4 REQUIRED COMPONENTS Core Gui Qml Quick)
+find_package(PkgConfig REQUIRED)
+pkg_check_modules(PIPEWIRE REQUIRED IMPORTED_TARGET libpipewire-0.3)
+
+qt_standard_project_setup()
+
+qt_add_executable(musicbrew
+    src/app/main.cpp
+    src/app/AppController.cpp src/app/AppController.hpp
+    src/audio/PipeWireOutput.cpp src/audio/PipeWireOutput.hpp
+    src/engine/Engine.hpp)
+
+set(MB_QML Main.qml Theme.qml SideStrip.qml RoundButton.qml RecordButton.qml Knob.qml LevelMeter.qml Segment.qml)
+set(MB_QML_FILES "")
+foreach(f ${MB_QML})
+    set_source_files_properties(src/ui/${f} PROPERTIES QT_RESOURCE_ALIAS ${f})
+    list(APPEND MB_QML_FILES src/ui/${f})
+endforeach()
+set_source_files_properties(src/ui/Theme.qml PROPERTIES QT_QML_SINGLETON_TYPE TRUE)
+
+set(MB_FONTS RedHatDisplay-Regular.ttf RedHatDisplay-Bold.ttf ShareTechMono-Regular.ttf)
+set(MB_FONT_FILES "")
+foreach(f ${MB_FONTS})
+    set_source_files_properties(resources/fonts/${f} PROPERTIES QT_RESOURCE_ALIAS fonts/${f})
+    list(APPEND MB_FONT_FILES resources/fonts/${f})
+endforeach()
+
+qt_add_qml_module(musicbrew
+    URI MusicBrew
+    VERSION 1.0
+    RESOURCE_PREFIX /
+    QML_FILES ${MB_QML_FILES}
+    RESOURCES ${MB_FONT_FILES})
+
+target_link_libraries(musicbrew PRIVATE Qt6::Core Qt6::Gui Qt6::Qml Qt6::Quick PkgConfig::PIPEWIRE)
+
+# Headless engine test (no Qt, no audio device).
+add_executable(engine-test tests/engine_test.cpp)
+enable_testing()
+add_test(NAME engine COMMAND engine-test)

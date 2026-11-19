@@ -1,2 +1,3 @@
-tools/drummer/out/bars.csv
+build/
 __pycache__/
+tools/drummer/out/bars.csv

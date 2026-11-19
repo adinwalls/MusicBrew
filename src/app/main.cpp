@@ -1,0 +1,53 @@
+// MusicBrew - application entry point.
+//   musicbrew [--no-audio] [--theme dark|light] [--touch] [--play] [--screenshot file.png] [--quit-after ms]
+#include "AppController.hpp"
+#include <QCommandLineParser>
+#include <QFontDatabase>
+#include <QGuiApplication>
+#include <QQmlApplicationEngine>
+#include <QQuickWindow>
+#include <QTimer>
+
+int main(int argc, char** argv)
+{
+    QGuiApplication app(argc, argv);
+    QCoreApplication::setOrganizationName("MusicBrew");
+    QCoreApplication::setApplicationName("MusicBrew");
+    QGuiApplication::setDesktopFileName("musicbrew");
+
+    QCommandLineParser cli;
+    cli.addHelpOption();
+    cli.addOptions({ { "no-audio", "Start without opening the audio output." },
+                     { "theme", "Start in this theme: dark or light.", "name" },
+                     { "touch", "Start in the touch profile." },
+                     { "play", "Start playing straight away." },
+                     { "screenshot", "Save the window to this PNG file (after --quit-after, or 600 ms) and quit.", "file" },
+                     { "quit-after", "Quit after this many milliseconds (for tests).", "ms" } });
+    cli.process(app);
+
+    for (const char* f : { "RedHatDisplay-Regular.ttf", "RedHatDisplay-Bold.ttf", "ShareTechMono-Regular.ttf" })
+        QFontDatabase::addApplicationFont(QStringLiteral(":/MusicBrew/fonts/") + QLatin1String(f));
+
+    AppController controller(!cli.isSet("no-audio"));
+    if (cli.isSet("theme")) controller.setDark(cli.value("theme") != "light");
+    if (cli.isSet("touch")) controller.setTouch(true);
+    qmlRegisterSingletonInstance("MusicBrew.Backend", 1, 0, "App", &controller);
+
+    QQmlApplicationEngine engine;
+    engine.load(QUrl(QStringLiteral("qrc:/MusicBrew/Main.qml")));
+    if (engine.rootObjects().isEmpty()) return 1;
+
+    if (cli.isSet("play")) controller.setPlaying(true);
+    if (cli.isSet("screenshot") || cli.isSet("quit-after"))
+    {
+        auto* window = qobject_cast<QQuickWindow*>(engine.rootObjects().first());
+        const QString file = cli.value("screenshot");
+        const int ms = cli.isSet("quit-after") ? cli.value("quit-after").toInt() : 600;
+        QTimer::singleShot(ms, &app, [window, file, &app, &controller] {
+            const bool ok = file.isEmpty() || (window != nullptr && window->grabWindow().save(file));
+            qInfo().noquote() << controller.audioStatus();
+            app.exit(ok ? 0 : 2);
+        });
+    }
+    return app.exec();
+}
