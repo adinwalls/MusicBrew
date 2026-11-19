@@ -6,6 +6,7 @@
 // passes the old one back through a lock-free queue for the UI thread to delete.
 #pragma once
 
+#include "Analog.hpp"
 #include "AudioClip.hpp"
 #include "DrumKit.hpp"
 #include <algorithm>
@@ -24,7 +25,12 @@ struct TrackShared
     std::atomic<float> gain { 0.8f };      // 0..1 fader position; 0.8 is unity
     std::atomic<bool> mute { false }, solo { false };
     std::atomic<float> peak { 0.0f };
+    std::atomic<float> pan { 0.0f };       // -1 left .. 1 right
+    std::atomic<float> send { 0.0f };      // 0..1 fader-law send to the Space reverb
+    std::atomic<float> tape { 0.0f };      // 0: no tape; up to 1: driven hard
+    std::unique_ptr<ChannelStrip> strip;   // the analog channel; without one the track is mixed clean
     float smoothed = 0.0f;                 // audio thread only
+    float panL = 1.0f, panR = 1.0f;        // audio thread only (smoothed pan gains)
 
     float takePeak() noexcept { return peak.exchange(0.0f, std::memory_order_relaxed); }
     // Fader law: 0.8 -> 0 dB, 1.0 -> about +6 dB, 0 -> silence.
@@ -119,6 +125,53 @@ public:
     void setMetronome(bool on) noexcept { metronome.store(on, std::memory_order_relaxed); }
     bool getMetronome() const noexcept { return metronome.load(std::memory_order_relaxed); }
     void rewind() noexcept { rewindRequest.store(true, std::memory_order_relaxed); }
+    void seek(double beats) noexcept { seekRequest.store(beats, std::memory_order_relaxed); }
+
+    // The analog path. Give the engine its master strip before the audio starts.
+    void setMasterStrip(std::unique_ptr<MasterStrip> m) noexcept { masterStrip = std::move(m); }
+    bool hasMasterStrip() const noexcept { return masterStrip != nullptr; }
+    std::atomic<bool> analog { true };            // console and tape on (off: a clean digital mix, for comparing)
+    std::atomic<float> masterTape { 0.3f };       // 0..1
+    std::atomic<int> spacePreset { 7 };           // SpaceBrew factory preset for the shared reverb
+    std::atomic<float> spaceReturn { 0.8f };      // fader-law level of the reverb in the mix
+
+    // Recording. start: play with a count-in of `countInBeats` clicks, then capture the input until
+    // stop or the end of the cycle. The capture stream hands its samples to captureInput(); the UI
+    // thread drains them with readCaptured() and asks where the take started with recordStart().
+    void startRecording(int countInBeats) noexcept
+    {
+        captureRead.store(captureWrite.load(std::memory_order_acquire), std::memory_order_release);   // drop anything stale
+        recordStartPos.store(-1, std::memory_order_relaxed);
+        recordArmed.store(true, std::memory_order_relaxed);
+        countInRequest.store(countInBeats, std::memory_order_relaxed);
+        playing.store(true, std::memory_order_relaxed);
+    }
+    void stopRecording() noexcept { recordArmed.store(false, std::memory_order_relaxed); }
+    bool isRecording() const noexcept { return recordActive.load(std::memory_order_relaxed); }
+    bool isRecordArmed() const noexcept { return recordArmed.load(std::memory_order_relaxed); }
+    bool isCountingIn() const noexcept { return countingIn.load(std::memory_order_relaxed); }
+    int64_t recordStart() const noexcept { return recordStartPos.load(std::memory_order_relaxed); }   // samples; -1: not started
+    double samplesPerBeat() const noexcept { return uiSamplesPerBeat.load(std::memory_order_relaxed); }
+    float takeInputPeak() noexcept { return inputPeak.exchange(0.0f, std::memory_order_relaxed); }
+    void captureInput(const float* l, const float* r, int n) noexcept     // capture thread
+    {
+        float pk = 0.0f;
+        for (int i = 0; i < n; ++i) pk = std::fmax(pk, std::fmax(std::fabs(l[i]), std::fabs(r[i])));
+        raise(inputPeak, pk);
+        if (!recordActive.load(std::memory_order_relaxed)) return;
+        size_t w = captureWrite.load(std::memory_order_relaxed);
+        const size_t rd = captureRead.load(std::memory_order_acquire);
+        for (int i = 0; i < n && w - rd < kCapture; ++i, ++w) { captureL[w % kCapture] = l[i]; captureR[w % kCapture] = r[i]; }
+        captureWrite.store(w, std::memory_order_release);
+    }
+    size_t readCaptured(float* l, float* r, size_t max) noexcept          // UI thread
+    {
+        size_t rd = captureRead.load(std::memory_order_relaxed), n = 0;
+        const size_t w = captureWrite.load(std::memory_order_acquire);
+        for (; rd != w && n < max; ++rd, ++n) { l[n] = captureL[rd % kCapture]; r[n] = captureR[rd % kCapture]; }
+        captureRead.store(rd, std::memory_order_release);
+        return n;
+    }
     double positionBeats() const noexcept { return uiBeats.load(std::memory_order_relaxed); }
     float takePeak(int ch) noexcept { return peak[ch].exchange(0.0f, std::memory_order_relaxed); }
 
@@ -146,31 +199,94 @@ public:
         adoptPending();
         const Snapshot& s = *current;
         if (rewindRequest.exchange(false, std::memory_order_relaxed)) { pos = 0; clickAge = -1; lastBeat = -1; }
+        const double seekTo = seekRequest.exchange(-1.0, std::memory_order_relaxed);
+        if (seekTo >= 0.0) { pos = std::min<int64_t>(s.loopLength - 1, (int64_t) std::llround(seekTo * s.samplesPerBeat)); lastBeat = -1; }
         const bool run = playing.load(std::memory_order_relaxed);
-        std::fill(left, left + frames, 0.0f);
-        std::fill(right, right + frames, 0.0f);
+        for (float* b : { busL, busR, cleanL, cleanR, sendL, sendR }) std::fill(b, b + frames, 0.0f);
+        analogNow = masterStrip != nullptr && analog.load(std::memory_order_relaxed);
 
         bool anySolo = false;
         for (const auto& t : s.tracks) anySolo = anySolo || t.shared->solo.load(std::memory_order_relaxed);
 
-        if (run)
+        // A count-in holds the song still for a few clicks before it starts.
+        const int request = countInRequest.exchange(0, std::memory_order_relaxed);
+        if (request > 0 && run) { countInLeft = (int64_t) std::llround(request * s.samplesPerBeat); countInDone = 0; }
+        if (!run) countInLeft = 0;
+        int done = 0;
+        if (countInLeft > 0)
         {
+            const int n = (int) std::min<int64_t>(frames, countInLeft);
+            const int64_t beat = (int64_t) std::ceil((double) countInDone / s.samplesPerBeat - 1e-9);
+            const int64_t at = (int64_t) std::llround((double) beat * s.samplesPerBeat);
+            if (at >= countInDone && at < countInDone + n) { clickHz = beat % 4 == 0 ? 1760.0 : 880.0; clickAge = 0; clickDelay = (int) (at - countInDone); }
+            mixTracks(s, anySolo, 0, n, false);
+            countInDone += n; countInLeft -= n; done = n;
+        }
+        countingIn.store(countInLeft > 0, std::memory_order_relaxed);
+
+        if (run && countInLeft == 0)
+        {
+            if (done < frames && recordArmed.load(std::memory_order_relaxed) && !recordActive.load(std::memory_order_relaxed))
+            {
+                recordStartPos.store(pos, std::memory_order_relaxed);
+                recordActive.store(true, std::memory_order_relaxed);
+            }
             // Split the block wherever the cycle wraps, so regions stay sample-accurate across the loop.
-            int done = 0;
             while (done < frames)
             {
                 const int n = (int) std::min<int64_t>(frames - done, s.loopLength - pos);
-                mixTracks(s, anySolo, left + done, right + done, n, true);
+                mixTracks(s, anySolo, done, n, true);
                 if (metronome.load(std::memory_order_relaxed)) startClicks(s, n, done);
                 pos += n; done += n;
-                if (pos >= s.loopLength) { pos = 0; lastBeat = -1; }
+                if (pos >= s.loopLength)
+                {
+                    pos = 0; lastBeat = -1;
+                    if (recordActive.load(std::memory_order_relaxed))     // a take ends with the cycle
+                    {
+                        recordArmed.store(false, std::memory_order_relaxed);
+                        playing.store(false, std::memory_order_relaxed);
+                        if (done < frames) mixTracks(s, anySolo, done, frames - done, false);
+                        break;
+                    }
+                }
+            }
+        }
+        else if (done < frames)
+        {
+            lastBeat = -1;
+            mixTracks(s, anySolo, done, frames - done, false);          // drums that were hit keep ringing after stop
+        }
+        if (recordActive.load(std::memory_order_relaxed) && !(playing.load(std::memory_order_relaxed) && recordArmed.load(std::memory_order_relaxed)))
+            recordActive.store(false, std::memory_order_relaxed);
+
+        // ---- master: Space reverb, the console's summing bus, tape ----
+        if (masterStrip)
+        {
+            MasterStrip& m = *masterStrip;
+            const int preset = spacePreset.load(std::memory_order_relaxed);
+            if (preset != m.presetSet) { m.space.selectPreset(preset); m.presetSet = preset; }
+            std::copy(sendL, sendL + frames, scratchL); std::copy(sendR, sendR + frames, scratchR);
+            float* io[2] = { scratchL, scratchR };
+            m.space.process(io, frames);                                 // adds the reverb to its input
+            const float ret = TrackShared::faderToGain(spaceReturn.load(std::memory_order_relaxed));
+            for (int i = 0; i < frames; ++i) { scratchL[i] = (scratchL[i] - sendL[i]) * ret; scratchR[i] = (scratchR[i] - sendR[i]) * ret; }
+            float* bus[2] = { busL, busR };
+            if (analogNow) m.busIn->process(bus, bus, frames);
+            for (int i = 0; i < frames; ++i) { left[i] = busL[i] + cleanL[i] + scratchL[i]; right[i] = busR[i] + cleanR[i] + scratchR[i]; }
+            if (analogNow)
+            {
+                float* out[2] = { left, right };
+                const float tape = masterTape.load(std::memory_order_relaxed);
+                if (tape > 0.001f)
+                {
+                    if (tape != m.tapeSet) { setTapeAmount(*m.tape, tape, true); m.tapeSet = tape; }
+                    m.tape->process(out, out, frames);
+                }
+                m.busOut->process(out, out, frames);
             }
         }
         else
-        {
-            lastBeat = -1;
-            mixTracks(s, anySolo, left, right, frames, false);          // drums that were hit keep ringing after stop
-        }
+            for (int i = 0; i < frames; ++i) { left[i] = busL[i] + cleanL[i]; right[i] = busR[i] + cleanR[i]; }
         renderClick(left, right, frames);
 
         const float target = TrackShared::faderToGain(volume.load(std::memory_order_relaxed));   // 0.8 is unity, like the track faders
@@ -182,6 +298,7 @@ public:
             pkL = std::fmax(pkL, std::fabs(left[i])); pkR = std::fmax(pkR, std::fabs(right[i]));
         }
         uiBeats.store((double) pos / s.samplesPerBeat, std::memory_order_relaxed);
+        uiSamplesPerBeat.store(s.samplesPerBeat, std::memory_order_relaxed);
         raise(peak[0], pkL); raise(peak[1], pkR);
     }
 
@@ -208,7 +325,9 @@ private:
     }
 
     // `running` false: the transport is stopped, so nothing new starts; only drum tails are mixed.
-    void mixTracks(const Snapshot& s, bool anySolo, float* left, float* right, int n, bool running) noexcept
+    // The tracks' output goes to the console bus (analog channels), the clean bus, and the Space send,
+    // each `offset` samples into the block.
+    void mixTracks(const Snapshot& s, bool anySolo, int offset, int n, bool running) noexcept
     {
         for (const auto& t : s.tracks)
         {
@@ -229,15 +348,38 @@ private:
                 float* dl = scratchL + (a - pos); float* dr = scratchR + (a - pos);
                 for (int64_t i = 0; i < b - a; ++i) { dl[i] += cl[i]; dr[i] += cr[i]; }
             }
+            const float angle = (std::clamp(sh.pan.load(std::memory_order_relaxed), -1.0f, 1.0f) + 1.0f) * 0.25f * (float) M_PI;
+            const float panLt = std::cos(angle) * (float) M_SQRT2, panRt = std::sin(angle) * (float) M_SQRT2;   // equal power, unity in the centre
+            const float send = TrackShared::faderToGain(sh.send.load(std::memory_order_relaxed));
+            float pl = sh.panL, pr = sh.panR;
             for (int i = 0; i < n; ++i)
             {
                 g += 0.002f * (target - g);            // click-free fader, mute and solo
-                const float l = scratchL[i] * g, r = scratchR[i] * g;
-                left[i] += l; right[i] += r;
+                pl += 0.002f * (panLt - pl); pr += 0.002f * (panRt - pr);
+                const float l = scratchL[i] * g * pl, r = scratchR[i] * g * pr;
+                scratchL[i] = l; scratchR[i] = r;
                 pk = std::fmax(pk, std::fmax(std::fabs(l), std::fabs(r)));
             }
-            sh.smoothed = g;
+            sh.smoothed = g; sh.panL = pl; sh.panR = pr;
             raise(sh.peak, pk);
+            if (send > 0.0f)
+                for (int i = 0; i < n; ++i) { sendL[offset + i] += scratchL[i] * send; sendR[offset + i] += scratchR[i] * send; }
+            float* outL = cleanL + offset; float* outR = cleanR + offset;
+            if (analogNow && sh.strip)                  // console channel in, tape, console channel out
+            {
+                ChannelStrip& st = *sh.strip;
+                float* io[2] = { scratchL, scratchR };
+                st.in->process(io, io, n);
+                const float tape = sh.tape.load(std::memory_order_relaxed);
+                if (tape > 0.001f)
+                {
+                    if (tape != st.tapeSet) { setTapeAmount(*st.tape, tape, false); st.tapeSet = tape; }
+                    st.tape->process(io, io, n);
+                }
+                st.out->process(io, io, n);
+                outL = busL + offset; outR = busR + offset;
+            }
+            for (int i = 0; i < n; ++i) { outL[i] += scratchL[i]; outR[i] += scratchR[i]; }
         }
     }
 
@@ -343,6 +485,18 @@ private:
     int clickDelay = 0;
     float master = 0.0f;
     float scratchL[kMaxBlock], scratchR[kMaxBlock];
+    float busL[kMaxBlock], busR[kMaxBlock], cleanL[kMaxBlock], cleanR[kMaxBlock], sendL[kMaxBlock], sendR[kMaxBlock];
+    std::unique_ptr<MasterStrip> masterStrip;
+    bool analogNow = false;
+    int64_t countInLeft = 0, countInDone = 0;
+    std::atomic<double> seekRequest { -1.0 }, uiSamplesPerBeat { 24000.0 };
+    std::atomic<int> countInRequest { 0 };
+    std::atomic<bool> recordArmed { false }, recordActive { false }, countingIn { false };
+    std::atomic<int64_t> recordStartPos { -1 };
+    std::atomic<float> inputPeak { 0.0f };
+    static constexpr size_t kCapture = 1u << 20;      // about 21 seconds: the UI thread drains it 30 times a second
+    std::vector<float> captureL = std::vector<float>(kCapture), captureR = std::vector<float>(kCapture);
+    std::atomic<size_t> captureWrite { 0 }, captureRead { 0 };
     Snapshot* current = nullptr;                      // audio thread (or UI thread while audio is stopped)
     std::atomic<Snapshot*> pending { nullptr };
     Snapshot* trash[kTrash] = {};

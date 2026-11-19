@@ -17,7 +17,7 @@ Window {
     // The transport keys rest while the song menu is open, so they can be typed into the name.
     Shortcut { sequence: "Space"; enabled: !songMenu.visible; onActivated: App.togglePlay() }
     Shortcut { sequence: "Return"; enabled: !songMenu.visible; onActivated: App.rewind() }
-    Shortcut { sequence: "R"; enabled: !songMenu.visible; onActivated: App.recordArmed = !App.recordArmed }
+    Shortcut { sequence: "R"; enabled: !songMenu.visible; onActivated: App.record() }
     Shortcut { sequence: "M"; enabled: !songMenu.visible; onActivated: App.metronome = !App.metronome }
     Shortcut { sequence: StandardKey.Save; onActivated: App.songName.length > 0 ? App.saveSong() : songMenu.open() }
     Shortcut { sequence: StandardKey.Open; onActivated: songMenu.open() }
@@ -74,7 +74,7 @@ Window {
                         icon: App.playing ? "M6 4h4v16H6zM14 4h4v16h-4z" : "M7 4l13 8-13 8z"
                         onClicked: App.togglePlay()
                     }
-                    RecordButton { armed: App.recordArmed; recording: App.recordArmed && App.playing; onClicked: App.recordArmed = !App.recordArmed }
+                    RecordButton { armed: App.recordState > 0; recording: App.recordState === 2; onClicked: App.record() }
                     RoundButton { name: App.metronome ? "Turn the metronome off" : "Turn the metronome on"; filled: false; lit: App.metronome; icon: "M8 21h8l-2.5-17h-3zM12 17L16 8"; onClicked: App.metronome = !App.metronome }
                 }
                 Rectangle {

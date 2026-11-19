@@ -10,13 +10,22 @@
 #include <QUrl>
 #include <QVariantList>
 #include <functional>
+#include <algorithm>
 #include <thread>
 
 class AppController : public QObject
 {
     Q_OBJECT
     Q_PROPERTY(bool playing READ playing WRITE setPlaying NOTIFY playingChanged)
-    Q_PROPERTY(bool recordArmed READ recordArmed WRITE setRecordArmed NOTIFY recordArmedChanged)
+    // 0: not recording, 1: counting in, 2: recording
+    Q_PROPERTY(int recordState READ recordState NOTIFY tick)
+    Q_PROPERTY(double inputLevel READ inputLevel NOTIFY tick)
+    // The mixer's master section.
+    Q_PROPERTY(bool analog READ analog WRITE setAnalog NOTIFY mixerChanged)
+    Q_PROPERTY(double masterTape READ masterTape WRITE setMasterTape NOTIFY mixerChanged)
+    Q_PROPERTY(double spaceReturn READ spaceReturn WRITE setSpaceReturn NOTIFY mixerChanged)
+    Q_PROPERTY(int spacePreset READ spacePreset WRITE setSpacePreset NOTIFY mixerChanged)
+    Q_PROPERTY(QVariantList spacePresets READ spacePresets CONSTANT)   // [{name, space, setting, use}]
     Q_PROPERTY(double tempo READ tempo WRITE setTempo NOTIFY tempoChanged)
     Q_PROPERTY(double volume READ volume WRITE setVolume NOTIFY volumeChanged)
     Q_PROPERTY(double positionBeats READ positionBeats NOTIFY tick)
@@ -65,8 +74,17 @@ public:
 
     bool playing() const { return engine.isPlaying(); }
     void setPlaying(bool p);
-    bool recordArmed() const { return armed; }
-    void setRecordArmed(bool a);
+    int recordState() const { return engine.isCountingIn() ? 1 : (engine.isRecording() || (taking && engine.isRecordArmed())) ? 2 : 0; }
+    double inputLevel() const { return inLevel; }
+    bool analog() const { return engine.analog.load(); }
+    void setAnalog(bool on);
+    double masterTape() const { return engine.masterTape.load(); }
+    void setMasterTape(double v);
+    double spaceReturn() const { return engine.spaceReturn.load(); }
+    void setSpaceReturn(double v);
+    int spacePreset() const { return engine.spacePreset.load(); }
+    void setSpacePreset(int index);
+    QVariantList spacePresets() const;
     double tempo() const { return session.tempo; }
     void setTempo(double bpm);
     double volume() const { return engine.getVolume(); }
@@ -144,12 +162,19 @@ public:
     Q_INVOKABLE void setTrackVolume(int index, double v);
     Q_INVOKABLE void setTrackMute(int index, bool on);
     Q_INVOKABLE void setTrackSolo(int index, bool on);
+    Q_INVOKABLE void setTrackPan(int index, double v);
+    Q_INVOKABLE void setTrackSend(int index, double v);
+    Q_INVOKABLE void setTrackTape(int index, double v);
+    Q_INVOKABLE void addAudioTrack();
+    // Starts a take on the selected audio track (or a new one) after a one-bar count-in; again to stop.
+    Q_INVOKABLE void record();
+    Q_INVOKABLE void seek(double beats) { engine.seek(std::clamp(beats, 0.0, musicbrew::Engine::kLoopBeats - 0.001)); }
     Q_INVOKABLE void rewind() { engine.rewind(); }
     Q_INVOKABLE void togglePlay() { setPlaying(!playing()); }
 
 signals:
     void playingChanged();
-    void recordArmedChanged();
+    void mixerChanged();
     void tempoChanged();
     void volumeChanged();
     void metronomeChanged();
@@ -193,5 +218,12 @@ private:
     musicbrew::PipeWireOutput output { engine };
     QTimer timer;
     double level[2] = { 0.0, 0.0 };
-    bool armed = false, isDark = true, isTouch = false;
+    bool isDark = true, isTouch = false;
+    // The take being recorded: where it goes and the samples drained from the engine so far.
+    bool taking = false, wasPlaying = false;
+    int takeTrack = -1, takeNumber = 0;
+    std::vector<float> takeL, takeR;
+    double inLevel = 0.0;
+    void finishTake();
+    void setTrackValue(int index, const char* key, double v, std::atomic<float> musicbrew::TrackShared::* field, double lo);
 };

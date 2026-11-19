@@ -16,6 +16,8 @@ struct PipeWireOutput::Impl
     pw_thread_loop* loop = nullptr;
     pw_stream* stream = nullptr;
     spa_hook listener {};
+    pw_stream* capture = nullptr;
+    std::vector<float> inLeft, inRight;
     std::vector<float> left, right;          // sized once in start(); never resized on the audio thread
     double lastCallback = 0.0, lastDuration = 0.0;
     int settled = 0;   // callbacks since the stream (re)started; the first few are not judged
@@ -57,6 +59,22 @@ struct PipeWireOutput::Impl
         pw_stream_queue_buffer(self->stream, b);
     }
 
+    static void onCapture(void* data)
+    {
+        auto* self = static_cast<Impl*>(data);
+        pw_buffer* b = pw_stream_dequeue_buffer(self->capture);
+        if (b == nullptr) return;
+        const spa_data& d = b->buffer->datas[0];
+        if (d.data != nullptr && d.chunk != nullptr)
+        {
+            const auto* src = reinterpret_cast<const float*>(static_cast<const uint8_t*>(d.data) + d.chunk->offset);
+            const uint32_t frames = std::min<uint32_t>(d.chunk->size / (sizeof(float) * 2), (uint32_t) self->inLeft.size());
+            for (uint32_t i = 0; i < frames; ++i) { self->inLeft[i] = src[2 * i]; self->inRight[i] = src[2 * i + 1]; }
+            self->owner->engine.captureInput(self->inLeft.data(), self->inRight.data(), (int) frames);
+        }
+        pw_stream_queue_buffer(self->capture, b);
+    }
+
     static void onStateChanged(void* data, pw_stream_state, pw_stream_state state, const char*)
     {
         auto* self = static_cast<Impl*>(data);
@@ -79,6 +97,8 @@ bool PipeWireOutput::start(int sampleRate, int bufferFrames)
     impl->owner = this;
     impl->left.assign(8192, 0.0f);
     impl->right.assign(8192, 0.0f);
+    impl->inLeft.assign(8192, 0.0f);
+    impl->inRight.assign(8192, 0.0f);
     impl->loop = pw_thread_loop_new("musicbrew-audio", nullptr);
     if (impl->loop == nullptr) { err = "Could not create the PipeWire loop."; stop(); return false; }
 
@@ -116,9 +136,72 @@ bool PipeWireOutput::start(int sampleRate, int bufferFrames)
     return true;
 }
 
+bool PipeWireOutput::startInput()
+{
+    if (impl == nullptr || impl->loop == nullptr) return false;
+    if (impl->capture != nullptr) return true;
+    static const pw_stream_events kCaptureEvents = [] {
+        pw_stream_events e {};
+        e.version = PW_VERSION_STREAM_EVENTS;
+        e.process = Impl::onCapture;
+        return e;
+    }();
+    const std::string latency = "256/" + std::to_string(rate);
+    pw_thread_loop_lock(impl->loop);
+    pw_properties* props = pw_properties_new(PW_KEY_MEDIA_TYPE, "Audio", PW_KEY_MEDIA_CATEGORY, "Capture",
+                                             PW_KEY_MEDIA_ROLE, "Production", PW_KEY_APP_NAME, "MusicBrew",
+                                             PW_KEY_NODE_NAME, "MusicBrew input", PW_KEY_NODE_LATENCY, latency.c_str(), nullptr);
+    impl->capture = pw_stream_new_simple(pw_thread_loop_get_loop(impl->loop), "MusicBrew input", props, &kCaptureEvents, impl);
+    bool ok = impl->capture != nullptr;
+    if (ok)
+    {
+        uint8_t buffer[1024];
+        spa_pod_builder builder = SPA_POD_BUILDER_INIT(buffer, sizeof(buffer));
+        spa_audio_info_raw info {};
+        info.format = SPA_AUDIO_FORMAT_F32;
+        info.channels = 2;
+        info.rate = (uint32_t) rate;
+        info.position[0] = SPA_AUDIO_CHANNEL_FL;
+        info.position[1] = SPA_AUDIO_CHANNEL_FR;
+        const spa_pod* params[1] = { spa_format_audio_raw_build(&builder, SPA_PARAM_EnumFormat, &info) };
+        const auto flags = (pw_stream_flags) (PW_STREAM_FLAG_AUTOCONNECT | PW_STREAM_FLAG_MAP_BUFFERS | PW_STREAM_FLAG_RT_PROCESS);
+        ok = pw_stream_connect(impl->capture, PW_DIRECTION_INPUT, PW_ID_ANY, flags, params, 1) >= 0;
+        if (!ok) { pw_stream_destroy(impl->capture); impl->capture = nullptr; }
+    }
+    pw_thread_loop_unlock(impl->loop);
+    inputOn.store(ok);
+    return ok;
+}
+
+void PipeWireOutput::stopInput()
+{
+    if (impl == nullptr || impl->capture == nullptr) return;
+    pw_thread_loop_lock(impl->loop);
+    pw_stream_destroy(impl->capture);
+    impl->capture = nullptr;
+    pw_thread_loop_unlock(impl->loop);
+    inputOn.store(false);
+}
+
+double PipeWireOutput::roundTripLatency() const
+{
+    if (impl == nullptr || impl->stream == nullptr) return 0.0;
+    double total = 0.0;
+    pw_thread_loop_lock(impl->loop);
+    for (pw_stream* st : { impl->stream, impl->capture })
+    {
+        pw_time t {};
+        if (st != nullptr && pw_stream_get_time_n(st, &t, sizeof(t)) == 0 && t.rate.denom > 0)
+            total += (double) t.delay * (double) t.rate.num / (double) t.rate.denom;
+    }
+    pw_thread_loop_unlock(impl->loop);
+    return std::clamp(total, 0.0, 0.5);
+}
+
 void PipeWireOutput::stop()
 {
     if (impl == nullptr) return;
+    stopInput();
     if (impl->loop != nullptr) pw_thread_loop_stop(impl->loop);
     engine.setAudioRunning(false);
     if (impl->stream != nullptr) pw_stream_destroy(impl->stream);

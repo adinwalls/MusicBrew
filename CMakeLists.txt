@@ -16,6 +16,13 @@ pkg_check_modules(SAMPLERATE REQUIRED IMPORTED_TARGET samplerate)
 
 qt_standard_project_setup()
 
+# The DSP that comes from Airwindows (MIT, compiled unmodified, warnings off) and SpaceBrew's engine.
+file(GLOB MB_SPACE_SOURCES engines/space-brew/src/spaces/*.cpp)
+file(GLOB MB_ANALOG_SOURCES src/engine/analog/*.cpp)
+add_library(mbdsp STATIC ${MB_SPACE_SOURCES} ${MB_ANALOG_SOURCES} src/engine/Analog.cpp)
+target_compile_options(mbdsp PRIVATE -w)
+set_target_properties(mbdsp PROPERTIES AUTOMOC OFF POSITION_INDEPENDENT_CODE ON)
+
 qt_add_executable(musicbrew
     src/app/main.cpp
     src/app/AppController.cpp src/app/AppController.hpp
@@ -48,12 +55,12 @@ qt_add_qml_module(musicbrew
     QML_FILES ${MB_QML_FILES}
     RESOURCES ${MB_FONT_FILES})
 
-target_link_libraries(musicbrew PRIVATE Qt6::Core Qt6::Gui Qt6::Qml Qt6::Quick PkgConfig::PIPEWIRE PkgConfig::SNDFILE PkgConfig::SAMPLERATE)
+target_link_libraries(musicbrew PRIVATE mbdsp Qt6::Core Qt6::Gui Qt6::Qml Qt6::Quick PkgConfig::PIPEWIRE PkgConfig::SNDFILE PkgConfig::SAMPLERATE)
 target_compile_definitions(musicbrew PRIVATE MB_DEMO_DIR="${CMAKE_SOURCE_DIR}/resources/demo" MB_KITS_DIR="${CMAKE_SOURCE_DIR}/resources/kits" MB_DRUMMER_DIR="${CMAKE_SOURCE_DIR}/resources/drummer")
 
 # Headless engine test (no Qt, no audio device).
 add_executable(engine-test tests/engine_test.cpp src/engine/AudioClip.cpp src/engine/DrumKit.cpp src/engine/Drummer.cpp)
 target_compile_definitions(engine-test PRIVATE MB_SOURCE_DIR="${CMAKE_SOURCE_DIR}")
-target_link_libraries(engine-test PRIVATE PkgConfig::SNDFILE PkgConfig::SAMPLERATE pthread)
+target_link_libraries(engine-test PRIVATE mbdsp PkgConfig::SNDFILE PkgConfig::SAMPLERATE pthread)
 enable_testing()
 add_test(NAME engine COMMAND engine-test)

@@ -346,6 +346,67 @@ int main()
         check(std::fabs(L[36000 + 3000]) > 0.09f && std::fabs(L[36000 + 3000]) < 0.11f, "the next stroke stops the one before (only the second is heard)");
     }
 
+    {   // ---- pan, seek, count-in and recording ----
+        Session s; s.tempo = 120.0;
+        Track t; t.regions.push_back({ impulseClip(48000, { 0, 24000 }), 0.0 }); s.tracks.push_back(t);
+        Engine e; e.prepare(sr); e.setMetronome(false); e.setVolume(0.8f);
+        s.tracks[0].shared->pan.store(1.0f);
+        e.publish(s.makeSnapshot(sr));
+        std::vector<float> L, R; run(e, L, R, 48000);                     // settle the pan while stopped
+        e.setPlaying(true); run(e, L, R, 36000);
+        check(std::fabs(L[24000]) < 1e-4f && std::fabs(R[24000] - 0.5f * (float) M_SQRT2) < 0.01f, "pan right: the track plays on the right only");
+        e.setPlaying(false); run(e, L, R, 256);
+        e.seek(1.0); e.setPlaying(true); run(e, L, R, 256);
+        check(std::fabs(e.positionBeats() - (1.0 + 256.0 / 24000.0)) < 1e-6, "seek: playing carries on from the chosen beat");
+        e.setPlaying(false); run(e, L, R, 256); e.rewind(); run(e, L, R, 256);
+
+        // record with a one-bar count-in; the "input" is a ramp so we can see which samples were kept
+        e.setMetronome(true);
+        e.startRecording(4);
+        std::vector<float> in(256), out1(256), out2(256); long fed = 0; int clicks = 0; long quiet = 100000;
+        for (int b = 0; b < 600; ++b)                                     // 600 blocks = 3.2 s: 2 s count-in, 1.2 s recording
+        {
+            e.process(out1.data(), out2.data(), 256);
+            for (int i = 0; i < 256; ++i) in[(size_t) i] = (float) (fed + i);
+            e.captureInput(in.data(), in.data(), 256); fed += 256;
+            for (float v : out1) { if (std::fabs(v) > 0.05f) { if (quiet > 6000 && b < 375) ++clicks; quiet = 0; } else ++quiet; }
+            if (b == 100) check(e.isCountingIn() && !e.isRecording() && e.positionBeats() == 0.0, "count-in: the song waits and nothing is recorded yet");
+        }
+        check(clicks == 4, "count-in: four clicks before the song starts");
+        check(e.isRecording() && e.recordStart() == 0 && std::fabs(e.positionBeats() - 2.4) < 0.01, "then recording starts exactly at the song position");
+        std::vector<float> gotL(200000), gotR(200000);
+        const size_t got = e.readCaptured(gotL.data(), gotR.data(), gotL.size());
+        if (!(got == 225u * 256u && gotL[0] == 96000.0f)) std::printf("      got %zu samples, first %.0f, last %.0f\n", got, gotL[0], got ? gotL[got - 1] : 0.0f);
+        check(got == 225u * 256u && gotL[0] == 96000.0f && gotL[1] == 96001.0f && gotL[got - 1] == (float) (fed - 1), "the captured audio starts with the block the song started in, with nothing lost");
+        e.setPlaying(false); e.process(out1.data(), out2.data(), 256);
+        check(!e.isRecording(), "stop ends the take");
+        e.stopRecording();
+    }
+    {   // ---- the analog path: console, tape and the Space reverb ----
+        auto tone = std::make_shared<AudioClip>(); tone->left.resize(96000); tone->right.resize(96000);
+        for (size_t i = 0; i < 96000; ++i) tone->left[i] = tone->right[i] = 0.25f * std::sin(2 * M_PI * 220.0 * i / sr);
+        auto level = [&](bool analog, float tape, float send, float masterTape, std::vector<float>* tail = nullptr) {
+            Session s; s.tempo = 120.0;
+            Track t; t.regions.push_back({ tone, 0.0 }); t.shared->strip = makeChannelStrip(sr); t.shared->tape.store(tape); t.shared->send.store(send);
+            s.tracks.push_back(std::move(t));
+            auto e = std::make_unique<Engine>(); e->prepare(sr); e->setMetronome(false); e->setMasterStrip(makeMasterStrip(sr, Engine::kMaxBlock));
+            e->analog.store(analog); e->masterTape.store(masterTape);
+            e->publish(s.makeSnapshot(sr));
+            std::vector<float> L, R; run(*e, L, R, 4800); e->setPlaying(true); run(*e, L, R, 72000);
+            double sum = 0; bool finite = true; for (size_t i = 24000; i < 72000; ++i) { sum += (double) L[i] * L[i]; finite = finite && std::isfinite(L[i]); }
+            if (tail) { e->setPlaying(false); run(*e, *tail, R, 24000); }
+            return finite ? std::sqrt(sum / 48000.0) : -1.0;
+        };
+        const double clean = level(false, 0, 0, 0), console = level(true, 0, 0, 0), taped = level(true, 0.6f, 0, 0.5f);
+        check(std::fabs(clean - 0.25 / std::sqrt(2.0)) < 0.002, "analog off: the mix is still clean and exact");
+        check(console > 0 && std::fabs(20 * std::log10(console / clean)) < 1.0, "console on: a single quiet track keeps its level (within 1 dB)");
+        check(taped > 0 && std::fabs(20 * std::log10(taped / clean)) < 4.0, "tape on the channel and the master stays within 4 dB");
+        std::vector<float> tail, dryTail;
+        const double wet = level(false, 0, 0.8f, 0, &tail); level(false, 0, 0, 0, &dryTail);
+        double tailEnergy = 0, dryEnergy = 0; for (size_t i = 4800; i < 24000; ++i) { tailEnergy += (double) tail[i] * tail[i]; dryEnergy += (double) dryTail[i] * dryTail[i]; }
+        check(wet > clean && tailEnergy > 1e-3 && dryEnergy < 1e-9, "the Space send adds reverb that rings on after stop");
+    }
+
     {   // ---- file loading: a 44.1 kHz mono WAV becomes 48 kHz stereo of the right length ----
         const char* path = "/tmp/musicbrew-test.wav";
         SF_INFO info {}; info.samplerate = 44100; info.channels = 1; info.format = SF_FORMAT_WAV | SF_FORMAT_PCM_16;

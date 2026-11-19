@@ -24,6 +24,7 @@ int main(int argc, char** argv)
                      { "demo", "Load the demo: a Drummer track playing Big Rusty Drums." },
                      { "demo-stems", "Load four recorded drum stems as audio tracks." },
                      { "play", "Start playing straight away." },
+                     { "record", "Start a take after this many milliseconds, and stop it one second before quitting (for tests).", "ms" },
                      { "save-to", "Save the song to this folder just before quitting (for tests).", "folder" },
                      { "screenshot", "Save the window to this PNG file (after --quit-after, or 600 ms) and quit.", "file" },
                      { "quit-after", "Quit after this many milliseconds (for tests).", "ms" } });
@@ -52,6 +53,11 @@ int main(int argc, char** argv)
     }
     if (!files.isEmpty()) controller.addAudioFiles(files);
     if (cli.isSet("play")) controller.setPlaying(true);
+    if (cli.isSet("record"))
+    {
+        QTimer::singleShot(cli.value("record").toInt(), &app, [&controller] { controller.record(); });
+        QTimer::singleShot(std::max(0, cli.value("quit-after").toInt() - 1000), &app, [&controller] { controller.setPlaying(false); });
+    }
     const QString saveTo = cli.value("save-to");
     if (cli.isSet("screenshot") || cli.isSet("quit-after"))
     {
