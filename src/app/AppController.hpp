@@ -40,7 +40,6 @@ class AppController : public QObject
     Q_PROPERTY(int drummer READ drummer NOTIFY drummerChanged)
     Q_PROPERTY(QVariantList grooves READ grooves NOTIFY drummerChanged)
     Q_PROPERTY(int groove READ groove NOTIFY drummerChanged)
-    Q_PROPERTY(double grooveTempo READ grooveTempo NOTIFY drummerChanged)
     Q_PROPERTY(double drumLoudness READ drumLoudness NOTIFY drummerChanged)
     Q_PROPERTY(double drumComplexity READ drumComplexity NOTIFY drummerChanged)
     Q_PROPERTY(bool drumPercussion READ drumPercussion WRITE setDrumPercussion NOTIFY drummerChanged)
@@ -93,7 +92,6 @@ public:
     int drummer() const;
     QVariantList grooves() const;
     int groove() const { auto* t = drummerTrack(); return t ? t->groove : -1; }
-    double grooveTempo() const;
     double drumLoudness() const { auto* t = drummerTrack(); return t ? t->loudness : 0.5; }
     double drumComplexity() const { auto* t = drummerTrack(); return t ? t->complexity : 0.5; }
     bool drumPercussion() const { auto* t = drummerTrack(); return t && t->percussion; }
@@ -116,7 +114,6 @@ public:
     Q_INVOKABLE void pickDrummer(int index);
     Q_INVOKABLE void pickGroove(int index);
     Q_INVOKABLE void setDrumPad(double loudness, double complexity);
-    Q_INVOKABLE void useGrooveTempo();
     Q_INVOKABLE void stepGroove(int step);   // the next or previous groove in the (mood-filtered) list
     Q_INVOKABLE void removeTrack(int index);
     Q_INVOKABLE void setTrackVolume(int index, double v);

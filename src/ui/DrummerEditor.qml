@@ -1,8 +1,8 @@
 // The Drummer editor, shown under the timeline while a Drummer track is selected:
 //   Drummer (a dropdown) and Mood (a list, Adin's audition names, filtering across all drummers),
 //   Groove (the chosen drummer's grooves in that mood), the Feel pad (left to right simple to busy,
-//   bottom to top soft to loud), and Kit Pieces: a button for each part of the kit with its volume
-//   slider, as in the first design, with what is playing underneath.
+//   bottom to top soft to loud), and Kit Pieces: a button for each part of the kit, with what is
+//   playing underneath. No tempo or volume here: the song sets the tempo and the track's fader the level.
 import QtQuick
 import MusicBrew
 import MusicBrew.Backend
@@ -134,7 +134,6 @@ Rectangle {
                     delegate: Choice {
                         width: grooveView.width
                         label: modelData.title
-                        detail: modelData.bpm + " BPM"
                         on: modelData.index === App.groove
                         onPicked: App.pickGroove(modelData.index)
                     }
@@ -201,14 +200,14 @@ Rectangle {
             }
         }
 
-        // ---------------- kit pieces: a button and a volume slider for each ----------------
+        // ---------------- kit pieces: a button for each ----------------
         Column {
             id: kitCol
             width: Math.round(380 * root.w); height: parent.height; spacing: 6
             Heading { text: "KIT PIECES" }
             Grid {
                 id: pieces
-                columns: 3; columnSpacing: 8; rowSpacing: 4
+                columns: 3; columnSpacing: 8; rowSpacing: 8
                 readonly property real cell: (kitCol.width - 2 * columnSpacing) / 3
                 Repeater {
                     model: root.kit
@@ -218,23 +217,8 @@ Rectangle {
                         // The last channel is the drummer's own percussion: its button switches it on and off.
                         readonly property bool isPerc: index === 5
                         readonly property bool on: isPerc ? App.drumPercussion : !modelData.mute
-                        Item {   // volume
-                            width: parent.width; height: Math.round(14 * root.u)
-                            Accessible.role: Accessible.Slider; Accessible.name: modelData.name + " volume"
-                            Rectangle { x: 6; anchors.verticalCenter: parent.verticalCenter; width: parent.width - 12; height: 3; radius: 1.5; color: Theme.knobTrack
-                                Rectangle { width: parent.width * modelData.volume; height: parent.height; radius: 1.5; color: Theme.accent; opacity: piece.on ? 1 : 0.4 }
-                            }
-                            Rectangle {
-                                readonly property real d: Math.round(11 * root.u)
-                                x: 6 + modelData.volume * (parent.width - 12) - d / 2; anchors.verticalCenter: parent.verticalCenter
-                                width: d; height: d; radius: d / 2; color: Theme.accent; opacity: piece.on ? 1 : 0.5
-                            }
-                            function set(x) { App.setKitVolume(App.selectedTrack, index, Math.max(0, Math.min(1, (x - 6) / (width - 12)))) }
-                            DragHandler { target: null; onCentroidChanged: if (active) parent.set(centroid.position.x) }
-                            TapHandler { onTapped: (pt) => parent.set(pt.position.x); onDoubleTapped: App.setKitVolume(App.selectedTrack, index, 0.8) }
-                        }
                         Rectangle {   // the button: on or off
-                            width: parent.width; height: Math.round(30 * root.u); radius: Theme.radius
+                            width: parent.width; height: Math.round(40 * root.u); radius: Theme.radius
                             border.width: 1; border.color: piece.on ? Qt.darker(Theme.drumRegion, 1.3) : Theme.border
                             gradient: Gradient {
                                 GradientStop { position: 0; color: piece.on ? Qt.lighter(Theme.drumRegion, 1.15) : (Theme.dark ? "#22332d" : "#ECEAE4") }
@@ -258,12 +242,7 @@ Rectangle {
                 Column {
                     anchors { left: parent.left; leftMargin: 12; right: parent.right; rightMargin: 12; verticalCenter: parent.verticalCenter }
                     spacing: 2
-                    Text {
-                        width: parent.width; elide: Text.ElideRight
-                        text: "Now playing · played at " + Math.round(App.grooveTempo) + " BPM" + (Math.round(App.grooveTempo) !== Math.round(App.tempo) ? " · <u>use it</u>" : "")
-                        textFormat: Text.StyledText; color: Theme.lcdText; opacity: 0.7; font.family: Theme.uiFont; font.pixelSize: 11
-                        TapHandler { onTapped: App.useGrooveTempo() }
-                    }
+                    Text { text: "Now playing"; color: Theme.lcdText; opacity: 0.7; font.family: Theme.uiFont; font.pixelSize: 11 }
                     Text {
                         width: parent.width; elide: Text.ElideRight
                         text: (root.current ? root.current.name : "") + " · " + App.grooveTitle + (App.drumPercussion ? " · + " + App.percussionName : "")

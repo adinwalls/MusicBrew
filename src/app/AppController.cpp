@@ -198,11 +198,10 @@ void AppController::addDrummer(int drummerIndex)
         t.loudness = 0.5; t.complexity = 0.5;
         const bool first = std::none_of(session.tracks.begin(), session.tracks.end(), [](const musicbrew::Track& x) { return x.groove >= 0; });
         session.tracks.push_back(std::move(t));
-        if (first && session.tracks.size() == 1)   // a new song takes the tempo the groove was played at
+        if (first && session.tracks.size() == 1)   // the drummer keeps time now; the song's tempo stays the song's
         {
-            session.tempo = std::round(library->grooves[(size_t) session.tracks.back().groove].bpm);
             engine.setMetronome(false);
-            emit tempoChanged(); emit metronomeChanged();
+            emit metronomeChanged();
         }
         perform(session.tracks.back());
         setSelectedTrack((int) session.tracks.size() - 1);
@@ -304,7 +303,6 @@ QVariantList AppController::grooves() const
     return out;
 }
 
-double AppController::grooveTempo() const { auto* t = drummerTrack(); return t ? library->grooves[(size_t) t->groove].bpm : 0.0; }
 
 void AppController::pickDrummer(int index)
 {
@@ -384,7 +382,6 @@ void AppController::stepGroove(int step)
     pickGroove(list[next].toMap()["index"].toInt());
 }
 
-void AppController::useGrooveTempo() { if (grooveTempo() > 0) setTempo(grooveTempo()); }
 
 void AppController::setKitVolume(int track, int channel, double v)
 {
