@@ -1,5 +1,5 @@
 // MusicBrew - application entry point.
-//   musicbrew [audio files...] [--demo] [--no-audio] [--theme dark|light] [--touch] [--play] [--screenshot file.png] [--quit-after ms]
+//   musicbrew [audio files...] [--demo] [--demo-stems] [--no-audio] [--theme dark|light] [--touch] [--play] [--screenshot file.png] [--quit-after ms]
 #include "AppController.hpp"
 #include <QCommandLineParser>
 #include <QFileInfo>
@@ -21,7 +21,8 @@ int main(int argc, char** argv)
     cli.addOptions({ { "no-audio", "Start without opening the audio output." },
                      { "theme", "Start in this theme: dark or light.", "name" },
                      { "touch", "Start in the touch profile." },
-                     { "demo", "Load the demo drum tracks." },
+                     { "demo", "Load the demo: a Drummer track playing Big Rusty Drums." },
+                     { "demo-stems", "Load four recorded drum stems as audio tracks." },
                      { "play", "Start playing straight away." },
                      { "screenshot", "Save the window to this PNG file (after --quit-after, or 600 ms) and quit.", "file" },
                      { "quit-after", "Quit after this many milliseconds (for tests).", "ms" } });
@@ -41,6 +42,7 @@ int main(int argc, char** argv)
     if (engine.rootObjects().isEmpty()) return 1;
 
     if (cli.isSet("demo")) controller.loadDemo();
+    if (cli.isSet("demo-stems")) controller.loadStemsDemo();
     QList<QUrl> files;
     for (const QString& f : cli.positionalArguments()) files.append(QUrl::fromLocalFile(QFileInfo(f).absoluteFilePath()));
     if (!files.isEmpty()) controller.addAudioFiles(files);

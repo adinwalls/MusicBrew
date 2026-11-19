@@ -24,7 +24,7 @@ std::vector<float> AudioClip::peaks(int count) const
     return out;
 }
 
-std::shared_ptr<const AudioClip> AudioClip::load(const std::string& path, double engineRate, std::string& error)
+std::shared_ptr<const AudioClip> AudioClip::load(const std::string& path, double engineRate, std::string& error, bool mono)
 {
     SF_INFO info {};
     SNDFILE* f = sf_open(path.c_str(), SFM_READ, &info);
@@ -37,33 +37,38 @@ std::shared_ptr<const AudioClip> AudioClip::load(const std::string& path, double
     sf_close(f);
     if (got <= 0) { error = "The file could not be decoded."; return nullptr; }
 
-    // To stereo: mono is copied to both sides; extra channels are ignored.
-    std::vector<float> stereo((size_t) got * 2);
+    // To stereo: mono is copied to both sides; extra channels are ignored. (`mono` keeps one channel.)
+    const int ch = mono ? 1 : 2;
+    std::vector<float> stereo((size_t) got * (size_t) ch);
     for (sf_count_t i = 0; i < got; ++i)
     {
         const float l = inter[(size_t) i * (size_t) info.channels];
         const float r = info.channels > 1 ? inter[(size_t) i * (size_t) info.channels + 1] : l;
-        stereo[(size_t) i * 2] = l; stereo[(size_t) i * 2 + 1] = r;
+        if (mono) stereo[(size_t) i] = l; else { stereo[(size_t) i * 2] = l; stereo[(size_t) i * 2 + 1] = r; }
     }
 
     if (std::fabs((double) info.samplerate - engineRate) > 0.5)
     {
         const double ratio = engineRate / (double) info.samplerate;
-        std::vector<float> conv((size_t) ((double) got * ratio) * 2 + 64);
+        std::vector<float> conv(((size_t) ((double) got * ratio) + 32) * (size_t) ch);
         SRC_DATA d {};
         d.data_in = stereo.data(); d.input_frames = (long) got;
-        d.data_out = conv.data(); d.output_frames = (long) (conv.size() / 2);
+        d.data_out = conv.data(); d.output_frames = (long) (conv.size() / (size_t) ch);
         d.src_ratio = ratio;
-        const int rc = src_simple(&d, SRC_SINC_MEDIUM_QUALITY, 2);
+        const int rc = src_simple(&d, SRC_SINC_MEDIUM_QUALITY, ch);
         if (rc != 0) { error = src_strerror(rc); return nullptr; }
-        conv.resize((size_t) d.output_frames_gen * 2);
+        conv.resize((size_t) d.output_frames_gen * (size_t) ch);
         stereo.swap(conv);
     }
 
     auto clip = std::make_shared<AudioClip>();
-    const size_t n = stereo.size() / 2;
-    clip->left.resize(n); clip->right.resize(n);
-    for (size_t i = 0; i < n; ++i) { clip->left[i] = stereo[2 * i]; clip->right[i] = stereo[2 * i + 1]; }
+    if (mono) clip->left.swap(stereo);
+    else
+    {
+        const size_t n = stereo.size() / 2;
+        clip->left.resize(n); clip->right.resize(n);
+        for (size_t i = 0; i < n; ++i) { clip->left[i] = stereo[2 * i]; clip->right[i] = stereo[2 * i + 1]; }
+    }
     clip->sampleRate = engineRate;
     const size_t slash = path.find_last_of('/');
     clip->name = slash == std::string::npos ? path : path.substr(slash + 1);

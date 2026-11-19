@@ -139,6 +139,117 @@ int main()
         check(true, "2000 snapshot swaps under a running audio thread");
     }
 
+    {   // ---- drum sampler ----
+        // A tiny kit made in memory: every sample is a constant level so the output says which one played.
+        auto flat = [](long frames, float v) { auto c = std::make_shared<AudioClip>(); c->left.assign((size_t) frames, v); return std::shared_ptr<const AudioClip>(c); };
+        auto kit = std::make_shared<DrumKit>(); kit->id = 9001;
+        kit->pieces[Kick].layers = { { flat(100, 0.1f), flat(100, 0.11f) }, { flat(100, 0.2f) } };   // soft layer has two round robins
+        kit->pieces[Snare].layers = { { flat(100, 0.3f) } }; kit->pieces[Snare].pan = 1.0f;          // hard right
+        kit->pieces[HatOpen].layers = { { flat(48000, 0.25f) } };
+        kit->pieces[HatClosed].layers = { { flat(10, 0.05f) } };
+        auto pattern = [](std::initializer_list<DrumHit> hits, double beats = 16.0) { auto p = std::make_shared<DrumPattern>(); p->hits = hits; p->lengthBeats = beats; return std::shared_ptr<const DrumPattern>(p); };
+        auto drumTrack = [&](std::shared_ptr<const DrumPattern> p, double length = 64.0) {
+            Track t; t.kind = "drums"; t.kit = kit; t.drums = std::make_shared<DrumShared>(); t.drumRegions.push_back({ p, 0.0, length }); return t; };
+        auto play = [&](Session& s, int total, std::vector<float>& L, std::vector<float>& R, bool warm = true) {
+            Engine e; e.prepare(sr); e.setMetronome(false); e.setVolume(0.8f); e.publish(s.makeSnapshot(sr));
+            if (warm) { std::vector<float> a, b; run(e, a, b, 48000); }      // let the faders settle while stopped
+            e.setPlaying(true); run(e, L, R, total); };
+        std::vector<float> L, R;
+
+        {   // kick: soft, soft, hard on beats 1, 2, 3
+            Session s; s.tempo = 120.0;
+            s.tracks.push_back(drumTrack(pattern({ { 0.0, Kick, 0.5f }, { 1.0, Kick, 0.5f }, { 2.0, Kick, 1.0f } })));
+            play(s, 72000, L, R);
+            auto nz = nonZero(L);
+            check(nz.size() == 300 && nz[0] == 0 && nz[100] == 24000 && nz[200] == 48000, "drum hits start on exactly the right samples");
+            check(std::fabs(L[50] - 0.1f) < 0.002f && std::fabs(L[24050] - 0.11f) < 0.002f, "repeated hits step through the round robins");
+            check(std::fabs(L[48050] - 0.2f) < 0.003f, "a hard hit plays the hard layer at full level");
+            check(std::fabs(L[50] - R[50]) < 1e-6f, "a centred piece is equal left and right, at unity");
+            s.tempo = 60.0; play(s, 72000, L, R);
+            check(nonZero(L).size() == 200 && nonZero(L)[100] == 48000, "drum patterns follow the tempo");
+        }
+        {   // panning and the kit mixer
+            Session s; s.tempo = 120.0;
+            s.tracks.push_back(drumTrack(pattern({ { 0.0, Snare, 1.0f }, { 1.0, Kick, 1.0f } })));
+            play(s, 48000, L, R);
+            check(std::fabs(L[50]) < 1e-5f && std::fabs(R[50] - 0.3f * (float) M_SQRT2) < 0.005f, "a piece panned right plays on the right only");
+            s.tracks[0].drums->mute[BusSnare].store(true);
+            play(s, 48000, L, R);
+            check(std::fabs(R[50]) < 1e-4f && std::fabs(L[24050] - 0.2f) < 0.003f, "muting the snare channel leaves the kick");
+            s.tracks[0].drums->mute[BusSnare].store(false); s.tracks[0].drums->gain[BusKick].store(0.4f);
+            play(s, 48000, L, R);
+            check(std::fabs(L[24050] - 0.2f * 0.125f) < 0.002f, "a kit channel fader changes just that channel");
+            check(s.tracks[0].drums->takePeak(BusSnare) > 0.25f, "kit channels have meters");
+        }
+        {   // hi-hat choke, and tails ringing on after stop
+            Session s; s.tempo = 120.0;
+            s.tracks.push_back(drumTrack(pattern({ { 0.0, HatOpen, 1.0f }, { 0.25, HatClosed, 1.0f } })));
+            play(s, 24000, L, R);
+            const float before = std::fabs(L[5990]), after = std::fabs(L[6000 + 1440 + 20]);
+            float step = 0.0f; for (int i = 5990; i < 7500; ++i) step = std::fmax(step, std::fabs(L[(size_t) i] - L[(size_t) i - 1]));
+            check(before > 0.2f && after < 1e-5f && step < 0.06f, "closing the hi-hat fades the open one out in 30 ms");
+
+            Session t; t.tempo = 120.0;
+            t.tracks.push_back(drumTrack(pattern({ { 0.0, HatOpen, 1.0f } })));
+            Engine e; e.prepare(sr); e.setMetronome(false); e.publish(t.makeSnapshot(sr));
+            std::vector<float> a, b; run(e, a, b, 48000);
+            e.setPlaying(true); run(e, L, R, 4800); e.setPlaying(false);
+            const double stoppedAt = e.positionBeats();
+            run(e, L, R, 24000);
+            check(std::fabs(L[12000]) > 0.2f && e.positionBeats() == stoppedAt, "after stop, a ringing drum finishes its tail while the song stands still");
+            run(e, L, R, 48000);
+            check(std::fabs(L[40000]) < 1e-6f, "and then it is silent");
+        }
+        {   // more hits than voices, and kits swapped under a running audio thread
+            Session s; s.tempo = 120.0;
+            auto many = std::make_shared<DrumPattern>(); many->lengthBeats = 4.0;
+            for (int i = 0; i < 200; ++i) many->hits.push_back({ i * 0.001, HatOpen, 1.0f });
+            s.tracks.push_back(drumTrack(many));
+            play(s, 48000, L, R);
+            bool finite = true; for (float v : L) finite = finite && std::isfinite(v);
+            check(finite, "200 hits at once do not break anything (the oldest voices are reused)");
+
+            Engine e; e.prepare(sr); e.setAudioRunning(true); e.setPlaying(true);
+            std::atomic<bool> stop { false };
+            std::thread audio([&] { std::vector<float> a(256), b(256); while (!stop.load()) e.process(a.data(), b.data(), 256); });
+            auto shared = std::make_shared<DrumShared>();
+            for (int i = 0; i < 500; ++i)
+            {
+                auto k = std::make_shared<DrumKit>(); k->id = 10000 + (uint64_t) i;
+                k->pieces[Kick].layers = { { flat(20000, 0.1f) } };
+                Session x; x.tempo = 240.0;
+                Track t; t.kit = k; t.drums = shared; t.drumRegions.push_back({ pattern({ { 0.0, Kick, 1.0f }, { 0.01, Kick, 1.0f }, { 0.02, Kick, 1.0f } }, 0.05), 0.0, 64.0 });
+                x.tracks.push_back(t);
+                e.publish(x.makeSnapshot(sr)); e.collectGarbage();
+                if (i % 10 == 0) std::this_thread::sleep_for(std::chrono::milliseconds(1));
+            }
+            stop.store(true); audio.join(); e.collectGarbage();
+            check(true, "500 kit changes under a running audio thread");
+        }
+        {   // the real kit and the demo pattern from the repository
+            std::string err;
+            auto real = DrumKit::load(MB_SOURCE_DIR "/resources/kits/big-rusty", sr, err);
+            auto pat = DrumPattern::load(MB_SOURCE_DIR "/resources/demo/rock_groove.txt", err);
+            check(real != nullptr && pat != nullptr, "Big Rusty Drums and the demo groove load");
+            if (real && pat)
+            {
+                int pieces = 0; for (const auto& p : real->pieces) pieces += p.layers.empty() ? 0 : 1;
+                check(pieces == kPieces && real->name == "Big Rusty Drums", "the kit has all 15 pieces");
+                check(pat->hits.size() > 80 && pat->lengthBeats == 32.0 && pat->tempo == 125.0, "the groove has its hits, length and tempo");
+                Session s; s.tempo = pat->tempo;
+                Track t; t.kit = real; t.drums = std::make_shared<DrumShared>(); t.drumRegions.push_back({ pat, 0.0, 64.0 });
+                s.tracks.push_back(t);
+                play(s, (int) (32 * 60.0 / 125.0 * sr), L, R);
+                float pk = 0.0f; double sum = 0.0; bool finite = true;
+                for (size_t i = 0; i < L.size(); ++i) { finite = finite && std::isfinite(L[i]) && std::isfinite(R[i]); pk = std::fmax(pk, std::fmax(std::fabs(L[i]), std::fabs(R[i]))); sum += (double) L[i] * L[i]; }
+                std::printf("      8 bars of the demo groove: peak %.3f, rms %.4f, kit %.1f s of samples\n", pk, std::sqrt(sum / (double) L.size()), (double) real->totalFrames / sr);
+                check(finite && pk > 0.2f && pk < 1.0f, "8 bars render at a healthy level without clipping");
+            }
+            std::string err2;
+            check(DrumKit::load("/tmp/no-such-kit", sr, err2) == nullptr && DrumPattern::load("/tmp/no-such-pattern.txt", err2) == nullptr, "a missing kit or pattern gives an error, not a crash");
+        }
+    }
+
     {   // ---- file loading: a 44.1 kHz mono WAV becomes 48 kHz stereo of the right length ----
         const char* path = "/tmp/musicbrew-test.wav";
         SF_INFO info {}; info.samplerate = 44100; info.channels = 1; info.format = SF_FORMAT_WAV | SF_FORMAT_PCM_16;

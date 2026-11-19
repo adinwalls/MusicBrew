@@ -14,12 +14,23 @@ struct Region
     double startBeat = 0.0;
 };
 
+// A stretch of the timeline that plays a drum pattern, repeating it if the region is longer.
+struct DrumRegion
+{
+    std::shared_ptr<const DrumPattern> pattern;
+    double startBeat = 0.0, lengthBeats = 16.0;
+};
+
 struct Track
 {
     std::string name;
     std::string kind = "audio";               // "audio" or "drums": picks the region colour
     std::shared_ptr<TrackShared> shared = std::make_shared<TrackShared>();
     std::vector<Region> regions;
+    // Drum tracks: a kit, its mixer, and pattern regions.
+    std::shared_ptr<const DrumKit> kit;
+    std::shared_ptr<DrumShared> drums;
+    std::vector<DrumRegion> drumRegions;
 };
 
 struct Session
@@ -43,6 +54,37 @@ struct Session
                 x.start = (int64_t) std::llround(r.startBeat * s->samplesPerBeat);
                 x.length = std::min<int64_t>(r.clip->frames(), s->loopLength - x.start);
                 if (x.length > 0) rt.regions.push_back(std::move(x));
+            }
+            if (t.kit && t.drums)
+            {
+                rt.kit = t.kit; rt.drums = t.drums;
+                struct Raw { double beat; uint8_t piece; float velocity; };
+                std::vector<Raw> raw;
+                for (const auto& r : t.drumRegions)
+                    for (double offset = 0.0; r.pattern && offset < r.lengthBeats; offset += std::max(1.0, r.pattern->lengthBeats))
+                        for (const auto& h : r.pattern->hits)
+                            if (h.beat < r.pattern->lengthBeats && offset + h.beat < r.lengthBeats && r.startBeat + offset + h.beat < Engine::kLoopBeats)
+                                raw.push_back({ r.startBeat + offset + h.beat, h.piece, h.velocity });
+                std::stable_sort(raw.begin(), raw.end(), [](const Raw& a, const Raw& b) { return a.beat < b.beat; });
+                int robin[kPieces] = {};
+                for (const auto& h : raw)
+                {
+                    const auto& piece = t.kit->pieces[h.piece];
+                    const int layers = (int) piece.layers.size();
+                    if (layers == 0) continue;
+                    // The velocity picks a layer; inside a layer the level still moves a little.
+                    const float x = h.velocity * (float) layers;
+                    const int layer = std::clamp((int) std::ceil(x), 1, layers);
+                    const float level = (0.6f + 0.4f * std::clamp(x - (float) (layer - 1), 0.0f, 1.0f)) * piece.gain;
+                    const auto& robins = piece.layers[(size_t) layer - 1];
+                    const float angle = (std::clamp(piece.pan, -1.0f, 1.0f) + 1.0f) * 0.25f * (float) M_PI;   // equal power, unity in the centre
+                    HitRT out;
+                    out.start = (int64_t) std::llround(h.beat * s->samplesPerBeat);
+                    out.clip = robins[(size_t) (robin[h.piece]++ % (int) robins.size())].get();
+                    out.gl = level * std::cos(angle) * (float) M_SQRT2; out.gr = level * std::sin(angle) * (float) M_SQRT2;
+                    out.piece = h.piece; out.bus = (uint8_t) busOf(h.piece);
+                    if (out.start < s->loopLength) rt.hits.push_back(out);
+                }
             }
             s->tracks.push_back(std::move(rt));
         }

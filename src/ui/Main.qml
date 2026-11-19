@@ -57,7 +57,7 @@ Window {
                     RoundButton { name: App.metronome ? "Turn the metronome off" : "Turn the metronome on"; filled: false; lit: App.metronome; icon: "M8 21h8l-2.5-17h-3zM12 17L16 8"; onClicked: App.metronome = !App.metronome }
                 }
                 Rectangle {
-                    width: 290; height: 48; radius: 8; color: Theme.lcd; anchors.verticalCenter: parent.verticalCenter
+                    width: App.touch ? 232 : 290; height: 48; radius: 8; color: Theme.lcd; anchors.verticalCenter: parent.verticalCenter
                     border.width: 1; border.color: Theme.dark ? "#000000" : "#00000000"
                     Rectangle {   // recessed: shadow along the top edge, light catching the bottom lip
                         anchors { fill: parent; margins: 1 } radius: 7
@@ -119,7 +119,7 @@ Window {
                     text: "No tracks yet. Drop audio files anywhere on this window, or load the demo drums."
                     color: Theme.subText; font.family: Theme.uiFont; font.pixelSize: 12
                 }
-                PillButton { text: "Load demo drums"; onClicked: App.loadDemo() }
+                PillButton { text: App.busy ? "Loading…" : "Load demo drums"; enabled: !App.busy; opacity: App.busy ? 0.6 : 1; onClicked: App.loadDemo() }
             }
         }
         Rectangle {
@@ -200,6 +200,41 @@ Window {
                     valueText: Math.round(App.volume * 100) + "%"; onMoved: (v) => App.volume = v
                 }
             }
+            // The kit mixer of the selected drum track: one channel per part of the kit.
+            Row {
+                id: kitMixer
+                readonly property var track: App.selectedTrack >= 0 && App.selectedTrack < App.tracks.length ? App.tracks[App.selectedTrack] : null
+                visible: !!track && track.kit.length > 0
+                anchors { left: parent.left; leftMargin: 20 + 2 * (Math.round(44 * Theme.unit) + 28) + 12 + 24; verticalCenter: parent.verticalCenter }
+                spacing: 6
+                Rectangle { width: 1; height: status.height - 28; color: Theme.border; anchors.verticalCenter: parent.verticalCenter }
+                Column {
+                    anchors.verticalCenter: parent.verticalCenter; width: 92; spacing: 3; leftPadding: 10
+                    Text { text: "KIT"; color: Theme.label; font.family: Theme.uiFont; font.pixelSize: 11; font.bold: true; font.letterSpacing: 1.8 }
+                    Text { width: 82; wrapMode: Text.WordWrap; text: kitMixer.track ? kitMixer.track.kitName : ""; color: Theme.text; font.family: Theme.uiFont; font.pixelSize: 12; font.bold: true }
+                }
+                Repeater {
+                    model: kitMixer.track ? kitMixer.track.kit : []
+                    Row {
+                        spacing: 0; anchors.verticalCenter: parent.verticalCenter
+                        opacity: modelData.mute ? 0.5 : 1
+                        Knob {
+                            label: modelData.name; from: 0; to: 1; value: modelData.volume; defaultValue: 0.8
+                            valueText: modelData.mute ? "Muted" : Math.round(modelData.volume * 125) + "%"
+                            onMoved: (v) => App.setKitVolume(App.selectedTrack, model.index, v)
+                        }
+                        Column {
+                            spacing: 6; anchors.verticalCenter: parent.verticalCenter; anchors.verticalCenterOffset: -14
+                            Rectangle {   // signal light
+                                readonly property real lv: App.kitLevels[model.index] || 0
+                                width: 8; height: 8; radius: 4; anchors.horizontalCenter: parent.horizontalCenter
+                                color: lv > 0.001 ? "#58D68D" : Theme.meterOff; opacity: lv > 0.001 ? Math.min(1, 0.35 + lv * 3) : 1
+                            }
+                            SmallToggle { text: "M"; name: "Mute " + modelData.name; on: !!modelData.mute; onColor: "#E0A72E"; onToggled: App.setKitMute(App.selectedTrack, model.index, !modelData.mute) }
+                        }
+                    }
+                }
+            }
             Column {
                 anchors { right: parent.right; rightMargin: 20; verticalCenter: parent.verticalCenter }
                 spacing: 4
@@ -210,11 +245,12 @@ Window {
                 }
                 Text {
                     anchors.right: parent.right; visible: App.message.length > 0
+                    width: Math.min(implicitWidth, App.touch ? 230 : 360); wrapMode: Text.WordWrap; horizontalAlignment: Text.AlignRight
                     text: App.message; color: Theme.text; font.family: Theme.uiFont; font.pixelSize: 12
                 }
                 Text {
-                    anchors.right: parent.right
-                    text: "Space: play or stop   Enter: go to start   M: metronome   R: arm recording"
+                    anchors.right: parent.right; visible: !App.touch
+                    text: "Space: play   Enter: start   M: click   R: arm"
                     color: Theme.subText; font.family: Theme.uiFont; font.pixelSize: 11
                 }
             }

@@ -22,7 +22,8 @@ struct AudioClip
 
     // Reads WAV, FLAC, OGG or MP3 and converts it to stereo at `engineRate`.
     // Returns nullptr and fills `error` if the file cannot be read. Never call on the audio thread.
-    static std::shared_ptr<const AudioClip> load(const std::string& path, double engineRate, std::string& error);
+    // With `mono` only the first channel is kept, in `left`, and `right` stays empty (drum samples).
+    static std::shared_ptr<const AudioClip> load(const std::string& path, double engineRate, std::string& error, bool mono = false);
 };
 
 } // namespace musicbrew

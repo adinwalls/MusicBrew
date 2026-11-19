@@ -8,6 +8,7 @@
 #include <QTimer>
 #include <QUrl>
 #include <QVariantList>
+#include <thread>
 
 class AppController : public QObject
 {
@@ -26,6 +27,9 @@ class AppController : public QObject
     Q_PROPERTY(QVariantList tracks READ tracks NOTIFY tracksChanged)
     Q_PROPERTY(QVariantList trackLevels READ trackLevels NOTIFY tick)
     Q_PROPERTY(QString message READ message NOTIFY messageChanged)
+    Q_PROPERTY(int selectedTrack READ selectedTrack WRITE setSelectedTrack NOTIFY selectedTrackChanged)
+    Q_PROPERTY(QVariantList kitLevels READ kitLevels NOTIFY tick)
+    Q_PROPERTY(bool busy READ busy NOTIFY busyChanged)
     Q_PROPERTY(bool dark READ dark WRITE setDark NOTIFY darkChanged)
     Q_PROPERTY(bool touch READ touch WRITE setTouch NOTIFY touchChanged)
 
@@ -57,10 +61,19 @@ public:
     QVariantList tracks() const { return trackList; }
     QVariantList trackLevels() const { return levels; }
     QString message() const { return msg; }
+    int selectedTrack() const { return selected; }
+    void setSelectedTrack(int index);
+    QVariantList kitLevels() const { return kitLevelList; }   // the selected drum track's five kit channels
+    bool busy() const { return loading; }
 
     // Adds one track per audio file (WAV, FLAC, OGG, MP3), starting at bar 1.
     Q_INVOKABLE void addAudioFiles(const QList<QUrl>& files);
+    // A Drummer track: Big Rusty Drums playing an 8-bar rock groove, at the groove's own tempo.
     Q_INVOKABLE void loadDemo();
+    // The four recorded drum stems as audio tracks (fixed at 110 BPM).
+    Q_INVOKABLE void loadStemsDemo();
+    Q_INVOKABLE void setKitVolume(int track, int channel, double v);
+    Q_INVOKABLE void setKitMute(int track, int channel, bool on);
     Q_INVOKABLE void removeTrack(int index);
     Q_INVOKABLE void setTrackVolume(int index, double v);
     Q_INVOKABLE void setTrackMute(int index, bool on);
@@ -76,6 +89,8 @@ signals:
     void metronomeChanged();
     void tracksChanged();
     void messageChanged();
+    void selectedTrackChanged();
+    void busyChanged();
     void darkChanged();
     void touchChanged();
     void tick();
@@ -87,7 +102,11 @@ private:
 
     musicbrew::Engine engine;
     musicbrew::Session session;
-    QVariantList trackList, levels;
+    QVariantList trackList, levels, kitLevelList;
+    double kitLevel[musicbrew::kBuses] = {};
+    int selected = -1;
+    bool loading = false;
+    std::thread loader;
     std::vector<double> trackLevel;
     QString msg;
     musicbrew::PipeWireOutput output { engine };

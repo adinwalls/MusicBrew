@@ -1,4 +1,4 @@
-// An audio region on the timeline, with its waveform.
+// A region on the timeline: audio shows its waveform, a drum pattern shows its hits (cymbals on top, kick at the bottom).
 import QtQuick
 import MusicBrew
 
@@ -24,12 +24,24 @@ Rectangle {
         id: wave
         x: 0; y: 17; width: parent.width; height: parent.height - 19
         property var peaks: root.region.peaks || []
+        property var hits: root.region.hits || []
         onPeaksChanged: requestPaint()
+        onHitsChanged: requestPaint()
         onWidthChanged: requestPaint()
         onHeightChanged: requestPaint()
         onPaint: {
             var c = getContext("2d"), n = peaks.length, mid = height / 2;
             c.clearRect(0, 0, width, height);
+            if (hits.length > 0) {
+                var rowOf = [4, 3, 1, 2, 0], rows = 5, rh = height / rows, len = root.region.lengthBeats || 1;
+                for (var k = 0; k + 2 < hits.length; k += 3) {
+                    var v = hits[k + 2];
+                    c.fillStyle = "rgba(255,255,255," + (0.35 + 0.6 * v).toFixed(2) + ")";
+                    var hh = Math.max(2, (rh - 2) * (0.45 + 0.55 * v));
+                    c.fillRect(hits[k] / len * width, rowOf[hits[k + 1]] * rh + (rh - hh) / 2, Math.max(2, width / len / 6), hh);
+                }
+                return;
+            }
             if (n === 0) return;
             c.fillStyle = "rgba(255,255,255,0.88)";
             var step = width / n, bar = Math.max(1, step - 1);

@@ -5,6 +5,7 @@
 #include <QSettings>
 #include <algorithm>
 #include <cmath>
+#include <thread>
 
 AppController::AppController(bool startAudio, QObject* parent) : QObject(parent)
 {
@@ -28,13 +29,24 @@ AppController::AppController(bool startAudio, QObject* parent) : QObject(parent)
             trackLevel[i] = std::max((double) session.tracks[i].shared->takePeak(), trackLevel[i] * 0.82);
             levels.append(trackLevel[i]);
         }
+        kitLevelList.clear();
+        if (selected >= 0 && selected < (int) session.tracks.size() && session.tracks[(size_t) selected].drums)
+            for (int b = 0; b < musicbrew::kBuses; ++b)
+            {
+                kitLevel[b] = std::max((double) session.tracks[(size_t) selected].drums->takePeak(b), kitLevel[b] * 0.82);
+                kitLevelList.append(kitLevel[b]);
+            }
         engine.collectGarbage();   // free snapshots the audio thread has finished with
         emit tick();
     });
     timer.start(33);
 }
 
-AppController::~AppController() { output.stop(); }
+AppController::~AppController()
+{
+    if (loader.joinable()) loader.join();
+    output.stop();
+}
 
 void AppController::setPlaying(bool p)
 {
@@ -96,10 +108,27 @@ void AppController::sessionChanged()
             }
             regions.append(QVariantMap { { "startBeat", r.startBeat }, { "lengthBeats", lengthBeats }, { "name", QString::fromStdString(r.clip->name) }, { "peaks", peaks } });
         }
+        QVariantList kit;
+        for (const auto& r : t.drumRegions)
+        {
+            if (!r.pattern) continue;
+            const double lengthBeats = std::min(r.lengthBeats, musicbrew::Engine::kLoopBeats - r.startBeat);
+            if (lengthBeats <= 0.0) continue;
+            QVariantList hits;   // flat: beat, kit channel, velocity, ...
+            for (double offset = 0.0; offset < lengthBeats; offset += std::max(1.0, r.pattern->lengthBeats))
+                for (const auto& h : r.pattern->hits)
+                    if (h.beat < r.pattern->lengthBeats && offset + h.beat < lengthBeats) { hits.append(offset + h.beat); hits.append(musicbrew::busOf(h.piece)); hits.append((double) h.velocity); }
+            regions.append(QVariantMap { { "startBeat", r.startBeat }, { "lengthBeats", lengthBeats }, { "name", QString::fromStdString(r.pattern->name) }, { "hits", hits } });
+        }
+        if (t.drums)
+            for (int b = 0; b < musicbrew::kBuses; ++b)
+                kit.append(QVariantMap { { "name", QString::fromLatin1(musicbrew::busName(b)) }, { "volume", (double) t.drums->gain[b].load() }, { "mute", t.drums->mute[b].load() } });
         trackList.append(QVariantMap { { "name", QString::fromStdString(t.name) }, { "kind", QString::fromStdString(t.kind) },
                                        { "volume", (double) t.shared->gain.load() }, { "mute", t.shared->mute.load() },
-                                       { "solo", t.shared->solo.load() }, { "regions", regions } });
+                                       { "solo", t.shared->solo.load() }, { "regions", regions },
+                                       { "kitName", t.kit ? QString::fromStdString(t.kit->name) : QString() }, { "kit", kit } });
     }
+    if (selected >= (int) session.tracks.size()) { selected = (int) session.tracks.size() - 1; emit selectedTrackChanged(); }
     emit tracksChanged();
 }
 
@@ -131,7 +160,69 @@ void AppController::addAudioFiles(const QList<QUrl>& files)
     if (added > 0) { say(added == 1 ? QStringLiteral("Added 1 track.") : QStringLiteral("Added %1 tracks.").arg(added)); sessionChanged(); }
 }
 
+void AppController::setSelectedTrack(int index)
+{
+    index = std::clamp(index, -1, (int) session.tracks.size() - 1);
+    if (index == selected) return;
+    selected = index;
+    emit selectedTrackChanged();
+}
+
 void AppController::loadDemo()
+{
+    if (loading) return;
+    loading = true; emit busyChanged();
+    say(QStringLiteral("Loading Big Rusty Drums…"));
+    const std::string kitDir = QDir(QStringLiteral(MB_KITS_DIR)).filePath("big-rusty").toStdString();
+    const std::string patternPath = QDir(QStringLiteral(MB_DEMO_DIR)).filePath("rock_groove.txt").toStdString();
+    const double rate = engine.sampleRate();
+    // Decoding the kit takes a few seconds, so it happens off the interface thread.
+    if (loader.joinable()) loader.join();
+    loader = std::thread([this, kitDir, patternPath, rate] {
+        std::string error;
+        auto kit = musicbrew::DrumKit::load(kitDir, rate, error);
+        auto pattern = kit ? musicbrew::DrumPattern::load(patternPath, error) : nullptr;
+        QMetaObject::invokeMethod(this, [this, kit, pattern, error] {
+            loading = false; emit busyChanged();
+            if (!kit || !pattern) { say(QStringLiteral("Could not load the demo: %1").arg(QString::fromStdString(error))); return; }
+            auto named = std::make_shared<musicbrew::DrumPattern>(*pattern);
+            named->name = "Rock groove";
+            musicbrew::Track t;
+            t.name = "Drummer"; t.kind = "drums";
+            t.kit = kit; t.drums = std::make_shared<musicbrew::DrumShared>();
+            for (double b = 0.0; b < musicbrew::Engine::kLoopBeats; b += named->lengthBeats) t.drumRegions.push_back({ named, b, named->lengthBeats });
+            session.tracks.clear();
+            session.tracks.push_back(std::move(t));
+            session.tempo = named->tempo;
+            engine.setMetronome(false);
+            emit tempoChanged(); emit metronomeChanged();
+            sessionChanged();
+            setSelectedTrack(0);
+            say(QStringLiteral("Demo loaded: Big Rusty Drums at %1 BPM. The drums follow the tempo.").arg(named->tempo));
+        }, Qt::QueuedConnection);
+    });
+}
+
+void AppController::setKitVolume(int track, int channel, double v)
+{
+    if (track < 0 || track >= (int) session.tracks.size() || channel < 0 || channel >= musicbrew::kBuses || !session.tracks[(size_t) track].drums) return;
+    v = std::clamp(v, 0.0, 1.0);
+    session.tracks[(size_t) track].drums->gain[channel].store((float) v);
+    QVariantMap m = trackList[track].toMap(); QVariantList kit = m["kit"].toList();
+    QVariantMap c = kit[channel].toMap(); c["volume"] = v; kit[channel] = c; m["kit"] = kit; trackList[track] = m;
+    emit tracksChanged();
+}
+
+void AppController::setKitMute(int track, int channel, bool on)
+{
+    if (track < 0 || track >= (int) session.tracks.size() || channel < 0 || channel >= musicbrew::kBuses || !session.tracks[(size_t) track].drums) return;
+    session.tracks[(size_t) track].drums->mute[channel].store(on);
+    QVariantMap m = trackList[track].toMap(); QVariantList kit = m["kit"].toList();
+    QVariantMap c = kit[channel].toMap(); c["mute"] = on; kit[channel] = c; m["kit"] = kit; trackList[track] = m;
+    emit tracksChanged();
+}
+
+void AppController::loadStemsDemo()
 {
     session.tracks.clear();
     const QDir dir(QStringLiteral(MB_DEMO_DIR));

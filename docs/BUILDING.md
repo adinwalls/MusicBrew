@@ -23,12 +23,13 @@ cmake --build build
 ## 3. Run
 
 ```bash
-build/musicbrew --demo            # opens with a four-track drum demo (kick, snare, hi-hat, toms)
+build/musicbrew --demo              # a Drummer track: Big Rusty Drums playing an 8-bar rock groove
+build/musicbrew --demo-stems        # four recorded drum stems as plain audio tracks (fixed at 110 BPM)
 build/musicbrew song.wav take.flac  # or open your own audio files, one track each
 ```
 
 You can also drag audio files (WAV, FLAC, OGG, AIFF, MP3) from the file manager onto the window,
-or press **Load demo** on the empty screen.
+or press **Load demo drums** on the empty screen (the kit takes a few seconds to load).
 
 Keys: **Space** play / stop, **Return** back to the start, **M** metronome, **R** arm record (no recording yet).
 
@@ -37,24 +38,26 @@ Other options: `--theme light` or `--theme dark`, `--touch`, `--no-audio`, `--pl
 
 To force a display type: `QT_QPA_PLATFORM=wayland build/musicbrew` or `QT_QPA_PLATFORM=xcb build/musicbrew`.
 
-## What to check (milestone M1: tracks and mixer)
+## What to check (milestone M2: drum sampler)
 
-1. `build/musicbrew --demo`, press Space: the drum demo plays and loops, the playhead moves across the waveforms.
-2. Each track's fader changes its level smoothly (no clicks or zipper noise). Double-click resets it.
-3. **M** mutes a track and **S** solos it, both without a click. Each track has its own small meter.
-4. The metronome button (or the M key) adds a click on top; it should sit exactly on the drums at 110 BPM.
-5. Drag one of your own audio files onto the window: a new track appears with its waveform and plays from bar 1.
-6. The status line (bottom right) reads `PipeWire · streaming · 48 kHz · 256 frames (5.3 ms) · dropouts 0`.
-   Leave it playing for ten minutes: **dropouts** should stay at 0.
-7. All of the above in both themes, in Touch mode, on Xorg and on Wayland.
+1. `build/musicbrew --demo`, press Space: the kit plays a rock groove with a fill at the end of bar 8, and loops.
+   Listen for: does it sound like a real kit in a room? Do repeated hi-hats sound natural rather than like a machine gun?
+2. Turn the **Tempo** knob while it plays: the drums follow (unlike the audio stems).
+3. Turn the metronome on (M): the click and the kick on beat 1 should land together.
+4. The **KIT** panel at the bottom (shown while the Drummer track is selected): each of Kick, Snare, Hi-hat,
+   Toms and Cymbals has a volume knob, a mute button and a signal light. Changes should be smooth, with no clicks.
+5. Press Space to stop just after a crash: the cymbal should ring out naturally instead of cutting dead.
+6. Drag one of your own audio files onto the window: it plays alongside the drums as a new track.
+7. The status line reads `PipeWire · streaming · 48 kHz · 256 frames (5.3 ms) · dropouts 0`, and stays at 0.
+8. All of the above in both themes, in Touch mode, on Xorg and on Wayland.
 
-Known limits for now: audio does not follow the tempo yet (the demo is recorded at 110 BPM, so changing
-the tempo moves the grid and the click but not the drums); nothing is saved; the song loops over 16 bars.
+Known limits for now: the groove is a fixed demo pattern (the Drummer with its loudness / complexity pad is the
+next step); audio files do not follow the tempo yet; nothing is saved; the song loops over 16 bars.
 
 ## Tests
 
 ```bash
-build/engine-test   # timing, sample-accurate regions, loop, faders, mute/solo, file loading, live snapshot swaps
+build/engine-test   # timing, regions, loop, faders, mute/solo, drum sampler, file loading, live snapshot swaps
 ```
 
 ## How it fits together
@@ -62,11 +65,13 @@ build/engine-test   # timing, sample-accurate regions, loop, faders, mute/solo, 
 ```
 src/engine/Engine.hpp        transport, track mixer, metronome; the real-time code (no allocation, locks or I/O)
 src/engine/Session.hpp       the song as the interface edits it; turned into an immutable snapshot for the audio thread
+src/engine/DrumKit.*         drum kits (velocity layers, round robins) and drum patterns
 src/engine/AudioClip.*       audio file loading (libsndfile) and conversion to the engine rate (libsamplerate)
 src/audio/PipeWireOutput.*   stereo output stream on PipeWire's real-time thread
 src/app/                     main() and AppController, the bridge between the engine and the interface
 src/ui/*.qml                 the interface; Theme.qml holds every colour and size for both themes
 engines/space-brew/          SpaceBrew (git submodule), to be built in as the first effect
-resources/demo/              the four drum stems used by --demo
+resources/kits/big-rusty/    Big Rusty Drums (Karoryfer Samples, CC0), packed by tools/kits/build_kit.py
+resources/demo/              the demo groove (from the Groove MIDI Dataset, CC BY 4.0) and the four drum stems
 tests/engine_test.cpp        headless engine test
 ```

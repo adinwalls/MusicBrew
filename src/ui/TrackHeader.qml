@@ -8,6 +8,7 @@ Rectangle {
     property int index: 0
     property var track: ({})
     property real level: 0
+    readonly property bool selected: App.selectedTrack === index
     height: Theme.trackHeight
     gradient: Gradient {
         GradientStop { position: 0; color: Qt.lighter(Theme.header, Theme.dark ? 1.25 : 1.05) }
@@ -15,6 +16,9 @@ Rectangle {
     }
     Rectangle { anchors.bottom: parent.bottom; width: parent.width; height: 1; color: Theme.border }
     Rectangle { width: parent.width; height: 1; color: Theme.dark ? "#14ffffff" : "#90ffffff" }
+
+    Rectangle { width: 3; height: parent.height - 1; color: Theme.accent; visible: root.selected }
+    TapHandler { onTapped: App.selectedTrack = root.index }
 
     Rectangle {   // colour badge
         id: badge

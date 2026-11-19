@@ -7,6 +7,7 @@
 #pragma once
 
 #include "AudioClip.hpp"
+#include "DrumKit.hpp"
 #include <algorithm>
 #include <atomic>
 #include <cmath>
@@ -30,6 +31,45 @@ struct TrackShared
     static float faderToGain(float f) noexcept { const float x = f / 0.8f; return x * x * x; }
 };
 
+// A drum track's kit mixer and its sounding voices. The controls are atomics shared with the UI;
+// everything below "audio thread only" belongs to process().
+struct DrumShared
+{
+    static constexpr int kVoices = 48;
+    std::atomic<float> gain[kBuses];       // 0..1 fader position per kit channel; 0.8 is unity
+    std::atomic<bool> mute[kBuses];
+    std::atomic<float> peak[kBuses];
+    DrumShared() { for (int b = 0; b < kBuses; ++b) { gain[b].store(0.8f); mute[b].store(false); peak[b].store(0.0f); smoothed[b] = 0.0f; } }
+    float takePeak(int bus) noexcept { return peak[bus].exchange(0.0f, std::memory_order_relaxed); }
+
+    // ---- audio thread only ----
+    struct Voice
+    {
+        const AudioClip* clip = nullptr;   // nullptr: free
+        long at = 0;                       // next sample of the clip
+        int delay = 0;                     // samples into the current block before it starts
+        int choke = -1;                    // -1: ringing; > 0: samples until the fade starts; 0: fading
+        int fade = 0;                      // fade samples left
+        float gl = 1.0f, gr = 1.0f;
+        uint8_t piece = 0, bus = 0;
+        uint32_t born = 0;
+    };
+    Voice voices[kVoices];
+    float smoothed[kBuses];
+    uint64_t kitId = 0;
+    uint32_t counter = 0;
+    void silence() noexcept { for (auto& v : voices) v.clip = nullptr; }
+};
+
+// One drum hit, resolved to a sample (velocity layer and round robin already chosen) and a position in samples.
+struct HitRT
+{
+    int64_t start = 0;
+    const AudioClip* clip = nullptr;       // owned by the kit, which the snapshot keeps alive
+    float gl = 1.0f, gr = 1.0f;
+    uint8_t piece = 0, bus = 0;
+};
+
 struct RegionRT
 {
     std::shared_ptr<const AudioClip> clip;   // keeps the samples alive while the audio thread uses them
@@ -40,6 +80,9 @@ struct TrackRT
 {
     std::shared_ptr<TrackShared> shared;
     std::vector<RegionRT> regions;
+    std::shared_ptr<const DrumKit> kit;      // drum tracks only
+    std::shared_ptr<DrumShared> drums;
+    std::vector<HitRT> hits;                 // sorted by start
 };
 
 struct Snapshot
@@ -117,7 +160,7 @@ public:
             while (done < frames)
             {
                 const int n = (int) std::min<int64_t>(frames - done, s.loopLength - pos);
-                mixTracks(s, anySolo, left + done, right + done, n);
+                mixTracks(s, anySolo, left + done, right + done, n, true);
                 if (metronome.load(std::memory_order_relaxed)) startClicks(s, n, done);
                 pos += n; done += n;
                 if (pos >= s.loopLength) { pos = 0; lastBeat = -1; }
@@ -126,7 +169,7 @@ public:
         else
         {
             lastBeat = -1;
-            for (const auto& t : s.tracks) t.shared->smoothed = 0.0f;   // fade in again on the next play
+            mixTracks(s, anySolo, left, right, frames, false);          // drums that were hit keep ringing after stop
         }
         renderClick(left, right, frames);
 
@@ -164,17 +207,20 @@ private:
         current = next;
     }
 
-    void mixTracks(const Snapshot& s, bool anySolo, float* left, float* right, int n) noexcept
+    // `running` false: the transport is stopped, so nothing new starts; only drum tails are mixed.
+    void mixTracks(const Snapshot& s, bool anySolo, float* left, float* right, int n, bool running) noexcept
     {
         for (const auto& t : s.tracks)
         {
             TrackShared& sh = *t.shared;
+            if (!running && !t.drums) { sh.smoothed = 0.0f; continue; }   // audio tracks fade in again on the next play
             const bool audible = !sh.mute.load(std::memory_order_relaxed) && (!anySolo || sh.solo.load(std::memory_order_relaxed));
             const float target = audible ? TrackShared::faderToGain(sh.gain.load(std::memory_order_relaxed)) : 0.0f;
             float g = sh.smoothed, pk = 0.0f;
-            if (target == 0.0f && g < 1e-5f) { sh.smoothed = 0.0f; continue; }
+            if (target == 0.0f && g < 1e-5f) { sh.smoothed = 0.0f; if (t.drums) t.drums->silence(); continue; }
             for (int i = 0; i < n; ++i) scratchL[i] = scratchR[i] = 0.0f;
-            for (const auto& r : t.regions)
+            if (t.drums) renderDrums(t, n, running);
+            if (running) for (const auto& r : t.regions)
             {
                 const int64_t a = std::max<int64_t>(pos, r.start), b = std::min<int64_t>(pos + n, r.start + r.length);
                 if (b <= a) continue;
@@ -193,6 +239,71 @@ private:
             sh.smoothed = g;
             raise(sh.peak, pk);
         }
+    }
+
+    // Starts the hits that fall inside [pos, pos + n) and adds every sounding voice to the scratch buffers.
+    void renderDrums(const TrackRT& t, int n, bool running) noexcept
+    {
+        DrumShared& d = *t.drums;
+        const uint64_t kitId = t.kit ? t.kit->id : 0;
+        if (d.kitId != kitId) { d.silence(); d.kitId = kitId; }      // the old kit's samples may be gone
+        const int fadeLen = std::max(1, (int) (0.03 * sr));
+        if (running)
+        {
+            auto it = std::lower_bound(t.hits.begin(), t.hits.end(), pos, [](const HitRT& h, int64_t p) { return h.start < p; });
+            for (; it != t.hits.end() && it->start < pos + n; ++it)
+            {
+                const int delay = (int) (it->start - pos);
+                if (it->piece == HatClosed || it->piece == HatHard || it->piece == HatPedal)
+                    for (auto& v : d.voices)                           // closing the hi-hat chokes an open one
+                        if (v.clip != nullptr && v.piece == HatOpen && v.choke < 0) { v.choke = delay; v.fade = fadeLen; }
+                DrumShared::Voice* use = nullptr;
+                for (auto& v : d.voices) if (v.clip == nullptr) { use = &v; break; }
+                if (use == nullptr)                                    // all busy: take over the oldest
+                {
+                    use = &d.voices[0];
+                    for (auto& v : d.voices) if ((int32_t) (v.born - use->born) < 0) use = &v;
+                }
+                use->clip = it->clip; use->at = 0; use->delay = delay; use->choke = -1; use->fade = 0;
+                use->gl = it->gl; use->gr = it->gr; use->piece = it->piece; use->bus = it->bus; use->born = d.counter++;
+            }
+        }
+        float g0[kBuses], step[kBuses], pk[kBuses];
+        const float k = 1.0f - std::pow(0.998f, (float) n);
+        for (int b = 0; b < kBuses; ++b)
+        {
+            const float target = d.mute[b].load(std::memory_order_relaxed) ? 0.0f : TrackShared::faderToGain(d.gain[b].load(std::memory_order_relaxed));
+            g0[b] = d.smoothed[b];
+            d.smoothed[b] = g0[b] + k * (target - g0[b]);
+            step[b] = (d.smoothed[b] - g0[b]) / (float) n;
+            pk[b] = 0.0f;
+        }
+        for (auto& v : d.voices)
+        {
+            if (v.clip == nullptr) continue;
+            const float* src = v.clip->left.data();
+            const long len = v.clip->frames();
+            const int b = v.bus;
+            int i = std::min(v.delay, n);
+            v.delay -= i;
+            float peakV = 0.0f;
+            for (; i < n; ++i)
+            {
+                if (v.at >= len) { v.clip = nullptr; break; }
+                float a = 1.0f;
+                if (v.choke > 0) --v.choke;
+                else if (v.choke == 0)
+                {
+                    a = (float) v.fade / (float) fadeLen;
+                    if (--v.fade <= 0) { v.clip = nullptr; break; }
+                }
+                const float x = src[v.at++] * (g0[b] + step[b] * (float) i) * a;
+                scratchL[i] += x * v.gl; scratchR[i] += x * v.gr;
+                peakV = std::fmax(peakV, std::fabs(x));
+            }
+            pk[b] = std::fmax(pk[b], peakV);
+        }
+        for (int b = 0; b < kBuses; ++b) raise(d.peak[b], pk[b]);
     }
 
     // Finds beats that start inside [pos, pos + n) and schedules the click (at most one per block segment).
