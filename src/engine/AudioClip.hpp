@@ -14,6 +14,7 @@ struct AudioClip
     std::vector<float> left, right;
     double sampleRate = 48000.0;
     std::string name;
+    std::string path;          // the file it was loaded from (empty if made in memory)
 
     long frames() const { return (long) left.size(); }
 

@@ -58,7 +58,21 @@ To force a display type: `QT_QPA_PLATFORM=wayland build/musicbrew` or `QT_QPA_PL
 5. Both themes, Touch mode, Xorg and Wayland.
 
 Known limits for now: one style (rock); one Drummer region covering the 16-bar cycle;
-audio files do not follow the tempo; nothing is saved.
+audio files do not follow the tempo.
+
+## Saving and opening songs
+
+Click the song name under "MusicBrew" (top left), or press Ctrl+S or Ctrl+O:
+
+- Type a name and press Enter (or **Save**). After that, Ctrl+S saves straight away. A dot after the name means there are unsaved changes.
+- **Open** lists your saved songs, newest first; click one to open it. **New song** starts again.
+- Anything that would lose work (replacing a song of the same name, opening or starting another song with unsaved
+  changes, closing the window) asks for a second click instead of a dialog.
+- Songs live in `~/Music/MusicBrew/`, each a folder `<name>.musicbrew` holding `project.json` and an `Audio/` folder
+  with a copy of every audio file the song uses, so a song still opens after the originals move. To back a song up
+  or send it to someone, copy that folder. `build/musicbrew path/to/Song.musicbrew` opens one from anywhere.
+- Saved: tempo, metronome, every track's name, level, mute and solo, audio regions, and for a Drummer the drummer and
+  groove, Feel pad, Time, Swing, Fills, percussion and kit piece levels.
 
 ## Tests
 

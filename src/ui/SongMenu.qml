@@ -1,0 +1,104 @@
+// The song menu: name and save the song, start a new one, or open a saved one. Songs live in the
+// user's Music/MusicBrew folder, so there is no file dialog to get lost in.
+import QtQuick
+import MusicBrew
+import MusicBrew.Backend
+
+Item {
+    id: root
+    anchors.fill: parent
+    visible: false
+    z: 100
+    property string armed: ""          // which risky action is waiting for a second click
+    function open() { nameField.text = App.songName; armed = ""; visible = true; nameField.forceActiveFocus(); nameField.selectAll() }
+    function close() { visible = false; armed = "" }
+    // An action that would lose work asks for a second click instead of a dialog.
+    function confirmThen(key, needed, action) { if (!needed || armed === key) { armed = ""; action() } else armed = key }
+    function save() {
+        const n = nameField.text.trim()
+        if (n.length === 0) { nameField.forceActiveFocus(); return }
+        confirmThen("save", n !== App.songName && App.songExists(n), () => { if (App.saveSong(n)) close() })
+    }
+
+    MouseArea { anchors.fill: parent; onClicked: root.close() }   // a click outside closes it
+    Rectangle {
+        id: panel
+        x: 16; y: Theme.barHeight - 6
+        width: Math.round(380 * Theme.unit); height: Math.min(col.implicitHeight + 28, root.height - y - 16)
+        radius: Theme.radius; color: Theme.panel; border.width: 1; border.color: Theme.accent
+        Rectangle { anchors.fill: parent; anchors.topMargin: 5; z: -1; radius: parent.radius; color: "#000000"; opacity: 0.3 }
+        MouseArea { anchors.fill: parent }
+        Column {
+            id: col
+            x: 14; y: 14; width: parent.width - 28; spacing: 10
+            Text { text: "SONG"; color: Theme.label; font.family: Theme.uiFont; font.pixelSize: 11; font.bold: true; font.letterSpacing: 1.8 }
+            Row {
+                spacing: 8; width: parent.width
+                Rectangle {
+                    width: parent.width - saveButton.width - 8; height: Math.round(34 * Theme.unit); radius: Math.min(Theme.radius, 8)
+                    color: Theme.dark ? "#0f1a17" : "#FFFFFF"; border.width: nameField.activeFocus ? 2 : 1; border.color: nameField.activeFocus ? Theme.accent : Theme.border
+                    TextInput {
+                        id: nameField
+                        anchors { fill: parent; leftMargin: 10; rightMargin: 10 }
+                        verticalAlignment: TextInput.AlignVCenter; clip: true; maximumLength: 80; selectByMouse: true
+                        color: Theme.text; selectionColor: Theme.accent; selectedTextColor: Theme.accentText
+                        font.family: Theme.uiFont; font.pixelSize: 14
+                        Accessible.role: Accessible.EditableText; Accessible.name: "Song name"
+                        onTextEdited: root.armed = ""
+                        onAccepted: root.save()
+                        Keys.onEscapePressed: root.close()
+                        Text { anchors.verticalCenter: parent.verticalCenter; visible: nameField.text.length === 0; text: "Name this song"; color: Theme.subText; opacity: 0.7; font: nameField.font }
+                    }
+                }
+                PillButton { id: saveButton; text: root.armed === "save" ? "Replace it?" : "Save"; onClicked: root.save() }
+            }
+            Text {
+                width: parent.width; wrapMode: Text.WordWrap
+                text: root.armed === "save" ? "A song with this name already exists. Click again to replace it."
+                    : root.armed === "quit" ? "This song has changes that are not saved. Save it here, or close the window again to quit without saving."
+                    : root.armed.length > 0 ? "This song has changes that are not saved. Click again to lose them."
+                    : "Saved in " + App.songsFolder
+                color: root.armed.length > 0 ? Theme.accent : Theme.subText; font.family: Theme.uiFont; font.pixelSize: 11
+            }
+            Rectangle { width: parent.width; height: 1; color: Theme.border }
+            Item {
+                width: parent.width; height: Math.round(26 * Theme.unit)
+                Text { anchors.verticalCenter: parent.verticalCenter; text: "OPEN"; color: Theme.label; font.family: Theme.uiFont; font.pixelSize: 11; font.bold: true; font.letterSpacing: 1.8 }
+                Rectangle {
+                    anchors { right: parent.right; verticalCenter: parent.verticalCenter }
+                    height: parent.height; width: newText.width + 24; radius: Math.min(Theme.radius, 8); color: "transparent"; border.width: 1; border.color: root.armed === "new" ? Theme.accent : Theme.border
+                    Accessible.role: Accessible.Button; Accessible.name: "New song"
+                    Text { id: newText; anchors.centerIn: parent; text: root.armed === "new" ? "Lose changes?" : "New song"; color: Theme.text; font.family: Theme.uiFont; font.pixelSize: 12; font.bold: true }
+                    MouseArea { anchors.fill: parent; onClicked: root.confirmThen("new", App.modified, () => { App.newSong(); root.close() }) }
+                }
+            }
+            Rectangle {
+                width: parent.width; height: Math.min(Math.max(1, list.count) * Math.round(40 * Theme.unit) + 8, Math.round(250 * Theme.unit))
+                radius: Theme.radius; color: Theme.dark ? "#0f1a17" : "#EEEDE8"; border.width: 1; border.color: Theme.border; clip: true
+                ListView {
+                    id: list
+                    anchors { fill: parent; margins: 4 }
+                    clip: true; boundsBehavior: Flickable.StopAtBounds
+                    model: App.songs
+                    delegate: Rectangle {
+                        readonly property bool current: modelData.name === App.songName
+                        readonly property string key: "open:" + modelData.path
+                        width: list.width; height: Math.round(40 * Theme.unit); radius: Math.min(Theme.radius, 6)
+                        color: current ? Theme.accent : rowArea.containsMouse ? (Theme.dark ? "#1affffff" : "#12000000") : "transparent"
+                        Accessible.role: Accessible.Button; Accessible.name: "Open " + modelData.name
+                        Column {
+                            anchors { left: parent.left; leftMargin: 10; right: parent.right; rightMargin: 10; verticalCenter: parent.verticalCenter }
+                            Text { width: parent.width; elide: Text.ElideRight; text: root.armed === key ? "Lose changes and open “" + modelData.name + "”?" : modelData.name; color: current ? Theme.accentText : Theme.text; font.family: Theme.uiFont; font.pixelSize: 13; font.bold: true }
+                            Text { text: modelData.when; color: current ? Theme.accentText : Theme.subText; opacity: 0.8; font.family: Theme.uiFont; font.pixelSize: 10 }
+                        }
+                        MouseArea { id: rowArea; anchors.fill: parent; hoverEnabled: true; onClicked: root.confirmThen(key, App.modified, () => { App.openSong(modelData.path); root.close() }) }
+                    }
+                    Text {
+                        anchors.centerIn: parent; visible: list.count === 0
+                        text: "No saved songs yet"; color: Theme.subText; font.family: Theme.uiFont; font.pixelSize: 12
+                    }
+                }
+            }
+        }
+    }
+}

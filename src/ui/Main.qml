@@ -14,10 +14,24 @@ Window {
 
     readonly property real barWidth: 60   // pixels per bar on the ruler
 
-    Shortcut { sequence: "Space"; onActivated: App.togglePlay() }
-    Shortcut { sequence: "Return"; onActivated: App.rewind() }
-    Shortcut { sequence: "R"; onActivated: App.recordArmed = !App.recordArmed }
-    Shortcut { sequence: "M"; onActivated: App.metronome = !App.metronome }
+    // The transport keys rest while the song menu is open, so they can be typed into the name.
+    Shortcut { sequence: "Space"; enabled: !songMenu.visible; onActivated: App.togglePlay() }
+    Shortcut { sequence: "Return"; enabled: !songMenu.visible; onActivated: App.rewind() }
+    Shortcut { sequence: "R"; enabled: !songMenu.visible; onActivated: App.recordArmed = !App.recordArmed }
+    Shortcut { sequence: "M"; enabled: !songMenu.visible; onActivated: App.metronome = !App.metronome }
+    Shortcut { sequence: StandardKey.Save; onActivated: App.songName.length > 0 ? App.saveSong() : songMenu.open() }
+    Shortcut { sequence: StandardKey.Open; onActivated: songMenu.open() }
+    Shortcut { sequence: StandardKey.New; onActivated: songMenu.open() }
+    SongMenu { id: songMenu }
+    // Closing with unsaved changes opens the song menu instead; closing again really quits.
+    property bool closeWarned: false
+    onClosing: (close) => {
+        if (App.modified && App.tracks.length > 0 && !closeWarned) {
+            close.accepted = false; closeWarned = true
+            songMenu.open(); songMenu.armed = "quit"
+        }
+    }
+    Connections { target: App; function onSongChanged() { win.closeWarned = false } }
 
     SideStrip { id: leftStrip; anchors { left: parent.left; top: parent.top; bottom: parent.bottom } }
     SideStrip { id: rightStrip; rightSide: true; anchors { right: parent.right; top: parent.top; bottom: parent.bottom } }
@@ -43,7 +57,14 @@ Window {
                 Column {
                     width: 140; anchors.verticalCenter: parent.verticalCenter
                     Text { text: "MusicBrew"; color: Theme.text; font.family: Theme.uiFont; font.pixelSize: 16; font.bold: true }
-                    Text { text: "Untitled song"; color: Theme.subText; font.family: Theme.uiFont; font.pixelSize: 11 }
+                    Text {   // the song: click to save, open or start a new one
+                        width: parent.width; elide: Text.ElideRight
+                        text: (App.songName || "Untitled song") + (App.modified ? " •" : "") + "  ▾"
+                        color: songHover.hovered ? Theme.text : Theme.subText; font.family: Theme.uiFont; font.pixelSize: 12
+                        Accessible.role: Accessible.Button; Accessible.name: "Song: " + (App.songName || "untitled") + (App.modified ? ", not saved" : "") + ". Save, open or new."
+                        HoverHandler { id: songHover; cursorShape: Qt.PointingHandCursor }
+                        TapHandler { onTapped: songMenu.open() }
+                    }
                 }
                 Row {
                     spacing: 10; anchors.verticalCenter: parent.verticalCenter
@@ -214,7 +235,7 @@ Window {
             Text {
                 anchors { left: parent.left; leftMargin: 20; right: audioRow.left; rightMargin: 24; verticalCenter: parent.verticalCenter }
                 elide: Text.ElideRight
-                text: App.message.length > 0 ? App.message : (App.touch ? "" : "Space: play   Enter: start   M: click   R: arm")
+                text: App.message.length > 0 ? App.message : (App.touch ? "" : "Space: play   Enter: start   M: click   Ctrl+S: save")
                 color: App.message.length > 0 ? Theme.text : Theme.subText; font.family: Theme.uiFont; font.pixelSize: 12
             }
             Row {

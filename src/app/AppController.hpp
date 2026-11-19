@@ -9,6 +9,7 @@
 #include <QTimer>
 #include <QUrl>
 #include <QVariantList>
+#include <functional>
 #include <thread>
 
 class AppController : public QObject
@@ -31,6 +32,11 @@ class AppController : public QObject
     Q_PROPERTY(int selectedTrack READ selectedTrack WRITE setSelectedTrack NOTIFY selectedTrackChanged)
     Q_PROPERTY(QVariantList kitLevels READ kitLevels NOTIFY tick)
     Q_PROPERTY(bool busy READ busy NOTIFY busyChanged)
+    // Songs are folders named <name>.musicbrew in the user's Music/MusicBrew folder.
+    Q_PROPERTY(QString songName READ songName NOTIFY songChanged)       // empty: not saved yet
+    Q_PROPERTY(bool modified READ modified NOTIFY songChanged)
+    Q_PROPERTY(QVariantList songs READ songs NOTIFY songsChanged)       // [{name, path, when}], newest first
+    Q_PROPERTY(QString songsFolder READ songsFolder CONSTANT)
     // The Drummer editor, for the selected track when it is a Drummer track.
     Q_PROPERTY(bool drummerShown READ drummerShown NOTIFY drummerChanged)
     Q_PROPERTY(QVariantList drummers READ drummers NOTIFY drummerChanged)
@@ -85,6 +91,10 @@ public:
     void setSelectedTrack(int index);
     QVariantList kitLevels() const { return kitLevelList; }   // the selected drum track's five kit channels
     bool busy() const { return loading; }
+    QString songName() const { return name; }
+    bool modified() const { return dirty; }
+    QVariantList songs() const;
+    QString songsFolder() const;
 
     bool drummerShown() const { return drummerTrack() != nullptr; }
     QVariantList drummers() const;
@@ -116,6 +126,12 @@ public:
     Q_INVOKABLE void loadDemo();
     // The four recorded drum stems as audio tracks (fixed at 110 BPM).
     Q_INVOKABLE void loadStemsDemo();
+    Q_INVOKABLE void newSong();
+    // Saves under `name` in the songs folder (the current name if empty). Returns false, with a message, on failure.
+    Q_INVOKABLE bool saveSong(const QString& name = QString());
+    Q_INVOKABLE bool songExists(const QString& name) const;
+    Q_INVOKABLE void openSong(const QString& path);
+    bool saveTo(const QString& folder);    // any folder; used by saveSong() and the tests
     Q_INVOKABLE void setKitVolume(int track, int channel, double v);
     Q_INVOKABLE void setKitMute(int track, int channel, bool on);
     // Adds a Drummer track (loading the kit the first time), playing `drummer`'s first groove.
@@ -141,6 +157,8 @@ signals:
     void messageChanged();
     void selectedTrackChanged();
     void busyChanged();
+    void songChanged();
+    void songsChanged();
     void drummerChanged();
     void darkChanged();
     void touchChanged();
@@ -164,6 +182,11 @@ private:
     musicbrew::Track* drummerTrack();
     const musicbrew::Track* drummerTrack() const;
     void perform(musicbrew::Track& t);
+    void withKit(std::function<void()> then);           // runs `then` once the drum kit is loaded (now, if it already is)
+    void markChanged();                                 // marks the song as changed since it was last saved
+    void setClean(const QString& songName);
+    QString name;
+    bool dirty = false;
     QString percussionOf(const musicbrew::Track& t) const;                  // regenerates the track's region from its groove and pad
     std::vector<double> trackLevel;
     QString msg;

@@ -1,6 +1,13 @@
 // MusicBrew - the bridge between the QML interface and the engine.
 #include "AppController.hpp"
+#include <QDateTime>
 #include <QDir>
+#include <QFile>
+#include <QJsonArray>
+#include <QJsonDocument>
+#include <QJsonObject>
+#include <QSaveFile>
+#include <QStandardPaths>
 #include <QFileInfo>
 #include <QSettings>
 #include <algorithm>
@@ -23,6 +30,7 @@ AppController::AppController(bool startAudio, QObject* parent) : QObject(parent)
         if (!library) say(QStringLiteral("The Drummer could not load its grooves: %1").arg(QString::fromStdString(error)));
     }
     sessionChanged();
+    dirty = false;
     if (startAudio) output.start(48000, 256);
 
     // The interface polls the engine about 30 times a second; the audio thread never calls into Qt.
@@ -82,6 +90,7 @@ void AppController::setMetronome(bool on)
 {
     if (on == engine.getMetronome()) return;
     engine.setMetronome(on);
+    markChanged();
     QSettings().setValue("transport/metronome", on);
     emit metronomeChanged();
 }
@@ -90,6 +99,7 @@ void AppController::say(const QString& text) { msg = text; emit messageChanged()
 
 void AppController::sessionChanged()
 {
+    markChanged();
     engine.publish(session.makeSnapshot(engine.sampleRate()));
     trackLevel.resize(session.tracks.size(), 0.0);
     const double spb = engine.sampleRate() * 60.0 / session.tempo;
@@ -208,7 +218,13 @@ void AppController::addDrummer(int drummerIndex)
         emit drummerChanged();
         say(QStringLiteral("%1 is on drums. Drag the pad to change how loud and how busy they play.").arg(QString::fromStdString(library->drummers[(size_t) drummerIndex].name)));
     };
-    if (kit) { create(); return; }
+    withKit(create);
+}
+
+void AppController::withKit(std::function<void()> then)
+{
+    if (kit) { then(); return; }
+    if (loading) return;
     loading = true; emit busyChanged();
     say(QStringLiteral("Loading Big Rusty Drums…"));
     const QDir kits(QStringLiteral(MB_KITS_DIR));
@@ -216,16 +232,228 @@ void AppController::addDrummer(int drummerIndex)
     const double rate = engine.sampleRate();
     if (loader.joinable()) loader.join();
     // Decoding the kit takes a few seconds, so it happens off the interface thread.
-    loader = std::thread([this, kitDirs, rate, create] {
+    loader = std::thread([this, kitDirs, rate, then] {
         std::string error;
         auto k = musicbrew::DrumKit::load(kitDirs, rate, error);
-        QMetaObject::invokeMethod(this, [this, k, error, create] {
+        QMetaObject::invokeMethod(this, [this, k, error, then] {
             loading = false; emit busyChanged();
             if (!k) { say(QStringLiteral("Could not load the drum kit: %1").arg(QString::fromStdString(error))); return; }
             kit = k;
-            create();
+            then();
         }, Qt::QueuedConnection);
     });
+}
+
+// ---------------- songs ----------------
+
+void AppController::markChanged() { if (!dirty) { dirty = true; emit songChanged(); } }
+void AppController::setClean(const QString& songName) { name = songName; dirty = false; emit songChanged(); }
+
+QString AppController::songsFolder() const
+{
+    return QDir(QStandardPaths::writableLocation(QStandardPaths::MusicLocation)).filePath(QStringLiteral("MusicBrew"));
+}
+
+QVariantList AppController::songs() const
+{
+    QVariantList out;
+    const QDir dir(songsFolder());
+    for (const QFileInfo& f : dir.entryInfoList({ QStringLiteral("*.musicbrew") }, QDir::Dirs | QDir::NoDotAndDotDot, QDir::Time))
+    {
+        const QFileInfo project(QDir(f.filePath()).filePath(QStringLiteral("project.json")));
+        if (!project.exists()) continue;
+        out.append(QVariantMap { { "name", f.completeBaseName() }, { "path", f.filePath() },
+                                 { "when", project.lastModified().toString(QStringLiteral("d MMM yyyy, hh:mm")) } });
+    }
+    return out;
+}
+
+static QString cleanName(QString n)
+{
+    n = n.trimmed();
+    for (QChar c : QStringLiteral("/\\:*?\"<>|")) n.remove(c);
+    while (n.startsWith('.')) n.remove(0, 1);
+    return n.left(80);
+}
+
+bool AppController::songExists(const QString& n) const
+{
+    return QDir(songsFolder()).exists(cleanName(n) + QStringLiteral(".musicbrew"));
+}
+
+void AppController::newSong()
+{
+    session.tracks.clear();
+    session.tempo = 120.0;
+    selected = -1;
+    engine.setPlaying(false); engine.rewind();
+    emit playingChanged(); emit tempoChanged(); emit selectedTrackChanged();
+    sessionChanged();
+    emit drummerChanged();
+    setClean(QString());
+    say(QStringLiteral("New song."));
+}
+
+bool AppController::saveSong(const QString& asName)
+{
+    const QString n = cleanName(asName.isEmpty() ? name : asName);
+    if (n.isEmpty()) { say(QStringLiteral("Give the song a name to save it.")); return false; }
+    if (!saveTo(QDir(songsFolder()).filePath(n + QStringLiteral(".musicbrew")))) return false;
+    setClean(n);
+    emit songsChanged();
+    say(QStringLiteral("Saved “%1”.").arg(n));
+    return true;
+}
+
+// A song is a folder: project.json, plus Audio/ holding a copy of every audio file it uses, so the
+// song still opens after the originals are moved or deleted.
+bool AppController::saveTo(const QString& folder)
+{
+    QDir dir(folder);
+    if (!dir.mkpath(QStringLiteral("Audio"))) { say(QStringLiteral("Could not create %1").arg(folder)); return false; }
+    const QString audioDir = dir.filePath(QStringLiteral("Audio"));
+    std::map<std::string, QString> stored;     // source path -> file name inside Audio/
+    auto store = [&](const std::string& source) -> QString {
+        if (auto it = stored.find(source); it != stored.end()) return it->second;
+        const QFileInfo src(QString::fromStdString(source));
+        QString file = src.fileName();
+        if (src.absolutePath() != QFileInfo(audioDir).absoluteFilePath())      // not already inside this song
+        {
+            for (int n = 2; ; ++n)
+            {
+                bool taken = false;
+                for (const auto& [other, used] : stored) taken = taken || used == file;
+                const QFileInfo there(QDir(audioDir).filePath(file));
+                // the same name on disk is fine if it is the same file from an earlier save
+                if (!taken && (!there.exists() || there.size() == src.size())) break;
+                file = src.completeBaseName() + QStringLiteral(" %1.").arg(n) + src.suffix();
+            }
+            const QString target = QDir(audioDir).filePath(file);
+            if (!QFile::exists(target) && !QFile::copy(src.filePath(), target)) return QString();
+        }
+        stored[source] = file;
+        return file;
+    };
+
+    QJsonArray tracks;
+    for (const auto& t : session.tracks)
+    {
+        QJsonObject o { { "name", QString::fromStdString(t.name) }, { "kind", QString::fromStdString(t.kind) },
+                        { "volume", (double) t.shared->gain.load() }, { "mute", t.shared->mute.load() }, { "solo", t.shared->solo.load() } };
+        QJsonArray regions;
+        for (const auto& r : t.regions)
+        {
+            if (r.clip->path.empty()) continue;
+            const QString file = store(r.clip->path);
+            if (file.isEmpty()) { say(QStringLiteral("Could not copy %1 into the song.").arg(QString::fromStdString(r.clip->path))); return false; }
+            regions.append(QJsonObject { { "file", file }, { "startBeat", r.startBeat } });
+        }
+        if (!regions.isEmpty()) o["regions"] = regions;
+        if (t.groove >= 0 && library && t.drums)
+        {
+            QJsonArray kitLevels, kitMutes;
+            for (int b = 0; b < musicbrew::kBuses; ++b) { kitLevels.append((double) t.drums->gain[b].load()); kitMutes.append(t.drums->mute[b].load()); }
+            o["drummer"] = QJsonObject { { "style", QString::fromStdString(library->style) },
+                                         { "groove", QString::fromStdString(library->grooves[(size_t) t.groove].id) },
+                                         { "loudness", t.loudness }, { "complexity", t.complexity }, { "percussion", t.percussion },
+                                         { "fills", t.style.fills }, { "swing", t.style.swing }, { "time", t.style.time },
+                                         { "kitLevels", kitLevels }, { "kitMutes", kitMutes } };
+        }
+        tracks.append(o);
+    }
+    const QJsonObject root { { "format", "MusicBrew song" }, { "version", 1 }, { "tempo", session.tempo },
+                             { "metronome", engine.getMetronome() }, { "selectedTrack", selected }, { "tracks", tracks } };
+    QSaveFile out(dir.filePath(QStringLiteral("project.json")));    // written whole or not at all
+    if (!out.open(QIODevice::WriteOnly) || out.write(QJsonDocument(root).toJson()) < 0 || !out.commit())
+    {
+        say(QStringLiteral("Could not write the song: %1").arg(out.errorString()));
+        return false;
+    }
+    return true;
+}
+
+void AppController::openSong(const QString& path)
+{
+    if (loading) return;
+    const QDir dir(path);
+    QFile in(dir.filePath(QStringLiteral("project.json")));
+    QJsonParseError parse {};
+    const QJsonDocument doc = in.open(QIODevice::ReadOnly) ? QJsonDocument::fromJson(in.readAll(), &parse) : QJsonDocument();
+    const QJsonObject root = doc.object();
+    if (root.value("format").toString() != QLatin1String("MusicBrew song"))
+    {
+        say(QStringLiteral("%1 is not a MusicBrew song%2").arg(QFileInfo(path).fileName(), parse.error ? QStringLiteral(" (%1).").arg(parse.errorString()) : QStringLiteral(".")));
+        return;
+    }
+    if (root.value("version").toInt() > 1) { say(QStringLiteral("This song was made with a newer MusicBrew.")); return; }
+    const QJsonArray tracks = root.value("tracks").toArray();
+    bool needsKit = false;
+    for (const auto& v : tracks) needsKit = needsKit || v.toObject().contains("drummer");
+
+    auto build = [this, root, tracks, dir, path] {
+        std::vector<musicbrew::Track> made;
+        std::map<QString, std::shared_ptr<const musicbrew::AudioClip>> clips;
+        QStringList problems;
+        for (const auto& v : tracks)
+        {
+            const QJsonObject o = v.toObject();
+            musicbrew::Track t;
+            t.name = o.value("name").toString().toStdString();
+            t.kind = o.value("kind").toString("audio").toStdString();
+            t.shared->gain.store((float) std::clamp(o.value("volume").toDouble(0.8), 0.0, 1.0));
+            t.shared->mute.store(o.value("mute").toBool()); t.shared->solo.store(o.value("solo").toBool());
+            for (const auto& rv : o.value("regions").toArray())
+            {
+                const QJsonObject r = rv.toObject();
+                const QString file = QFileInfo(r.value("file").toString()).fileName();   // never outside the song's Audio folder
+                if (!clips.count(file))
+                {
+                    std::string error;
+                    clips[file] = musicbrew::AudioClip::load(dir.filePath(QStringLiteral("Audio/") + file).toStdString(), engine.sampleRate(), error);
+                    if (!clips[file]) problems << QStringLiteral("%1 (%2)").arg(file, QString::fromStdString(error));
+                }
+                if (clips[file]) t.regions.push_back({ clips[file], std::max(0.0, r.value("startBeat").toDouble()) });
+            }
+            if (o.contains("drummer"))
+            {
+                const QJsonObject d = o.value("drummer").toObject();
+                const std::string id = d.value("groove").toString().toStdString();
+                for (size_t g = 0; library && g < library->grooves.size(); ++g) if (library->grooves[g].id == id) t.groove = (int) g;
+                if (t.groove < 0 || !kit) { problems << QStringLiteral("the groove of “%1”").arg(QString::fromStdString(t.name)); continue; }
+                t.kit = kit; t.drums = std::make_shared<musicbrew::DrumShared>();
+                t.loudness = std::clamp(d.value("loudness").toDouble(0.5), 0.0, 1.0);
+                t.complexity = std::clamp(d.value("complexity").toDouble(0.5), 0.0, 1.0);
+                t.percussion = d.value("percussion").toBool();
+                t.style.fills = std::clamp(d.value("fills").toDouble(0.5), 0.0, 1.0);
+                t.style.swing = std::clamp(d.value("swing").toDouble(0.0), 0.0, 1.0);
+                t.style.time = std::clamp(d.value("time").toInt(0), -1, 1);
+                const QJsonArray levels = d.value("kitLevels").toArray(), mutes = d.value("kitMutes").toArray();
+                for (int b = 0; b < musicbrew::kBuses; ++b)
+                {
+                    if (b < levels.size()) t.drums->gain[b].store((float) std::clamp(levels[b].toDouble(0.8), 0.0, 1.0));
+                    if (b < mutes.size()) t.drums->mute[b].store(mutes[b].toBool());
+                }
+                t.drumRegions = { { library->perform(t.groove, t.loudness, t.complexity, (int) (musicbrew::Engine::kLoopBeats / 4), t.percussion, t.style), 0.0, musicbrew::Engine::kLoopBeats } };
+            }
+            made.push_back(std::move(t));
+        }
+        engine.setPlaying(false); engine.rewind();
+        session.tracks = std::move(made);
+        session.tempo = std::clamp(std::round(root.value("tempo").toDouble(120.0)), 40.0, 240.0);
+        engine.setMetronome(root.value("metronome").toBool(true));
+        selected = -1;
+        emit playingChanged(); emit tempoChanged(); emit metronomeChanged();
+        sessionChanged();
+        setSelectedTrack(std::clamp(root.value("selectedTrack").toInt(-1), -1, (int) session.tracks.size() - 1));
+        emit selectedTrackChanged(); emit drummerChanged();
+        const QFileInfo info(path);
+        // A song in the songs folder keeps its name; one opened from elsewhere is saved as a new song.
+        setClean(QFileInfo(info.absolutePath()) == QFileInfo(songsFolder()) ? info.completeBaseName() : QString());
+        if (name.isEmpty() && !session.tracks.empty()) markChanged();
+        say(problems.isEmpty() ? QStringLiteral("Opened “%1”.").arg(info.completeBaseName())
+                               : QStringLiteral("Opened “%1”, but could not load: %2.").arg(info.completeBaseName(), problems.join(QStringLiteral(", "))));
+    };
+    if (needsKit) withKit(build); else build();
 }
 
 musicbrew::Track* AppController::drummerTrack()
@@ -414,6 +642,7 @@ void AppController::setKitVolume(int track, int channel, double v)
     session.tracks[(size_t) track].drums->gain[channel].store((float) v);
     QVariantMap m = trackList[track].toMap(); QVariantList kit = m["kit"].toList();
     QVariantMap c = kit[channel].toMap(); c["volume"] = v; kit[channel] = c; m["kit"] = kit; trackList[track] = m;
+    markChanged();
     emit tracksChanged();
 }
 
@@ -423,6 +652,7 @@ void AppController::setKitMute(int track, int channel, bool on)
     session.tracks[(size_t) track].drums->mute[channel].store(on);
     QVariantMap m = trackList[track].toMap(); QVariantList kit = m["kit"].toList();
     QVariantMap c = kit[channel].toMap(); c["mute"] = on; kit[channel] = c; m["kit"] = kit; trackList[track] = m;
+    markChanged();
     emit tracksChanged();
 }
 
@@ -458,6 +688,7 @@ void AppController::setTrackVolume(int index, double v)
     if (index < 0 || index >= (int) session.tracks.size()) return;
     session.tracks[(size_t) index].shared->gain.store((float) std::clamp(v, 0.0, 1.0));
     QVariantMap m = trackList[index].toMap(); m["volume"] = std::clamp(v, 0.0, 1.0); trackList[index] = m;
+    markChanged();
     emit tracksChanged();
 }
 
@@ -466,6 +697,7 @@ void AppController::setTrackMute(int index, bool on)
     if (index < 0 || index >= (int) session.tracks.size()) return;
     session.tracks[(size_t) index].shared->mute.store(on);
     QVariantMap m = trackList[index].toMap(); m["mute"] = on; trackList[index] = m;
+    markChanged();
     emit tracksChanged();
 }
 
@@ -474,6 +706,7 @@ void AppController::setTrackSolo(int index, bool on)
     if (index < 0 || index >= (int) session.tracks.size()) return;
     session.tracks[(size_t) index].shared->solo.store(on);
     QVariantMap m = trackList[index].toMap(); m["solo"] = on; trackList[index] = m;
+    markChanged();
     emit tracksChanged();
 }
 

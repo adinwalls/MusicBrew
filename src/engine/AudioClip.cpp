@@ -70,6 +70,7 @@ std::shared_ptr<const AudioClip> AudioClip::load(const std::string& path, double
         for (size_t i = 0; i < n; ++i) { clip->left[i] = stereo[2 * i]; clip->right[i] = stereo[2 * i + 1]; }
     }
     clip->sampleRate = engineRate;
+    clip->path = path;
     const size_t slash = path.find_last_of('/');
     clip->name = slash == std::string::npos ? path : path.substr(slash + 1);
     const size_t dot = clip->name.find_last_of('.');

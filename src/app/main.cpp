@@ -24,9 +24,10 @@ int main(int argc, char** argv)
                      { "demo", "Load the demo: a Drummer track playing Big Rusty Drums." },
                      { "demo-stems", "Load four recorded drum stems as audio tracks." },
                      { "play", "Start playing straight away." },
+                     { "save-to", "Save the song to this folder just before quitting (for tests).", "folder" },
                      { "screenshot", "Save the window to this PNG file (after --quit-after, or 600 ms) and quit.", "file" },
                      { "quit-after", "Quit after this many milliseconds (for tests).", "ms" } });
-    cli.addPositionalArgument("files", "Audio files to open as tracks.", "[files...]");
+    cli.addPositionalArgument("files", "A song (a .musicbrew folder) to open, or audio files to add as tracks.", "[files...]");
     cli.process(app);
 
     for (const char* f : { "RedHatDisplay-Regular.ttf", "RedHatDisplay-Bold.ttf", "ShareTechMono-Regular.ttf" })
@@ -44,16 +45,22 @@ int main(int argc, char** argv)
     if (cli.isSet("demo")) controller.loadDemo();
     if (cli.isSet("demo-stems")) controller.loadStemsDemo();
     QList<QUrl> files;
-    for (const QString& f : cli.positionalArguments()) files.append(QUrl::fromLocalFile(QFileInfo(f).absoluteFilePath()));
+    for (const QString& f : cli.positionalArguments())
+    {
+        if (QFileInfo(f).isDir()) controller.openSong(QFileInfo(f).absoluteFilePath());
+        else files.append(QUrl::fromLocalFile(QFileInfo(f).absoluteFilePath()));
+    }
     if (!files.isEmpty()) controller.addAudioFiles(files);
     if (cli.isSet("play")) controller.setPlaying(true);
+    const QString saveTo = cli.value("save-to");
     if (cli.isSet("screenshot") || cli.isSet("quit-after"))
     {
         auto* window = qobject_cast<QQuickWindow*>(engine.rootObjects().first());
         const QString file = cli.value("screenshot");
         const int ms = cli.isSet("quit-after") ? cli.value("quit-after").toInt() : 600;
-        QTimer::singleShot(ms, &app, [window, file, &app, &controller] {
-            const bool ok = file.isEmpty() || (window != nullptr && window->grabWindow().save(file));
+        QTimer::singleShot(ms, &app, [window, file, saveTo, &app, &controller] {
+            bool ok = file.isEmpty() || (window != nullptr && window->grabWindow().save(file));
+            if (!saveTo.isEmpty()) ok = controller.saveTo(saveTo) && ok;
             qInfo().noquote() << controller.audioStatus();
             app.exit(ok ? 0 : 2);
         });
