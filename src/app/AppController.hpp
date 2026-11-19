@@ -2,10 +2,12 @@
 #pragma once
 
 #include "../audio/PipeWireOutput.hpp"
-#include "../engine/Engine.hpp"
+#include "../engine/Session.hpp"
 #include <QObject>
 #include <QString>
 #include <QTimer>
+#include <QUrl>
+#include <QVariantList>
 
 class AppController : public QObject
 {
@@ -20,6 +22,10 @@ class AppController : public QObject
     Q_PROPERTY(double levelRight READ levelRight NOTIFY tick)
     Q_PROPERTY(QString audioStatus READ audioStatus NOTIFY tick)
     Q_PROPERTY(bool audioOk READ audioOk NOTIFY tick)
+    Q_PROPERTY(bool metronome READ metronome WRITE setMetronome NOTIFY metronomeChanged)
+    Q_PROPERTY(QVariantList tracks READ tracks NOTIFY tracksChanged)
+    Q_PROPERTY(QVariantList trackLevels READ trackLevels NOTIFY tick)
+    Q_PROPERTY(QString message READ message NOTIFY messageChanged)
     Q_PROPERTY(bool dark READ dark WRITE setDark NOTIFY darkChanged)
     Q_PROPERTY(bool touch READ touch WRITE setTouch NOTIFY touchChanged)
 
@@ -31,7 +37,7 @@ public:
     void setPlaying(bool p);
     bool recordArmed() const { return armed; }
     void setRecordArmed(bool a);
-    double tempo() const { return engine.getTempo(); }
+    double tempo() const { return session.tempo; }
     void setTempo(double bpm);
     double volume() const { return engine.getVolume(); }
     void setVolume(double v);
@@ -46,6 +52,19 @@ public:
     bool touch() const { return isTouch; }
     void setTouch(bool t);
 
+    bool metronome() const { return engine.getMetronome(); }
+    void setMetronome(bool on);
+    QVariantList tracks() const { return trackList; }
+    QVariantList trackLevels() const { return levels; }
+    QString message() const { return msg; }
+
+    // Adds one track per audio file (WAV, FLAC, OGG, MP3), starting at bar 1.
+    Q_INVOKABLE void addAudioFiles(const QList<QUrl>& files);
+    Q_INVOKABLE void loadDemo();
+    Q_INVOKABLE void removeTrack(int index);
+    Q_INVOKABLE void setTrackVolume(int index, double v);
+    Q_INVOKABLE void setTrackMute(int index, bool on);
+    Q_INVOKABLE void setTrackSolo(int index, bool on);
     Q_INVOKABLE void rewind() { engine.rewind(); }
     Q_INVOKABLE void togglePlay() { setPlaying(!playing()); }
 
@@ -54,12 +73,23 @@ signals:
     void recordArmedChanged();
     void tempoChanged();
     void volumeChanged();
+    void metronomeChanged();
+    void tracksChanged();
+    void messageChanged();
     void darkChanged();
     void touchChanged();
     void tick();
 
 private:
+    void sessionChanged();          // rebuilds the engine snapshot and the list the interface shows
+    bool addFile(const QString& path, const QString& kind, double startBeat, int repeatEveryBeats);
+    void say(const QString& text);
+
     musicbrew::Engine engine;
+    musicbrew::Session session;
+    QVariantList trackList, levels;
+    std::vector<double> trackLevel;
+    QString msg;
     musicbrew::PipeWireOutput output { engine };
     QTimer timer;
     double level[2] = { 0.0, 0.0 };

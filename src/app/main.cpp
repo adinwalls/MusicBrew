@@ -1,7 +1,8 @@
 // MusicBrew - application entry point.
-//   musicbrew [--no-audio] [--theme dark|light] [--touch] [--play] [--screenshot file.png] [--quit-after ms]
+//   musicbrew [audio files...] [--demo] [--no-audio] [--theme dark|light] [--touch] [--play] [--screenshot file.png] [--quit-after ms]
 #include "AppController.hpp"
 #include <QCommandLineParser>
+#include <QFileInfo>
 #include <QFontDatabase>
 #include <QGuiApplication>
 #include <QQmlApplicationEngine>
@@ -20,9 +21,11 @@ int main(int argc, char** argv)
     cli.addOptions({ { "no-audio", "Start without opening the audio output." },
                      { "theme", "Start in this theme: dark or light.", "name" },
                      { "touch", "Start in the touch profile." },
+                     { "demo", "Load the demo drum tracks." },
                      { "play", "Start playing straight away." },
                      { "screenshot", "Save the window to this PNG file (after --quit-after, or 600 ms) and quit.", "file" },
                      { "quit-after", "Quit after this many milliseconds (for tests).", "ms" } });
+    cli.addPositionalArgument("files", "Audio files to open as tracks.", "[files...]");
     cli.process(app);
 
     for (const char* f : { "RedHatDisplay-Regular.ttf", "RedHatDisplay-Bold.ttf", "ShareTechMono-Regular.ttf" })
@@ -37,6 +40,10 @@ int main(int argc, char** argv)
     engine.load(QUrl(QStringLiteral("qrc:/MusicBrew/Main.qml")));
     if (engine.rootObjects().isEmpty()) return 1;
 
+    if (cli.isSet("demo")) controller.loadDemo();
+    QList<QUrl> files;
+    for (const QString& f : cli.positionalArguments()) files.append(QUrl::fromLocalFile(QFileInfo(f).absoluteFilePath()));
+    if (!files.isEmpty()) controller.addAudioFiles(files);
     if (cli.isSet("play")) controller.setPlaying(true);
     if (cli.isSet("screenshot") || cli.isSet("quit-after"))
     {

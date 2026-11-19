@@ -17,6 +17,7 @@ Window {
     Shortcut { sequence: "Space"; onActivated: App.togglePlay() }
     Shortcut { sequence: "Return"; onActivated: App.rewind() }
     Shortcut { sequence: "R"; onActivated: App.recordArmed = !App.recordArmed }
+    Shortcut { sequence: "M"; onActivated: App.metronome = !App.metronome }
 
     SideStrip { id: leftStrip; anchors { left: parent.left; top: parent.top; bottom: parent.bottom } }
     SideStrip { id: rightStrip; rightSide: true; anchors { right: parent.right; top: parent.top; bottom: parent.bottom } }
@@ -40,7 +41,7 @@ Window {
                 anchors { left: parent.left; leftMargin: 20; verticalCenter: parent.verticalCenter }
                 spacing: 18
                 Column {
-                    width: 170; anchors.verticalCenter: parent.verticalCenter
+                    width: 140; anchors.verticalCenter: parent.verticalCenter
                     Text { text: "MusicBrew"; color: Theme.text; font.family: Theme.uiFont; font.pixelSize: 16; font.bold: true }
                     Text { text: "Untitled song"; color: Theme.subText; font.family: Theme.uiFont; font.pixelSize: 11 }
                 }
@@ -53,9 +54,10 @@ Window {
                         onClicked: App.togglePlay()
                     }
                     RecordButton { armed: App.recordArmed; recording: App.recordArmed && App.playing; onClicked: App.recordArmed = !App.recordArmed }
+                    RoundButton { name: App.metronome ? "Turn the metronome off" : "Turn the metronome on"; filled: false; lit: App.metronome; icon: "M8 21h8l-2.5-17h-3zM12 17L16 8"; onClicked: App.metronome = !App.metronome }
                 }
                 Rectangle {
-                    width: 330; height: 48; radius: 8; color: Theme.lcd; anchors.verticalCenter: parent.verticalCenter
+                    width: 290; height: 48; radius: 8; color: Theme.lcd; anchors.verticalCenter: parent.verticalCenter
                     border.width: 1; border.color: Theme.dark ? "#000000" : "#00000000"
                     Rectangle {   // recessed: shadow along the top edge, light catching the bottom lip
                         anchors { fill: parent; margins: 1 } radius: 7
@@ -94,24 +96,68 @@ Window {
         Rectangle {
             id: heads
             anchors { left: parent.left; top: bar.bottom; bottom: status.top }
-            width: 200; color: Theme.header
-            Rectangle { anchors.right: parent.right; width: 1; height: parent.height; color: Theme.border }
-            Text { x: 12; y: 8; text: "TRACKS"; color: Theme.label; font.family: Theme.uiFont; font.pixelSize: 11; font.bold: true; font.letterSpacing: 1.8 }
-            Text {
-                x: 12; y: 46; width: parent.width - 24; wrapMode: Text.WordWrap
-                text: "No tracks yet. Press play to hear the metronome and check your audio."
-                color: Theme.subText; font.family: Theme.uiFont; font.pixelSize: 12
+            width: 220; color: Theme.header; clip: true
+            Rectangle { anchors.right: parent.right; width: 1; height: parent.height; color: Theme.border; z: 2 }
+            Item {
+                id: headTop; width: parent.width; height: 30
+                Text { x: 12; anchors.verticalCenter: parent.verticalCenter; text: "TRACKS"; color: Theme.label; font.family: Theme.uiFont; font.pixelSize: 11; font.bold: true; font.letterSpacing: 1.8 }
+                Text { anchors { right: parent.right; rightMargin: 12; verticalCenter: parent.verticalCenter } text: App.tracks.length; color: Theme.label; font.family: Theme.uiFont; font.pixelSize: 11 }
+                Rectangle { anchors.bottom: parent.bottom; width: parent.width; height: 1; color: Theme.border }
+            }
+            Column {
+                y: 30 - lanes.contentY; width: parent.width - 1
+                Repeater {
+                    model: App.tracks
+                    TrackHeader { width: parent.width; index: model.index; track: modelData; level: App.trackLevels[model.index] || 0 }
+                }
+            }
+            Column {   // empty state and the two ways to get audio in
+                visible: App.tracks.length === 0
+                x: 12; y: 46; width: parent.width - 24; spacing: 12
+                Text {
+                    width: parent.width; wrapMode: Text.WordWrap
+                    text: "No tracks yet. Drop audio files anywhere on this window, or load the demo drums."
+                    color: Theme.subText; font.family: Theme.uiFont; font.pixelSize: 12
+                }
+                PillButton { text: "Load demo drums"; onClicked: App.loadDemo() }
             }
         }
         Rectangle {
             id: timeline
             anchors { left: heads.right; right: parent.right; top: bar.bottom; bottom: status.top }
             color: Theme.timeline; clip: true
+            Flickable {
+                id: lanes
+                anchors { fill: parent; topMargin: 30 }
+                contentWidth: width; contentHeight: Math.max(height, App.tracks.length * Theme.trackHeight)
+                boundsBehavior: Flickable.StopAtBounds; clip: true
+                Repeater {   // bar lines
+                    model: Math.max(0, Math.ceil(timeline.width / win.barWidth))
+                    Rectangle { x: index * win.barWidth; width: 1; height: lanes.contentHeight; color: Theme.grid }
+                }
+                Column {
+                    width: parent.width
+                    Repeater {
+                        model: App.tracks
+                        Item {
+                            id: lane
+                            width: lanes.width; height: Theme.trackHeight
+                            readonly property string kind: modelData.kind
+                            opacity: modelData.mute ? 0.45 : 1.0
+                            Rectangle { anchors.bottom: parent.bottom; width: parent.width; height: 1; color: Theme.border }
+                            Repeater {
+                                model: modelData.regions
+                                RegionItem { region: modelData; kind: lane.kind; barWidth: win.barWidth }
+                            }
+                        }
+                    }
+                }
+            }
             Rectangle { id: ruler; width: parent.width; height: 30; color: Theme.header }
             Repeater {
                 model: Math.max(0, Math.ceil(timeline.width / win.barWidth))
                 Item {
-                    x: index * win.barWidth; width: win.barWidth; height: timeline.height
+                    x: index * win.barWidth; width: win.barWidth; height: 30
                     Rectangle { width: 1; height: parent.height; color: Theme.grid }
                     Text { x: 6; y: 8; text: index + 1; color: index < 16 ? Theme.subText : Theme.label; font.family: Theme.uiFont; font.pixelSize: 11 }
                 }
@@ -121,12 +167,14 @@ Window {
                 y: 31; width: parent.width; height: 10
                 gradient: Gradient { GradientStop { position: 0; color: Theme.dark ? "#66000000" : "#22000000" } GradientStop { position: 1; color: "#00000000" } }
             }
-            Rectangle {   // the 16-bar cycle
-                x: 0; y: 26; width: 16 * win.barWidth; height: 4; color: Theme.accent; opacity: 0.55
-            }
-            Rectangle {   // playhead
-                x: App.positionBeats / 4 * win.barWidth; width: 2; height: parent.height; color: Theme.accent
-            }
+            Rectangle { x: 0; y: 26; width: 16 * win.barWidth; height: 4; color: Theme.accent; opacity: 0.55 }   // the 16-bar cycle
+            Rectangle { x: 16 * win.barWidth; y: 30; width: Math.max(0, parent.width - x); height: parent.height; color: Theme.dark ? "#55000000" : "#18000000" }   // beyond the cycle
+            Rectangle { x: App.positionBeats / 4 * win.barWidth; width: 2; height: parent.height; color: Theme.accent }   // playhead
+        }
+        DropArea {
+            anchors.fill: parent
+            onDropped: (drop) => { if (drop.hasUrls) App.addAudioFiles(drop.urls) }
+            Rectangle { anchors.fill: parent; visible: parent.containsDrag; color: "transparent"; border.width: 3; border.color: Theme.accent }
         }
 
         // ---------------- status bar ----------------
@@ -161,8 +209,12 @@ Window {
                     Text { text: App.audioStatus; color: Theme.text; font.family: Theme.uiFont; font.pixelSize: 13 }
                 }
                 Text {
+                    anchors.right: parent.right; visible: App.message.length > 0
+                    text: App.message; color: Theme.text; font.family: Theme.uiFont; font.pixelSize: 12
+                }
+                Text {
                     anchors.right: parent.right
-                    text: "Space: play or stop   Enter: go to start   R: arm recording"
+                    text: "Space: play or stop   Enter: go to start   M: metronome   R: arm recording"
                     color: Theme.subText; font.family: Theme.uiFont; font.pixelSize: 11
                 }
             }

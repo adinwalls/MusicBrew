@@ -1,0 +1,28 @@
+// MusicBrew - an audio clip held in memory: stereo, at the engine's sample rate, never changed
+// once created, so the audio thread can read it without locks.
+#pragma once
+
+#include <memory>
+#include <string>
+#include <vector>
+
+namespace musicbrew
+{
+
+struct AudioClip
+{
+    std::vector<float> left, right;
+    double sampleRate = 48000.0;
+    std::string name;
+
+    long frames() const { return (long) left.size(); }
+
+    // Loudest sample in each of `count` equal slices, for drawing the waveform.
+    std::vector<float> peaks(int count) const;
+
+    // Reads WAV, FLAC, OGG or MP3 and converts it to stereo at `engineRate`.
+    // Returns nullptr and fills `error` if the file cannot be read. Never call on the audio thread.
+    static std::shared_ptr<const AudioClip> load(const std::string& path, double engineRate, std::string& error);
+};
+
+} // namespace musicbrew

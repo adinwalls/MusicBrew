@@ -111,6 +111,7 @@ bool PipeWireOutput::start(int sampleRate, int bufferFrames)
     { err = "Could not connect to PipeWire. Is it running?"; stop(); return false; }
     if (pw_thread_loop_start(impl->loop) < 0) { err = "Could not start the PipeWire loop."; stop(); return false; }
     isRunning.store(true);
+    engine.setAudioRunning(true);
     err.clear();
     return true;
 }
@@ -119,6 +120,7 @@ void PipeWireOutput::stop()
 {
     if (impl == nullptr) return;
     if (impl->loop != nullptr) pw_thread_loop_stop(impl->loop);
+    engine.setAudioRunning(false);
     if (impl->stream != nullptr) pw_stream_destroy(impl->stream);
     if (impl->loop != nullptr) pw_thread_loop_destroy(impl->loop);
     delete impl;

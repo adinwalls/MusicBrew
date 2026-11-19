@@ -17,6 +17,8 @@ QtObject {
     readonly property int barHeight: Math.round(72 * unit)
     readonly property int buttonSize: Math.round(46 * unit)
     readonly property int radius: dark ? 10 : 6
+    readonly property int trackHeight: Math.round(72 * unit)
+    readonly property int smallButton: Math.round(24 * unit)
 
     readonly property color window: dark ? "#13201C" : "#E7E6E1"
     readonly property color barTop: dark ? "#9a552b" : "#F7F6F2"
@@ -43,5 +45,7 @@ QtObject {
     readonly property color stripLight: dark ? "#cf7d45" : "#ecdcbf"
     readonly property color stripDark: dark ? "#8f4c26" : "#d9c29b"
     readonly property color stripGrain: dark ? "#305a2c14" : "#308a6a3c"
+    readonly property color drumRegion: dark ? "#c9773f" : "#E0582A"
+    readonly property color audioRegion: dark ? "#3a9a86" : "#3F7FD6"
     readonly property color meterOff: dark ? "#33808080" : "#40808080"
 }
