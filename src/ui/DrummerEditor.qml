@@ -69,15 +69,22 @@ Rectangle {
                 clip: true; spacing: 6; boundsBehavior: Flickable.StopAtBounds
                 model: App.drummers
                 currentIndex: App.drummer
-                snapMode: ListView.SnapToItem
-                // keep the chosen drummer in view, with whole cards showing
-                function reveal() { if (currentIndex >= 0) positionViewAtIndex(Math.max(0, currentIndex - 1), ListView.Beginning) }
+                // Free scrolling (snapping to whole cards made the end of the list spring back). The chosen
+                // drummer is brought into view only when the choice changes, never while you scroll.
+                function reveal() { if (currentIndex >= 0) positionViewAtIndex(currentIndex, ListView.Contain) }
                 onCurrentIndexChanged: Qt.callLater(reveal)
-                onCountChanged: Qt.callLater(reveal)
+                Component.onCompleted: Qt.callLater(reveal)
+                Rectangle {   // scroll bar: shows there are more drummers above or below
+                    visible: drummerList.visibleArea.heightRatio < 1
+                    anchors.right: parent.right; width: 4; radius: 2; z: 5
+                    y: drummerList.visibleArea.yPosition * drummerList.height
+                    height: Math.max(18, drummerList.visibleArea.heightRatio * drummerList.height)
+                    color: Theme.accent; opacity: drummerList.moving ? 0.9 : 0.45
+                }
                 delegate: Rectangle {
                     readonly property bool current: index === App.drummer
                     readonly property bool fits: modelData.count > 0
-                    width: drummerList.width; height: Math.round(44 * root.u); radius: Theme.radius
+                    width: drummerList.width - 8; height: Math.round(44 * root.u); radius: Theme.radius
                     color: current ? (Theme.dark ? "#2a3a2a" : "#FFF3EA") : "transparent"
                     opacity: fits || current ? 1 : 0.4
                     border.width: current ? 2 : 1; border.color: current ? Theme.accent : Theme.border
