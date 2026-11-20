@@ -14,7 +14,7 @@ sudo apt install build-essential cmake ninja-build pkg-config \
 ## 2. Get the code and build
 
 ```bash
-git clone --recursive https://github.com/adinwalls/MusicBrew.git
+git clone --recursive https://github.com/adinwalls/MusicBrew.git   # already cloned? run: git submodule update --init --recursive
 cd MusicBrew
 cmake -S . -B build -G Ninja
 cmake --build build
@@ -59,6 +59,21 @@ To force a display type: `QT_QPA_PLATFORM=wayland build/musicbrew` or `QT_QPA_PL
 
 Known limits for now: one style (rock); one Drummer region covering the 16-bar cycle;
 audio files do not follow the tempo.
+
+## Effects: VoxBrew
+
+Select an audio track and the **Effects** rack appears under the timeline. Click **+ VoxBrew** to put the harmonizer
+on that track.
+
+- **Song key** first: set the key and scale of the song. **Sound** steps through VoxBrew's presets (they keep your key).
+- **Harmony voices**: up to four, each a number of scale steps from what is sung (3rd up, 5th up, octave down...).
+  Click a number to switch voices on or off. **Tonic drone** holds the root of the key.
+- **Mix** (Dry, Lead, Harmony, Spread, Output), **Character**, **Mangle** and **Echo** are VoxBrew's own controls.
+- The display at the top right shows the note being sung and the notes the voices are singing.
+- The lamp on the rack slot switches the effect off and on; × removes it.
+- VoxBrew's delay (about 35 ms) is made up automatically, so the track stays in time.
+- Not yet: the MIDI-played voices and the written-notes mode (MusicBrew has no MIDI tracks), and hearing it live
+  while you sing. It works on a recorded or imported vocal.
 
 ## Recording
 
@@ -125,6 +140,7 @@ build/engine-test   # timing, regions, loop, faders, mute/solo, drum sampler, th
 ```
 src/engine/Engine.hpp        transport, track mixer, metronome; the real-time code (no allocation, locks or I/O)
 src/engine/Session.hpp       the song as the interface edits it; turned into an immutable snapshot for the audio thread
+src/engine/Insert.hpp         an effect on a track; VoxInsert.* is VoxBrew built in (engines/vox-brew)
 src/engine/Analog.*          the analog path: console and tape per channel, the bus, the Space reverb
 src/engine/analog/           the Airwindows effects it is built from (vendor/airwindows/, unmodified)
 src/engine/DrumKit.*         drum kits (velocity layers, round robins) and drum patterns

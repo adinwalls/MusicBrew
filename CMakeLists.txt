@@ -19,7 +19,8 @@ qt_standard_project_setup()
 # The DSP that comes from Airwindows (MIT, compiled unmodified, warnings off) and SpaceBrew's engine.
 file(GLOB MB_SPACE_SOURCES engines/space-brew/src/spaces/*.cpp)
 file(GLOB MB_ANALOG_SOURCES src/engine/analog/*.cpp)
-add_library(mbdsp STATIC ${MB_SPACE_SOURCES} ${MB_ANALOG_SOURCES} src/engine/Analog.cpp)
+file(GLOB MB_VOX_SOURCES engines/vox-brew/src/dsp/*.cpp)
+add_library(mbdsp STATIC ${MB_SPACE_SOURCES} ${MB_ANALOG_SOURCES} ${MB_VOX_SOURCES} src/engine/Analog.cpp src/engine/VoxInsert.cpp)
 target_compile_options(mbdsp PRIVATE -w)
 set_target_properties(mbdsp PROPERTIES AUTOMOC OFF POSITION_INDEPENDENT_CODE ON)
 
@@ -33,7 +34,7 @@ qt_add_executable(musicbrew
     src/engine/Engine.hpp src/engine/Session.hpp)
 
 set(MB_QML Main.qml Theme.qml SideStrip.qml RoundButton.qml RecordButton.qml Knob.qml LevelMeter.qml Segment.qml
-    TrackHeader.qml SmallToggle.qml RegionItem.qml PillButton.qml DrummerEditor.qml SongMenu.qml MixerView.qml Fader.qml VuMeter.qml TapeReels.qml MiniKnob.qml DriveTube.qml)
+    TrackHeader.qml SmallToggle.qml RegionItem.qml PillButton.qml DrummerEditor.qml SongMenu.qml MixerView.qml Fader.qml VuMeter.qml TapeReels.qml MiniKnob.qml DriveTube.qml EffectRack.qml)
 set(MB_QML_FILES "")
 foreach(f ${MB_QML})
     set_source_files_properties(src/ui/${f} PROPERTIES QT_RESOURCE_ALIAS ${f})

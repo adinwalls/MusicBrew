@@ -172,6 +172,115 @@ void AppController::finishTake()
                                                                          clip->path.empty() ? QStringLiteral(" (could not write the take to disk, so it will not be saved)") : QString()));
 }
 
+// ---------------- effects ----------------
+
+musicbrew::Track* AppController::effectTrack()
+{
+    if (selected < 0 || selected >= (int) session.tracks.size()) return nullptr;
+    auto& t = session.tracks[(size_t) selected];
+    return t.groove < 0 && !t.kit ? &t : nullptr;       // audio tracks
+}
+musicbrew::VoxInsert* AppController::vox() const
+{
+    auto* t = effectTrack();
+    return t && t->insert ? dynamic_cast<musicbrew::VoxInsert*>(t->insert.get()) : nullptr;
+}
+bool AppController::effectsShown() const { return effectTrack() != nullptr; }
+
+QVariantMap AppController::effect() const
+{
+    auto* v = vox();
+    if (!v) return {};
+    QVariantList values;
+    for (int i = 0; i < v->numParams(); ++i) values.append((double) v->param(i));
+    return { { "type", "voxbrew" }, { "name", "VoxBrew" }, { "enabled", v->enabled.load() }, { "values", values } };
+}
+
+QVariantList AppController::effectSpecs() const
+{
+    QVariantList out;
+    for (int i = 0; i < voxbrew::pCount; ++i)
+    {
+        const auto& s = voxbrew::kSpecs[i];
+        out.append(QVariantMap { { "name", QString::fromUtf8(s.name) }, { "short", QString::fromUtf8(s.shortName) }, { "min", s.min }, { "max", s.max },
+                                 { "def", s.def }, { "unit", QString::fromUtf8(s.unit) }, { "kind", (int) s.kind }, { "help", QString::fromUtf8(s.description) } });
+    }
+    return out;
+}
+
+QStringList AppController::effectPresets() const
+{
+    QStringList out;
+    for (int i = 0; i < voxbrew::kNumPresets; ++i) out << QString::fromUtf8(voxbrew::kPresets[i].name);
+    return out;
+}
+
+QString AppController::effectText(int param, double value) const
+{
+    if (param < 0 || param >= voxbrew::pCount) return {};
+    const auto& s = voxbrew::kSpecs[param];
+    char buf[64];
+    if (s.kind == voxbrew::kChoice) { voxbrew::choiceLabel(param, (int) std::lround(value), buf, sizeof buf); QString t = QString::fromUtf8(buf); const int colon = t.indexOf(": "); return colon >= 0 ? t.mid(colon + 2) : t; }
+    if (s.kind == voxbrew::kBool) return value > 0.5 ? QStringLiteral("On") : QStringLiteral("Off");
+    if (s.kind == voxbrew::kInt) return QString::number((int) std::lround(value));
+    const QString unit = QString::fromUtf8(s.unit);
+    if (unit == "dB") return value <= -59.9 ? QStringLiteral("Off") : QStringLiteral("%1 dB").arg(value, 0, 'f', 1);
+    if (unit == "st") return QStringLiteral("%1 st").arg(value, 0, 'f', 1);
+    return QStringLiteral("%1 %2").arg(std::lround(value)).arg(unit).trimmed();
+}
+
+QString AppController::effectReadout() const
+{
+    auto* v = vox();
+    if (!v) return {};
+    auto name = [](float midi) { char b[16]; voxbrew::noteName((int) std::lround(midi), b, sizeof b); return QString::fromLatin1(b); };
+    const float in = v->inputNote();
+    QStringList voices;
+    for (int i = 1; i < voxbrew::Harmonizer::kNumVoices; ++i) if (v->voiceNote(i) > 1.0f) voices << name(v->voiceNote(i));
+    return in > 1.0f ? QStringLiteral("You %1   Voices %2").arg(name(in), voices.isEmpty() ? QStringLiteral("—") : voices.join(' ')) : QStringLiteral("Listening…");
+}
+
+void AppController::addEffect(const QString& type)
+{
+    auto* t = effectTrack();
+    if (!t || t->insert || type != QLatin1String("voxbrew")) return;
+    t->insert = std::make_shared<musicbrew::VoxInsert>(engine.sampleRate());
+    sessionChanged();
+    emit effectChanged();
+    say(QStringLiteral("VoxBrew added to “%1”. Set the key of the song first.").arg(QString::fromStdString(t->name)));
+}
+
+void AppController::removeEffect()
+{
+    auto* t = effectTrack();
+    if (!t || !t->insert) return;
+    t->insert.reset();
+    sessionChanged();
+    emit effectChanged();
+}
+
+void AppController::setEffectEnabled(bool on)
+{
+    auto* v = vox();
+    if (!v || v->enabled.load() == on) return;
+    v->enabled.store(on); markChanged(); emit effectChanged();
+}
+
+void AppController::setEffectParam(int param, double value)
+{
+    auto* v = vox();
+    if (!v) return;
+    v->setParam(param, (float) value); markChanged(); emit effectChanged();
+}
+
+void AppController::loadEffectPreset(int index)
+{
+    auto* v = vox();
+    if (!v) return;
+    v->loadPreset(index); markChanged(); emit effectChanged();
+    say(QStringLiteral("VoxBrew: %1.").arg(effectPresets().value(index)));
+}
+
 // ---------------- mixer ----------------
 
 void AppController::setTrackValue(int index, const char* key, double v, std::atomic<float> musicbrew::TrackShared::* field, double lo)
@@ -293,9 +402,11 @@ void AppController::sessionChanged()
                                        { "solo", t.shared->solo.load() }, { "regions", regions },
                                        { "pan", (double) t.shared->pan.load() }, { "send", (double) t.shared->send.load() }, { "tape", (double) t.shared->tape.load() },
                                        { "drive", (double) t.shared->drive.load() }, { "drummer", t.groove >= 0 },
+                                       { "effect", t.insert ? QString::fromLatin1(t.insert->type()) : QString() },
                                        { "kitName", t.kit ? QString::fromStdString(t.kit->name) : QString() }, { "kit", kit } });
     }
     if (selected >= (int) session.tracks.size()) { selected = (int) session.tracks.size() - 1; emit selectedTrackChanged(); emit drummerChanged(); }
+    emit effectChanged();
     emit tracksChanged();
 }
 
@@ -335,6 +446,7 @@ void AppController::setSelectedTrack(int index)
     selected = index;
     emit selectedTrackChanged();
     emit drummerChanged();
+    emit effectChanged();
 }
 
 void AppController::loadDemo() { addDrummer(-1); }
@@ -508,6 +620,12 @@ bool AppController::saveTo(const QString& folder)
             regions.append(QJsonObject { { "file", file }, { "startBeat", r.startBeat } });
         }
         if (!regions.isEmpty()) o["regions"] = regions;
+        if (auto* v = dynamic_cast<musicbrew::VoxInsert*>(t.insert.get()))
+        {
+            QJsonObject params;
+            for (int i = 0; i < voxbrew::pCount; ++i) if (voxbrew::kSpecs[i].kind != voxbrew::kOutput) params[QString::fromLatin1(voxbrew::kSpecs[i].symbol)] = (double) v->param(i);
+            o["effects"] = QJsonArray { QJsonObject { { "type", "voxbrew" }, { "enabled", v->enabled.load() }, { "params", params } } };
+        }
         if (t.groove >= 0 && library && t.drums)
         {
             QJsonArray kitLevels, kitMutes;
@@ -579,6 +697,17 @@ void AppController::openSong(const QString& path)
                     if (!clips[file]) problems << QStringLiteral("%1 (%2)").arg(file, QString::fromStdString(error));
                 }
                 if (clips[file]) t.regions.push_back({ clips[file], std::max(0.0, r.value("startBeat").toDouble()) });
+            }
+            for (const auto& ev : o.value("effects").toArray())
+            {
+                const QJsonObject e = ev.toObject();
+                if (e.value("type").toString() != QLatin1String("voxbrew") || t.insert) continue;
+                auto v = std::make_shared<musicbrew::VoxInsert>(engine.sampleRate());
+                const QJsonObject params = e.value("params").toObject();
+                for (int i = 0; i < voxbrew::pCount; ++i)
+                    if (params.contains(QLatin1String(voxbrew::kSpecs[i].symbol))) v->setParam(i, (float) params.value(QLatin1String(voxbrew::kSpecs[i].symbol)).toDouble());
+                v->enabled.store(e.value("enabled").toBool(true));
+                t.insert = v;
             }
             if (o.contains("drummer"))
             {

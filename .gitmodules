@@ -1,3 +1,6 @@
 [submodule "engines/space-brew"]
 	path = engines/space-brew
 	url = https://github.com/adinwalls/space-brew
+[submodule "engines/vox-brew"]
+	path = engines/vox-brew
+	url = https://github.com/adinwalls/vocal-synth

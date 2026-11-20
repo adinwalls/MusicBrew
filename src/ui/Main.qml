@@ -247,11 +247,13 @@ Window {
             Rectangle { anchors.fill: parent; visible: parent.containsDrag; color: "transparent"; border.width: 3; border.color: Theme.accent }
         }
 
-        DrummerEditor {
+        Item {   // the bottom editor: the Drummer for a Drummer track, the effect rack for an audio track
             id: editor
             anchors { left: parent.left; right: parent.right; bottom: status.top }
-            height: App.drummerShown ? Math.round(250 * Theme.unit) : 0
+            height: App.drummerShown ? Math.round(250 * Theme.unit) : App.effectsShown ? Math.round(210 * Theme.unit) : 0
             visible: height > 0 && !win.mixer
+            DrummerEditor { anchors.fill: parent; visible: App.drummerShown }
+            EffectRack { anchors.fill: parent; visible: App.effectsShown && !App.drummerShown }
         }
 
         // ---------------- status bar ----------------

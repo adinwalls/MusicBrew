@@ -1,6 +1,7 @@
 // MusicBrew engine tests: timing, track playback, the cycle, mixing, and safe snapshot hand-over.
 #include "../src/engine/Session.hpp"
 #include "../src/engine/Drummer.hpp"
+#include "../src/engine/VoxInsert.hpp"
 #include <sndfile.h>
 #include <cstdio>
 #include <map>
@@ -431,6 +432,39 @@ int main()
         const double wet = level(false, 0, 0.8f, 0, &tail); level(false, 0, 0, 0, &dryTail);
         double tailEnergy = 0, dryEnergy = 0; for (size_t i = 4800; i < 24000; ++i) { tailEnergy += (double) tail[i] * tail[i]; dryEnergy += (double) dryTail[i] * dryTail[i]; }
         check(wet > clean && tailEnergy > 1e-3 && dryEnergy < 1e-9, "the Space send adds reverb that rings on after stop");
+    }
+
+    {   // ---- VoxBrew as a track effect ----
+        // a sung-like tone: a sawtooth at A3 with a little vibrato, two seconds
+        auto voice = std::make_shared<AudioClip>(); voice->left.assign(144000, 0.0f); voice->right.assign(144000, 0.0f);   // starts after a quarter second of silence
+        double ph = 0; for (size_t i = 12000; i < 144000; ++i) { const double f = 220.0 * (1.0 + 0.004 * std::sin(2 * M_PI * 5.0 * i / sr)); ph += f / sr; ph -= std::floor(ph); voice->left[i] = voice->right[i] = (float) (0.3 * (2.0 * ph - 1.0)); }
+        auto energyAt = [&](const std::vector<float>& x, double hz) { double a = 0, b = 0; for (size_t i = 48000; i < 86400; ++i) { a += x[i] * std::sin(2 * M_PI * hz * i / sr); b += x[i] * std::cos(2 * M_PI * hz * i / sr); } return std::sqrt(a * a + b * b) / 38400.0; };
+        auto render = [&](std::shared_ptr<VoxInsert> fx, std::vector<float>& L, std::vector<float>& R) {
+            Session s; s.tempo = 120.0;
+            Track t; t.regions.push_back({ voice, 0.0 }); t.insert = fx; s.tracks.push_back(std::move(t));
+            Engine e; e.prepare(sr); e.setMetronome(false); e.publish(s.makeSnapshot(sr));
+            std::vector<float> a, b; run(e, a, b, 4800); e.setPlaying(true); run(e, L, R, 96000); };
+        std::vector<float> L, R, dryL, dryR;
+        render(nullptr, dryL, dryR);
+        auto fx = std::make_shared<VoxInsert>(sr);
+        fx->setParam(voxbrew::pKey, 9); fx->setParam(voxbrew::pScale, voxbrew::kMajor);          // A major
+        fx->setParam(voxbrew::pAutoVoices, 2); fx->setParam(voxbrew::pAuto1, 2); fx->setParam(voxbrew::pAuto2, 4);   // a third and a fifth up
+        render(fx, L, R);
+        bool finite = true; for (float v : L) finite = finite && std::isfinite(v);
+        const double third = 220.0 * std::pow(2.0, 4.0 / 12.0), fifth = 220.0 * std::pow(2.0, 7.0 / 12.0);
+        check(finite && fx->latency() > 0, "VoxBrew runs on a track and reports its latency");
+        check(energyAt(L, third) > 8 * energyAt(dryL, third) && energyAt(L, fifth) > 8 * energyAt(dryL, fifth), "singing A3 in A major, it adds the third (C#4) and the fifth (E4)");
+        check(energyAt(L, 220.0) > 0.3 * energyAt(dryL, 220.0), "and keeps the lead");
+        check(fx->inputNote() > 56.5f && fx->inputNote() < 57.5f, "it reads the sung note as A3");
+        // the latency is made up: the lead comes out in time with the untouched track
+        auto onset = [](const std::vector<float>& x) { for (size_t i = 0; i < x.size(); ++i) if (std::fabs(x[i]) > 0.03f) return (long) i; return -1L; };
+        if (std::labs(onset(L) - onset(dryL)) > 480) std::printf("      onset: original %ld, VoxBrew %ld (latency %d)\n", onset(dryL), onset(L), fx->latency());
+        check(std::labs(onset(L) - onset(dryL)) <= 480, "its delay is compensated: the voice starts in time with the original (within 10 ms)");
+        fx->enabled.store(false); render(fx, L, R);
+        double diff = 0; for (size_t i = 24000; i < 90000; ++i) diff = std::fmax(diff, std::fabs(L[i] - dryL[i]));
+        check(diff < 1e-6, "switched off, the track is untouched");
+        fx->loadPreset(1);
+        check(fx->param(voxbrew::pMode) == (float) voxbrew::kModeAuto && fx->param(voxbrew::pKey) == 9.0f, "a preset keeps the song's key, and the voices follow the singer (no MIDI yet)");
     }
 
     {   // ---- file loading: a 44.1 kHz mono WAV becomes 48 kHz stereo of the right length ----

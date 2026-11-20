@@ -113,6 +113,12 @@ Rectangle {
                         Fader { height: parent.height; value: modelData.volume; name: modelData.name + " level"; capColor: strip.tint; onMoved: (v) => App.setTrackVolume(index, v) }
                         Ladder { height: parent.height - Math.round(30 * Theme.unit); y: Math.round(15 * Theme.unit); level: App.trackLevels[index] || 0 }
                     }
+                    Rectangle {   // an effect on this track shows as a small lit tag above the name
+                        visible: modelData.effect.length > 0
+                        anchors { horizontalCenter: parent.horizontalCenter; bottom: label.top; bottomMargin: 1 }
+                        width: fxTag.width + 12; height: 13; radius: 3; color: Theme.dark ? "#2a4a6a" : "#3F7FD6"; z: 2
+                        Text { id: fxTag; anchors.centerIn: parent; text: modelData.effect === "voxbrew" ? "VOX" : "FX"; color: "#ffffff"; font.family: Theme.uiFont; font.pixelSize: 8; font.bold: true; font.letterSpacing: 1 }
+                    }
                     Rectangle {   // the name, written on a strip of masking tape
                         id: label
                         anchors { horizontalCenter: parent.horizontalCenter; bottom: parent.bottom; bottomMargin: 10 }

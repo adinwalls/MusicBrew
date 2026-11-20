@@ -10,6 +10,7 @@ Item {
     property string label: ""
     property string valueText: ""
     property color tint: Theme.accent
+    property int labelSize: 10
     signal moved(real newValue)
     readonly property real size: Math.round(22 * Theme.unit)
     readonly property real norm: Math.max(0, Math.min(1, value))
@@ -47,7 +48,7 @@ Item {
     Text {
         anchors { horizontalCenter: parent.horizontalCenter; bottom: parent.bottom }
         text: root.busy && root.valueText.length ? root.valueText : root.label
-        color: root.busy ? Theme.accent : Theme.text; font.family: Theme.uiFont; font.pixelSize: 10; font.bold: true
+        color: root.busy ? Theme.accent : Theme.text; font.family: Theme.uiFont; font.pixelSize: root.labelSize; font.bold: true
     }
     HoverHandler { id: hover }
     DragHandler {

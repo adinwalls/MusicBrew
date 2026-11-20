@@ -3,6 +3,7 @@
 
 #include "../audio/PipeWireOutput.hpp"
 #include "../engine/Session.hpp"
+#include "../engine/VoxInsert.hpp"
 #include <QObject>
 #include <QString>
 #include <QStringList>
@@ -22,6 +23,12 @@ class AppController : public QObject
     Q_PROPERTY(double inputLevel READ inputLevel NOTIFY tick)
     Q_PROPERTY(int recordTrack READ recordTrack NOTIFY tick)
     Q_PROPERTY(double recordStartBeat READ recordStartBeat NOTIFY tick)
+    // The effect rack of the selected audio track. For now one built-in effect: VoxBrew.
+    Q_PROPERTY(bool effectsShown READ effectsShown NOTIFY effectChanged)        // an audio track is selected
+    Q_PROPERTY(QVariantMap effect READ effect NOTIFY effectChanged)             // {} or {type, name, enabled, values[]}
+    Q_PROPERTY(QVariantList effectSpecs READ effectSpecs CONSTANT)              // [{name, min, max, def, unit, kind}] by parameter number
+    Q_PROPERTY(QStringList effectPresets READ effectPresets CONSTANT)
+    Q_PROPERTY(QString effectReadout READ effectReadout NOTIFY tick)            // what is being sung and what the voices sing
     // The mixer's master section.
     Q_PROPERTY(bool analog READ analog WRITE setAnalog NOTIFY mixerChanged)
     Q_PROPERTY(double masterTape READ masterTape WRITE setMasterTape NOTIFY mixerChanged)
@@ -81,6 +88,11 @@ public:
 
     bool playing() const { return engine.isPlaying(); }
     void setPlaying(bool p);
+    bool effectsShown() const;
+    QVariantMap effect() const;
+    QVariantList effectSpecs() const;
+    QStringList effectPresets() const;
+    QString effectReadout() const;
     int recordState() const { return engine.isCountingIn() ? 1 : (engine.isRecording() || (taking && engine.isRecordArmed())) ? 2 : 0; }
     double inputLevel() const { return inLevel; }
     int recordTrack() const { return taking ? takeTrack : -1; }
@@ -178,6 +190,12 @@ public:
     Q_INVOKABLE void setTrackVolume(int index, double v);
     Q_INVOKABLE void setTrackMute(int index, bool on);
     Q_INVOKABLE void setTrackSolo(int index, bool on);
+    Q_INVOKABLE void addEffect(const QString& type);
+    Q_INVOKABLE void removeEffect();
+    Q_INVOKABLE void setEffectEnabled(bool on);
+    Q_INVOKABLE void setEffectParam(int param, double value);
+    Q_INVOKABLE void loadEffectPreset(int index);
+    Q_INVOKABLE QString effectText(int param, double value) const;   // "3rd up", "-3.0 dB", "A", ...
     Q_INVOKABLE void setTrackPan(int index, double v);
     Q_INVOKABLE void setTrackSend(int index, double v);
     Q_INVOKABLE void setTrackTape(int index, double v);
@@ -192,6 +210,7 @@ public:
 signals:
     void playingChanged();
     void mixerChanged();
+    void effectChanged();
     void tempoChanged();
     void volumeChanged();
     void metronomeChanged();
@@ -244,5 +263,8 @@ private:
     QVariantList heats;
     std::vector<double> trackHeat;
     void finishTake();
+    musicbrew::Track* effectTrack();
+    const musicbrew::Track* effectTrack() const { return const_cast<AppController*>(this)->effectTrack(); }
+    musicbrew::VoxInsert* vox() const;
     void setTrackValue(int index, const char* key, double v, std::atomic<float> musicbrew::TrackShared::* field, double lo);
 };

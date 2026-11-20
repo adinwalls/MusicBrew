@@ -35,6 +35,7 @@ struct Track
     // A Drummer track: which groove it plays and where its pad is (groove -1: plays its regions as they are).
     int groove = -1;
     double loudness = 0.5, complexity = 0.5;
+    std::shared_ptr<Insert> insert;   // an effect on the track (VoxBrew), or none
     bool percussion = false;          // the drummer's shaker, cabasa or tambourine plays along
     DrummerStyle style;               // fills, swing, and half or double time
 };
@@ -53,6 +54,7 @@ struct Session
         {
             TrackRT rt;
             rt.shared = t.shared;
+            rt.insert = t.insert;
             for (const auto& r : t.regions)
             {
                 RegionRT x;
