@@ -246,7 +246,7 @@ Rectangle {
             Image {
                 width: armrest.height; height: armrest.width; anchors.centerIn: parent; rotation: -90
                 source: "qrc:/MusicBrew/textures/" + (Theme.dark ? "copper-left.png" : "ash-right.png")
-                sourceSize: Qt.size(armrest.height * 2, Math.round(armrest.height * 2 * 2048 / 96)); fillMode: Image.TileVertically
+                sourceSize: Qt.size(armrest.height * 2, Math.round(armrest.height * 2 * (Theme.dark ? 1024 : 1888) / 96)); fillMode: Image.TileVertically
             }
             Rectangle { anchors.fill: parent; gradient: Gradient { GradientStop { position: 0; color: "#40ffffff" } GradientStop { position: 0.25; color: "#00000000" } GradientStop { position: 1; color: "#55000000" } } }
         }

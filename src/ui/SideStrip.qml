@@ -1,6 +1,6 @@
 // A vertical strip at the window edge: a plank of ash (light theme) or aged, riveted copper (dark
-// theme). The material is a painted texture (tools/textures/make_textures.py); the lighting at the
-// edges and the rivets are drawn on top.
+// theme). The material is cut from photographs of real ash and real copper (tools/textures/); the
+// lighting at the edges and the rivets are drawn on top.
 import QtQuick
 import MusicBrew
 
@@ -13,7 +13,7 @@ Item {
     Image {
         anchors.fill: parent
         source: "qrc:/MusicBrew/textures/" + (Theme.dark ? "copper" : "ash") + (strip.rightSide ? "-right" : "-left") + ".png"
-        sourceSize: Qt.size(strip.width * 2, Math.round(strip.width * 2 * 2048 / 96))   // twice the strip's size, so it stays crisp
+        sourceSize: Qt.size(strip.width * 2, Math.round(strip.width * 2 * (Theme.dark ? 1024 : 1888) / 96))   // twice the strip's size, so it stays crisp
         fillMode: Image.TileVertically
         smooth: true
     }
