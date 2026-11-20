@@ -13,12 +13,25 @@ sudo apt install build-essential cmake ninja-build pkg-config \
 
 ## 2. Get the code and build
 
+First time:
+
 ```bash
-git clone --recursive https://github.com/adinwalls/MusicBrew.git   # already cloned? run: git submodule update --init --recursive
+git clone --recursive https://github.com/adinwalls/MusicBrew.git
 cd MusicBrew
 cmake -S . -B build -G Ninja
 cmake --build build
 ```
+
+**Every time you update** (three commands, in this order):
+
+```bash
+git pull
+git submodule update --init --recursive
+cmake --build build
+```
+
+The middle command fetches SpaceBrew and VoxBrew, which live in their own repositories and are linked into this one.
+If you forget it, the build stops and prints the command to run.
 
 ## 3. Run
 
@@ -149,7 +162,8 @@ src/engine/AudioClip.*       audio file loading (libsndfile) and conversion to t
 src/audio/PipeWireOutput.*   stereo output on PipeWire's real-time thread, and the input while recording
 src/app/                     main() and AppController, the bridge between the engine and the interface
 src/ui/*.qml                 the interface; Theme.qml holds every colour and size for both themes
-engines/space-brew/          SpaceBrew (git submodule), to be built in as the first effect
+engines/space-brew/          SpaceBrew (git submodule): the Space reverb
+engines/vox-brew/            VoxBrew (git submodule): the harmonizer effect
 resources/drummer/rock.txt   the Drummer's grooves: Adin's 218 kept auditions (tools/drummer/export_library.py)
 resources/kits/percussion/   shaker, cabasa and tambourine from Virtuosity Drums (Versilian Studios, CC0), tools/kits/build_percussion.py
 resources/kits/big-rusty/    Big Rusty Drums (Karoryfer Samples, CC0), packed by tools/kits/build_kit.py
