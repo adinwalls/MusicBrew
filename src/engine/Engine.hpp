@@ -28,6 +28,7 @@ struct TrackShared
     std::atomic<float> pan { 0.0f };       // -1 left .. 1 right
     std::atomic<float> send { 0.0f };      // 0..1 fader-law send to the Space reverb
     std::atomic<float> tape { 0.0f };      // 0: no tape; up to 1: driven hard
+    std::atomic<float> drive { 0.0f };     // 0: no saturator; up to 1: pushed 18 dB into it
     std::unique_ptr<ChannelStrip> strip;   // the analog channel; without one the track is mixed clean
     float smoothed = 0.0f;                 // audio thread only
     float panL = 1.0f, panR = 1.0f;        // audio thread only (smoothed pan gains)
@@ -132,6 +133,9 @@ public:
     bool hasMasterStrip() const noexcept { return masterStrip != nullptr; }
     std::atomic<bool> analog { true };            // console and tape on (off: a clean digital mix, for comparing)
     std::atomic<float> masterTape { 0.3f };       // 0..1
+    std::atomic<float> masterDrive { 0.0f };      // 0..1: the saturator on the whole mix
+    std::atomic<int> driveModel { kDriveTube };   // which saturator every Drive knob uses
+    float takeMasterHeat() noexcept { return masterStrip && masterStrip->drive ? masterStrip->drive->takeHeat() : 0.0f; }
     std::atomic<int> spacePreset { 7 };           // SpaceBrew factory preset for the shared reverb
     std::atomic<float> spaceReturn { 0.8f };      // fader-law level of the reverb in the mix
 
@@ -276,6 +280,8 @@ public:
             if (analogNow)
             {
                 float* out[2] = { left, right };
+                const float drive = masterDrive.load(std::memory_order_relaxed);
+                if (drive > 0.001f) m.drive->process(left, right, frames, drive, driveModel.load(std::memory_order_relaxed), sr);
                 const float tape = masterTape.load(std::memory_order_relaxed);
                 if (tape > 0.001f)
                 {
@@ -347,6 +353,12 @@ private:
                 const float* cr = r.clip->right.data() + (a - r.start);
                 float* dl = scratchL + (a - pos); float* dr = scratchR + (a - pos);
                 for (int64_t i = 0; i < b - a; ++i) { dl[i] += cl[i]; dr[i] += cr[i]; }
+            }
+            // Drive sits before the fader, so the fader does not change how hard the saturator is pushed.
+            if (analogNow && sh.strip)
+            {
+                const float drive = sh.drive.load(std::memory_order_relaxed);
+                if (drive > 0.001f) sh.strip->drive->process(scratchL, scratchR, n, drive, driveModel.load(std::memory_order_relaxed), sr);
             }
             const float angle = (std::clamp(sh.pan.load(std::memory_order_relaxed), -1.0f, 1.0f) + 1.0f) * 0.25f * (float) M_PI;
             const float panLt = std::cos(angle) * (float) M_SQRT2, panRt = std::sin(angle) * (float) M_SQRT2;   // equal power, unity in the centre

@@ -87,6 +87,12 @@ Press the mixer button (the three faders beside the metronome) or **X**.
 - **Master:** two VU meters (0 VU is about -10 dBFS), the **Analog** switch (console and tape in, or a clean digital
   mix, for comparing), the tape machine with its *Tape* amount, the **Space** display (step through SpaceBrew's 27
   settings with the arrows, with your note about each) and its *Return* level, and the master fader.
+- **Drive** (new): a saturator you push the sound into. On each channel it is the small knob beside *Tape*, with a
+  light that goes green (clean), yellow (starting to saturate), orange (audible), red (strong). On the master it is
+  the knob beside the glowing valve, which follows the same colours. Turning Drive up adds colour, not loudness:
+  the level is matched automatically. Off by default everywhere (master Tape stays on at 30%).
+  **Drive type** (master section) chooses the saturator every Drive knob uses, so you can audition them on your
+  own material: Tube (Airwindows Tube2), Console N / A / S (Channel9's three consoles) and Density (Density2).
 - **What "Analog" is:** every channel runs through an Airwindows Console8 channel and the mix through the Console8
   bus, which is what gives the glue as tracks add up; ToTape8 is the tape. All by Chris Johnson (MIT).
 - Mixer settings are saved with the song.

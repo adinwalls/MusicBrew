@@ -25,6 +25,11 @@ class AppController : public QObject
     // The mixer's master section.
     Q_PROPERTY(bool analog READ analog WRITE setAnalog NOTIFY mixerChanged)
     Q_PROPERTY(double masterTape READ masterTape WRITE setMasterTape NOTIFY mixerChanged)
+    Q_PROPERTY(double masterDrive READ masterDrive WRITE setMasterDrive NOTIFY mixerChanged)
+    Q_PROPERTY(int driveModel READ driveModel WRITE setDriveModel NOTIFY mixerChanged)
+    Q_PROPERTY(QStringList driveModels READ driveModels CONSTANT)
+    Q_PROPERTY(double masterHeat READ masterHeat NOTIFY tick)            // estimated distortion, percent
+    Q_PROPERTY(QVariantList trackHeats READ trackHeats NOTIFY tick)
     Q_PROPERTY(double spaceReturn READ spaceReturn WRITE setSpaceReturn NOTIFY mixerChanged)
     Q_PROPERTY(int spacePreset READ spacePreset WRITE setSpacePreset NOTIFY mixerChanged)
     Q_PROPERTY(QVariantList spacePresets READ spacePresets CONSTANT)   // [{name, space, setting, use}]
@@ -84,6 +89,13 @@ public:
     void setAnalog(bool on);
     double masterTape() const { return engine.masterTape.load(); }
     void setMasterTape(double v);
+    double masterDrive() const { return engine.masterDrive.load(); }
+    void setMasterDrive(double v);
+    int driveModel() const { return engine.driveModel.load(); }
+    void setDriveModel(int m);
+    QStringList driveModels() const;
+    double masterHeat() const { return mHeat; }
+    QVariantList trackHeats() const { return heats; }
     double spaceReturn() const { return engine.spaceReturn.load(); }
     void setSpaceReturn(double v);
     int spacePreset() const { return engine.spacePreset.load(); }
@@ -169,6 +181,7 @@ public:
     Q_INVOKABLE void setTrackPan(int index, double v);
     Q_INVOKABLE void setTrackSend(int index, double v);
     Q_INVOKABLE void setTrackTape(int index, double v);
+    Q_INVOKABLE void setTrackDrive(int index, double v);
     Q_INVOKABLE void addAudioTrack();
     // Starts a take on the selected audio track (or a new one) after a one-bar count-in; again to stop.
     Q_INVOKABLE void record();
@@ -227,7 +240,9 @@ private:
     bool taking = false, wasPlaying = false;
     int takeTrack = -1, takeNumber = 0;
     std::vector<float> takeL, takeR;
-    double inLevel = 0.0;
+    double inLevel = 0.0, mHeat = 0.0;
+    QVariantList heats;
+    std::vector<double> trackHeat;
     void finishTake();
     void setTrackValue(int index, const char* key, double v, std::atomic<float> musicbrew::TrackShared::* field, double lo);
 };

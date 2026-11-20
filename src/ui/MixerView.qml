@@ -33,7 +33,7 @@ Rectangle {
             model: 12
             Rectangle {
                 readonly property int n: 11 - index
-                width: 6; height: (ladder.height - 22) / 12; radius: 1
+                width: 6; height: (ladder.height - 22) / 12; radius: 1   // 11 gaps of 2 between 12 lights
                 color: n < ladder.lit ? (n > 9 ? "#FF5A4D" : n > 7 ? "#FFC247" : "#58D68D") : (Theme.dark ? "#0c1512" : "#b9b6ad")
             }
         }
@@ -70,11 +70,28 @@ Rectangle {
                             valueText: modelData.send < 0.005 ? "Off" : Math.round(modelData.send * 125) + "%"
                             onMoved: (v) => App.setTrackSend(index, v)
                         }
-                        Knob {
-                            anchors.horizontalCenter: parent.horizontalCenter
-                            size: Math.round(30 * root.u); label: "Tape"; from: 0; to: 1; value: modelData.tape; defaultValue: 0
-                            valueText: modelData.tape < 0.005 ? "Off" : Math.round(modelData.tape * 100) + "%"
-                            onMoved: (v) => App.setTrackTape(index, v)
+                        Row {   // Tape and Drive side by side; the light beside Drive reads how hard it is pushed
+                            anchors.horizontalCenter: parent.horizontalCenter; spacing: 0
+                            opacity: App.analog ? 1 : 0.4
+                            MiniKnob {
+                                label: "Tape"; value: modelData.tape; defaultValue: 0
+                                valueText: modelData.tape < 0.005 ? "Off" : Math.round(modelData.tape * 100) + "%"
+                                onMoved: (v) => App.setTrackTape(index, v)
+                            }
+                            MiniKnob {
+                                label: "Drive"; value: modelData.drive; defaultValue: 0
+                                valueText: modelData.drive < 0.005 ? "Off" : Math.round(modelData.drive * 100) + "%"
+                                onMoved: (v) => App.setTrackDrive(index, v)
+                                Rectangle {   // green, yellow, orange, red
+                                    readonly property real heat: App.trackHeats[index] || 0
+                                    readonly property bool lit: modelData.drive > 0.005 && App.analog
+                                    anchors { right: parent.right; rightMargin: -3; top: parent.top; topMargin: 1 }
+                                    width: 7; height: 7; radius: 3.5
+                                    color: !lit ? (Theme.dark ? "#0c1512" : "#b9b6ad") : driveTube.heatColor(heat)
+                                    border.width: 1; border.color: "#55000000"
+                                    Accessible.name: "Drive light"
+                                }
+                            }
                         }
                         Knob {
                             anchors.horizontalCenter: parent.horizontalCenter
@@ -94,7 +111,7 @@ Rectangle {
                         anchors { horizontalCenter: parent.horizontalCenter; top: buttons.bottom; topMargin: 12; bottom: label.top; bottomMargin: 10 }
                         spacing: 8
                         Fader { height: parent.height; value: modelData.volume; name: modelData.name + " level"; capColor: strip.tint; onMoved: (v) => App.setTrackVolume(index, v) }
-                        Ladder { height: parent.height; y: 11; level: App.trackLevels[index] || 0 }
+                        Ladder { height: parent.height - Math.round(30 * Theme.unit); y: Math.round(15 * Theme.unit); level: App.trackLevels[index] || 0 }
                     }
                     Rectangle {   // the name, written on a strip of masking tape
                         id: label
@@ -135,7 +152,7 @@ Rectangle {
 
         Column {
             id: masterCol
-            x: 18; y: 20; width: parent.width - 36 - 76; spacing: 10
+            x: 18; y: 16; width: parent.width - 36 - 76; spacing: 7
             Row {
                 spacing: 8
                 VuMeter { width: (masterCol.width - 8) / 2; level: App.levelLeft; label: "L" }
@@ -161,6 +178,32 @@ Rectangle {
                     anchors.verticalCenter: parent.verticalCenter
                     Engraved { text: "ANALOG"; color: App.analog ? Theme.accent : root.engraved }
                     Text { text: App.analog ? "Console and tape in" : "Clean digital mix"; color: Theme.subText; font.family: Theme.uiFont; font.pixelSize: 11 }
+                }
+            }
+            Rectangle { width: parent.width; height: 1; color: "#000000"; opacity: 0.3 }
+            // Drive on the whole mix: the valve glows by how hard the saturator is pushed.
+            Row {
+                spacing: 10; opacity: App.analog ? 1 : 0.4
+                DriveTube { id: driveTube; width: Math.round(74 * Math.min(root.u, 1.1)); height: width; heat: App.masterHeat; on: App.masterDrive > 0.005 && App.analog }
+                Knob {
+                    anchors.verticalCenter: parent.verticalCenter
+                    size: Math.round(34 * root.u); label: "Drive"; from: 0; to: 1; value: App.masterDrive; defaultValue: 0
+                    valueText: App.masterDrive < 0.005 ? "Off" : Math.round(App.masterDrive * 100) + "%"
+                    onMoved: (v) => App.masterDrive = v
+                }
+                Column {   // which saturator every Drive knob uses (for auditioning)
+                    anchors.verticalCenter: parent.verticalCenter; spacing: 4; width: masterCol.width - driveTube.width - Math.round(34 * root.u) - 28 - 20
+                    Engraved { text: "DRIVE TYPE" }
+                    Rectangle {
+                        width: parent.width; height: Math.round(26 * root.u); radius: 6; color: Theme.lcd; border.width: 1; border.color: "#000000"
+                        Text { anchors.centerIn: parent; text: App.driveModels[App.driveModel]; color: Theme.lcdText; font.family: Theme.lcdFont; font.pixelSize: Math.round(12 * root.u) }
+                        Text { x: 5; anchors.verticalCenter: parent.verticalCenter; text: "◀"; color: Theme.lcdText; font.pixelSize: 10
+                            Accessible.role: Accessible.Button; Accessible.name: "Previous drive type"
+                            TapHandler { margin: 8; onTapped: App.driveModel = App.driveModel - 1 } }
+                        Text { anchors { right: parent.right; rightMargin: 5; verticalCenter: parent.verticalCenter } text: "▶"; color: Theme.lcdText; font.pixelSize: 10
+                            Accessible.role: Accessible.Button; Accessible.name: "Next drive type"
+                            TapHandler { margin: 8; onTapped: App.driveModel = App.driveModel + 1 } }
+                    }
                 }
             }
             Rectangle { width: parent.width; height: 1; color: "#000000"; opacity: 0.3 }
@@ -219,7 +262,7 @@ Rectangle {
                 anchors { horizontalCenter: parent.horizontalCenter; top: masterTitle.bottom; topMargin: 10; bottom: masterTape.top; bottomMargin: 10 }
                 spacing: 6
                 Fader { height: parent.height; value: App.volume; name: "Master level"; capColor: "#FF5A4D"; onMoved: (v) => App.volume = v }
-                Ladder { height: parent.height; y: 11; level: Math.max(App.levelLeft, App.levelRight) }
+                Ladder { height: parent.height - Math.round(30 * Theme.unit); y: Math.round(15 * Theme.unit); level: Math.max(App.levelLeft, App.levelRight) }
             }
             Rectangle {
                 id: masterTape

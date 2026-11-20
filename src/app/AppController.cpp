@@ -45,6 +45,15 @@ AppController::AppController(bool startAudio, QObject* parent) : QObject(parent)
             trackLevel[i] = std::max((double) session.tracks[i].shared->takePeak(), trackLevel[i] * 0.82);
             levels.append(trackLevel[i]);
         }
+        // Drive lights: quick up, slow down, so a hot moment stays readable.
+        mHeat = std::max((double) engine.takeMasterHeat(), mHeat * 0.95);
+        heats.clear(); trackHeat.resize(session.tracks.size(), 0.0);
+        for (size_t i = 0; i < session.tracks.size(); ++i)
+        {
+            auto& sh = *session.tracks[i].shared;
+            trackHeat[i] = std::max(sh.strip && sh.strip->drive && sh.drive.load() > 0.001f ? (double) sh.strip->drive->takeHeat() : 0.0, trackHeat[i] * 0.95);
+            heats.append(trackHeat[i]);
+        }
         kitLevelList.clear();
         if (selected >= 0 && selected < (int) session.tracks.size() && session.tracks[(size_t) selected].drums)
             for (int b = 0; b < musicbrew::kBuses; ++b)
@@ -177,6 +186,20 @@ void AppController::setTrackValue(int index, const char* key, double v, std::ato
 void AppController::setTrackPan(int index, double v) { setTrackValue(index, "pan", v, &musicbrew::TrackShared::pan, -1.0); }
 void AppController::setTrackSend(int index, double v) { setTrackValue(index, "send", v, &musicbrew::TrackShared::send, 0.0); }
 void AppController::setTrackTape(int index, double v) { setTrackValue(index, "tape", v, &musicbrew::TrackShared::tape, 0.0); }
+void AppController::setTrackDrive(int index, double v) { setTrackValue(index, "drive", v, &musicbrew::TrackShared::drive, 0.0); }
+void AppController::setMasterDrive(double v) { engine.masterDrive.store((float) std::clamp(v, 0.0, 1.0)); markChanged(); emit mixerChanged(); }
+void AppController::setDriveModel(int m)
+{
+    m = ((m % musicbrew::kNumDriveModels) + musicbrew::kNumDriveModels) % musicbrew::kNumDriveModels;
+    if (m == driveModel()) return;
+    engine.driveModel.store(m); markChanged(); emit mixerChanged();
+}
+QStringList AppController::driveModels() const
+{
+    QStringList out;
+    for (int i = 0; i < musicbrew::kNumDriveModels; ++i) out << QString::fromLatin1(musicbrew::driveModelName(i));
+    return out;
+}
 
 void AppController::setAnalog(bool on) { if (on == analog()) return; engine.analog.store(on); markChanged(); emit mixerChanged(); }
 void AppController::setMasterTape(double v) { engine.masterTape.store((float) std::clamp(v, 0.0, 1.0)); markChanged(); emit mixerChanged(); }
@@ -269,7 +292,7 @@ void AppController::sessionChanged()
                                        { "volume", (double) t.shared->gain.load() }, { "mute", t.shared->mute.load() },
                                        { "solo", t.shared->solo.load() }, { "regions", regions },
                                        { "pan", (double) t.shared->pan.load() }, { "send", (double) t.shared->send.load() }, { "tape", (double) t.shared->tape.load() },
-                                       { "drummer", t.groove >= 0 },
+                                       { "drive", (double) t.shared->drive.load() }, { "drummer", t.groove >= 0 },
                                        { "kitName", t.kit ? QString::fromStdString(t.kit->name) : QString() }, { "kit", kit } });
     }
     if (selected >= (int) session.tracks.size()) { selected = (int) session.tracks.size() - 1; emit selectedTrackChanged(); emit drummerChanged(); }
@@ -417,6 +440,7 @@ void AppController::newSong()
     session.tracks.clear();
     session.tempo = 120.0;
     engine.setVolume(0.8f); emit volumeChanged();
+    engine.masterDrive.store(0.0f);
     engine.analog.store(true); engine.masterTape.store(0.3f); engine.spaceReturn.store(0.8f); engine.spacePreset.store(7);
     emit mixerChanged();
     selected = -1;
@@ -474,7 +498,7 @@ bool AppController::saveTo(const QString& folder)
     {
         QJsonObject o { { "name", QString::fromStdString(t.name) }, { "kind", QString::fromStdString(t.kind) },
                         { "volume", (double) t.shared->gain.load() }, { "mute", t.shared->mute.load() }, { "solo", t.shared->solo.load() },
-                        { "pan", (double) t.shared->pan.load() }, { "space", (double) t.shared->send.load() }, { "tape", (double) t.shared->tape.load() } };
+                        { "pan", (double) t.shared->pan.load() }, { "space", (double) t.shared->send.load() }, { "tape", (double) t.shared->tape.load() }, { "drive", (double) t.shared->drive.load() } };
         QJsonArray regions;
         for (const auto& r : t.regions)
         {
@@ -498,7 +522,8 @@ bool AppController::saveTo(const QString& folder)
     }
     const QJsonObject root { { "format", "MusicBrew song" }, { "version", 1 }, { "tempo", session.tempo },
                              { "metronome", engine.getMetronome() }, { "selectedTrack", selected }, { "tracks", tracks },
-                             { "mixer", QJsonObject { { "analog", analog() }, { "level", volume() }, { "tape", masterTape() }, { "spaceLevel", spaceReturn() },
+                             { "mixer", QJsonObject { { "analog", analog() }, { "level", volume() }, { "tape", masterTape() }, { "drive", masterDrive() },
+                                                      { "driveModel", QString::fromLatin1(musicbrew::driveModelId(driveModel())) }, { "spaceLevel", spaceReturn() },
                                                       { "space", QString::fromUtf8(spacebrew::kPresets[spacePreset()].id) } } } };
     QSaveFile out(dir.filePath(QStringLiteral("project.json")));    // written whole or not at all
     if (!out.open(QIODevice::WriteOnly) || out.write(QJsonDocument(root).toJson()) < 0 || !out.commit())
@@ -542,6 +567,7 @@ void AppController::openSong(const QString& path)
             t.shared->pan.store((float) std::clamp(o.value("pan").toDouble(0.0), -1.0, 1.0));
             t.shared->send.store((float) std::clamp(o.value("space").toDouble(0.0), 0.0, 1.0));
             t.shared->tape.store((float) std::clamp(o.value("tape").toDouble(0.0), 0.0, 1.0));
+            t.shared->drive.store((float) std::clamp(o.value("drive").toDouble(0.0), 0.0, 1.0));
             for (const auto& rv : o.value("regions").toArray())
             {
                 const QJsonObject r = rv.toObject();
@@ -587,6 +613,8 @@ void AppController::openSong(const QString& path)
             engine.analog.store(m.value("analog").toBool(true));
             engine.setVolume((float) std::clamp(m.value("level").toDouble(0.8), 0.0, 1.0)); emit volumeChanged();
             engine.masterTape.store((float) std::clamp(m.value("tape").toDouble(0.3), 0.0, 1.0));
+            engine.masterDrive.store((float) std::clamp(m.value("drive").toDouble(0.0), 0.0, 1.0));
+            for (int i = 0; i < musicbrew::kNumDriveModels; ++i) if (m.value("driveModel").toString() == QLatin1String(musicbrew::driveModelId(i))) engine.driveModel.store(i);
             engine.spaceReturn.store((float) std::clamp(m.value("spaceLevel").toDouble(0.8), 0.0, 1.0));
             const std::string id = m.value("space").toString().toStdString();
             for (int i = 0; i < spacebrew::kNumPresets; ++i) if (id == spacebrew::kPresets[i].id) engine.spacePreset.store(i);
