@@ -30,6 +30,7 @@ struct Track
     std::vector<Region> regions;
     // Drum tracks: a kit, its mixer, and pattern regions.
     std::shared_ptr<const DrumKit> kit;
+    std::string kitId;                // which kit ("big-rusty", "808"), for saving
     std::shared_ptr<DrumShared> drums;
     std::vector<DrumRegion> drumRegions;
     // A Drummer track: which groove it plays and where its pad is (groove -1: plays its regions as they are).

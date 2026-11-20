@@ -184,28 +184,41 @@ Rectangle {
         Column {
             id: kitCol
             width: Math.round(400 * Math.min(root.u, 1.05)); height: parent.height; spacing: 6
-            Heading { text: "KIT PIECES" }
+            Item {
+                width: parent.width; height: 17
+                Heading { text: "KIT PIECES" }
+                Rectangle {   // which kit: step between them
+                    anchors { right: parent.right; verticalCenter: parent.verticalCenter }
+                    width: Math.round(126 * Math.min(root.u, 1.1)); height: Math.round(20 * root.u); radius: 5; color: Theme.lcd; border.width: 1; border.color: Theme.border
+                    opacity: App.busy ? 0.5 : 1
+                    Accessible.role: Accessible.SpinBox; Accessible.name: "Drum kit: " + App.kitNames[App.drumKit]
+                    Text { anchors.centerIn: parent; text: App.busy ? "Loading…" : App.kitNames[App.drumKit]; color: Theme.lcdText; font.family: Theme.lcdFont; font.pixelSize: Math.round(12 * root.u) }
+                    Text { x: 6; anchors.verticalCenter: parent.verticalCenter; text: "◀"; color: Theme.lcdText; font.pixelSize: 9; TapHandler { margin: 8; onTapped: App.drumKit = App.drumKit - 1 } }
+                    Text { anchors { right: parent.right; rightMargin: 6; verticalCenter: parent.verticalCenter } text: "▶"; color: Theme.lcdText; font.pixelSize: 9; TapHandler { margin: 8; onTapped: App.drumKit = App.drumKit + 1 } }
+                }
+            }
             Grid {
                 id: pieces
                 columns: 3; columnSpacing: 8; rowSpacing: 4
                 readonly property real cell: (kitCol.width - 2 * columnSpacing) / 3
                 Repeater {
-                    model: root.kit
+                    model: root.kit.length      // not the list itself, so dragging a slider is not cut short
                     Column {
                         id: piece
+                        readonly property var k: root.kit[index] || ({ name: "", volume: 0.8, mute: false })
                         width: pieces.cell; spacing: 2
                         // The last channel is the drummer's own percussion: its button switches it on and off.
                         readonly property bool isPerc: index === 5
-                        readonly property bool on: isPerc ? App.drumPercussion : !modelData.mute
+                        readonly property bool on: isPerc ? App.drumPercussion : !piece.k.mute
                         Item {   // volume
                             width: parent.width; height: Math.round(14 * root.u)
-                            Accessible.role: Accessible.Slider; Accessible.name: modelData.name + " volume"
+                            Accessible.role: Accessible.Slider; Accessible.name: piece.k.name + " volume"
                             Rectangle { x: 6; anchors.verticalCenter: parent.verticalCenter; width: parent.width - 12; height: 3; radius: 1.5; color: Theme.knobTrack
-                                Rectangle { width: parent.width * modelData.volume; height: parent.height; radius: 1.5; color: Theme.accent; opacity: piece.on ? 1 : 0.4 }
+                                Rectangle { width: parent.width * piece.k.volume; height: parent.height; radius: 1.5; color: Theme.accent; opacity: piece.on ? 1 : 0.4 }
                             }
                             Rectangle {
                                 readonly property real d: Math.round(11 * root.u)
-                                x: 6 + modelData.volume * (parent.width - 12) - d / 2; anchors.verticalCenter: parent.verticalCenter
+                                x: 6 + piece.k.volume * (parent.width - 12) - d / 2; anchors.verticalCenter: parent.verticalCenter
                                 width: d; height: d; radius: d / 2; color: Theme.accent; opacity: piece.on ? 1 : 0.5
                             }
                             function set(x) { App.setKitVolume(App.selectedTrack, index, Math.max(0, Math.min(1, (x - 6) / (width - 12)))) }
@@ -219,14 +232,14 @@ Rectangle {
                                 GradientStop { position: 0; color: piece.on ? Qt.lighter(Theme.drumRegion, 1.15) : (Theme.dark ? "#22332d" : "#ECEAE4") }
                                 GradientStop { position: 1; color: piece.on ? Theme.drumRegion : (Theme.dark ? "#1a2823" : "#DEDBD3") }
                             }
-                            Accessible.role: Accessible.CheckBox; Accessible.name: modelData.name; Accessible.checked: piece.on
+                            Accessible.role: Accessible.CheckBox; Accessible.name: piece.k.name; Accessible.checked: piece.on
                             Rectangle {   // signal light: lit while it plays
                                 readonly property real lv: App.kitLevels[index] || 0
                                 x: 12; anchors.verticalCenter: parent.verticalCenter; width: 7; height: 7; radius: 3.5
                                 color: !piece.on ? (Theme.dark ? "#4a5a52" : "#B5B1A8") : lv > 0.001 ? "#FFE08A" : Qt.lighter(Theme.accent, 1.2)
                             }
-                            Text { x: 28; anchors.verticalCenter: parent.verticalCenter; text: modelData.name; color: piece.on ? "#ffffff" : Theme.text; font.family: Theme.uiFont; font.pixelSize: 12; font.bold: piece.on }
-                            TapHandler { onTapped: piece.isPerc ? App.drumPercussion = !App.drumPercussion : App.setKitMute(App.selectedTrack, index, !modelData.mute) }
+                            Text { x: 28; anchors.verticalCenter: parent.verticalCenter; text: piece.k.name; color: piece.on ? "#ffffff" : Theme.text; font.family: Theme.uiFont; font.pixelSize: 12; font.bold: piece.on }
+                            TapHandler { onTapped: piece.isPerc ? App.drumPercussion = !App.drumPercussion : App.setKitMute(App.selectedTrack, index, !piece.k.mute) }
                         }
                     }
                 }

@@ -165,8 +165,8 @@ Window {
             Column {
                 y: 30 - lanes.contentY; width: parent.width - 1
                 Repeater {
-                    model: App.tracks
-                    TrackHeader { width: parent.width; index: model.index; track: modelData; level: App.trackLevels[model.index] || 0 }
+                    model: App.tracks.length      // not the list itself: a header must survive its own fader being dragged
+                    TrackHeader { width: parent.width; index: model.index; track: App.tracks[model.index] || ({}); level: App.trackLevels[model.index] || 0 }
                 }
             }
             Column {   // empty state and the two ways to get audio in

@@ -396,6 +396,9 @@ Notes made while reviewing the preview are design decisions for the real app. Th
 
 | Date | Decision | Section |
 |---|---|---|
+| 2026-11-20 | Drive is Tube only (Airwindows Tube2); Channel9 and Density2 dropped and removed from the source. Adin: "tube gives a realistic warmth and air to the mix". No Drive type selector | 6 |
+| 2026-11-20 | Electronic drums, step 1: an 808-style kit synthesised by our own script (no third-party samples), level-matched to Big Rusty, and a kit chooser in the Drummer editor; the kit is saved with the song. Step 2 (hip-hop and pop groove auditions) still to come | 8 |
+| 2026-11-20 | Knobs, faders and sliders must glide in one continuous drag. Cause of the stepping: the track lists were rebuilt on every value change, which cancelled the drag. Lists now keep their controls alive | 4 |
 | 2026-11-10 | Name: MusicBrew. Closed-source path kept open; private repo; permissive/LGPL/CC0/CC BY dependencies only | 10 |
 | 2026-11-10 | Qt 6 + own C++ engine; Wayland and X11; desktop and touch profiles | 5, 4.4 |
 | 2026-11-10 | Wood side strips on left and right only, wider; no top/bottom frame | 4.3 |

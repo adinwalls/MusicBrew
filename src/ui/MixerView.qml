@@ -48,11 +48,14 @@ Rectangle {
             id: row
             x: 12; height: parent.height
             Repeater {
-                model: App.tracks
+                // The model is only how many tracks there are, so a strip is not rebuilt (and a drag not cut
+                // short) every time one of its values changes; each strip reads its own track.
+                model: App.tracks.length
                 Rectangle {
                     id: strip
+                    readonly property var t: App.tracks[index] || ({ name: "", kind: "audio", effect: "", volume: 0.8, pan: 0, send: 0, tape: 0, drive: 0 })
                     readonly property bool selected: App.selectedTrack === index
-                    readonly property color tint: modelData.kind === "drums" ? Theme.drumRegion : Theme.audioRegion
+                    readonly property color tint: strip.t.kind === "drums" ? Theme.drumRegion : Theme.audioRegion
                     width: root.stripW; height: row.height
                     color: index % 2 ? root.faceAlt : root.face
                     Rectangle { anchors.right: parent.right; width: 1; height: parent.height; color: "#000000"; opacity: 0.35 }
@@ -66,25 +69,25 @@ Rectangle {
                         y: 22; width: parent.width; spacing: 2
                         Knob {
                             anchors.horizontalCenter: parent.horizontalCenter
-                            size: Math.round(30 * root.u); label: "Space"; from: 0; to: 1; value: modelData.send; defaultValue: 0.3
-                            valueText: modelData.send < 0.005 ? "Off" : Math.round(modelData.send * 125) + "%"
+                            size: Math.round(30 * root.u); label: "Space"; from: 0; to: 1; value: strip.t.send; defaultValue: 0.3
+                            valueText: strip.t.send < 0.005 ? "Off" : Math.round(strip.t.send * 125) + "%"
                             onMoved: (v) => App.setTrackSend(index, v)
                         }
                         Row {   // Tape and Drive side by side; the light beside Drive reads how hard it is pushed
                             anchors.horizontalCenter: parent.horizontalCenter; spacing: 0
                             opacity: App.analog ? 1 : 0.4
                             MiniKnob {
-                                label: "Tape"; value: modelData.tape; defaultValue: 0
-                                valueText: modelData.tape < 0.005 ? "Off" : Math.round(modelData.tape * 100) + "%"
+                                label: "Tape"; value: strip.t.tape; defaultValue: 0
+                                valueText: strip.t.tape < 0.005 ? "Off" : Math.round(strip.t.tape * 100) + "%"
                                 onMoved: (v) => App.setTrackTape(index, v)
                             }
                             MiniKnob {
-                                label: "Drive"; value: modelData.drive; defaultValue: 0
-                                valueText: modelData.drive < 0.005 ? "Off" : Math.round(modelData.drive * 100) + "%"
+                                label: "Drive"; value: strip.t.drive; defaultValue: 0
+                                valueText: strip.t.drive < 0.005 ? "Off" : Math.round(strip.t.drive * 100) + "%"
                                 onMoved: (v) => App.setTrackDrive(index, v)
                                 Rectangle {   // green, yellow, orange, red
                                     readonly property real heat: App.trackHeats[index] || 0
-                                    readonly property bool lit: modelData.drive > 0.005 && App.analog
+                                    readonly property bool lit: strip.t.drive > 0.005 && App.analog
                                     anchors { right: parent.right; rightMargin: -3; top: parent.top; topMargin: 1 }
                                     width: 7; height: 7; radius: 3.5
                                     color: !lit ? (Theme.dark ? "#0c1512" : "#b9b6ad") : driveTube.heatColor(heat)
@@ -95,8 +98,8 @@ Rectangle {
                         }
                         Knob {
                             anchors.horizontalCenter: parent.horizontalCenter
-                            size: Math.round(30 * root.u); label: "Pan"; from: -1; to: 1; value: modelData.pan; defaultValue: 0
-                            valueText: Math.abs(modelData.pan) < 0.02 ? "Centre" : (modelData.pan < 0 ? "L " : "R ") + Math.round(Math.abs(modelData.pan) * 100)
+                            size: Math.round(30 * root.u); label: "Pan"; from: -1; to: 1; value: strip.t.pan; defaultValue: 0
+                            valueText: Math.abs(strip.t.pan) < 0.02 ? "Centre" : (strip.t.pan < 0 ? "L " : "R ") + Math.round(Math.abs(strip.t.pan) * 100)
                             onMoved: (v) => App.setTrackPan(index, Math.abs(v) < 0.04 ? 0 : v)
                         }
                     }
@@ -104,20 +107,20 @@ Rectangle {
                         id: buttons
                         anchors { horizontalCenter: parent.horizontalCenter; top: knobs.bottom; topMargin: 2 }
                         spacing: 6
-                        SmallToggle { text: "M"; name: "Mute " + modelData.name; on: !!modelData.mute; onColor: "#E0A72E"; onToggled: App.setTrackMute(index, !modelData.mute) }
-                        SmallToggle { text: "S"; name: "Solo " + modelData.name; on: !!modelData.solo; onColor: "#3FA9D6"; onToggled: App.setTrackSolo(index, !modelData.solo) }
+                        SmallToggle { text: "M"; name: "Mute " + strip.t.name; on: !!strip.t.mute; onColor: "#E0A72E"; onToggled: App.setTrackMute(index, !strip.t.mute) }
+                        SmallToggle { text: "S"; name: "Solo " + strip.t.name; on: !!strip.t.solo; onColor: "#3FA9D6"; onToggled: App.setTrackSolo(index, !strip.t.solo) }
                     }
                     Row {
                         anchors { horizontalCenter: parent.horizontalCenter; top: buttons.bottom; topMargin: 12; bottom: label.top; bottomMargin: 10 }
                         spacing: 8
-                        Fader { height: parent.height; value: modelData.volume; name: modelData.name + " level"; capColor: strip.tint; onMoved: (v) => App.setTrackVolume(index, v) }
+                        Fader { height: parent.height; value: strip.t.volume; name: strip.t.name + " level"; capColor: strip.tint; onMoved: (v) => App.setTrackVolume(index, v) }
                         Ladder { height: parent.height - Math.round(30 * Theme.unit); y: Math.round(15 * Theme.unit); level: App.trackLevels[index] || 0 }
                     }
                     Rectangle {   // an effect on this track shows as a small lit tag above the name
-                        visible: modelData.effect.length > 0
+                        visible: strip.t.effect.length > 0
                         anchors { horizontalCenter: parent.horizontalCenter; bottom: label.top; bottomMargin: 1 }
                         width: fxTag.width + 12; height: 13; radius: 3; color: Theme.dark ? "#2a4a6a" : "#3F7FD6"; z: 2
-                        Text { id: fxTag; anchors.centerIn: parent; text: modelData.effect === "voxbrew" ? "VOX" : "FX"; color: "#ffffff"; font.family: Theme.uiFont; font.pixelSize: 8; font.bold: true; font.letterSpacing: 1 }
+                        Text { id: fxTag; anchors.centerIn: parent; text: strip.t.effect === "voxbrew" ? "VOX" : "FX"; color: "#ffffff"; font.family: Theme.uiFont; font.pixelSize: 8; font.bold: true; font.letterSpacing: 1 }
                     }
                     Rectangle {   // the name, written on a strip of masking tape
                         id: label
@@ -129,7 +132,7 @@ Rectangle {
                         Text {
                             anchors { fill: parent; leftMargin: 4; rightMargin: 4 } elide: Text.ElideRight
                             horizontalAlignment: Text.AlignHCenter; verticalAlignment: Text.AlignVCenter
-                            text: modelData.name; color: "#2a2118"; font.family: Theme.uiFont; font.pixelSize: 12; font.bold: true; font.italic: true
+                            text: strip.t.name; color: "#2a2118"; font.family: Theme.uiFont; font.pixelSize: 12; font.bold: true; font.italic: true
                         }
                     }
                 }
@@ -197,19 +200,10 @@ Rectangle {
                     valueText: App.masterDrive < 0.005 ? "Off" : Math.round(App.masterDrive * 100) + "%"
                     onMoved: (v) => App.masterDrive = v
                 }
-                Column {   // which saturator every Drive knob uses (for auditioning)
-                    anchors.verticalCenter: parent.verticalCenter; spacing: 4; width: masterCol.width - driveTube.width - Math.round(34 * root.u) - 28 - 20
-                    Engraved { text: "DRIVE TYPE" }
-                    Rectangle {
-                        width: parent.width; height: Math.round(26 * root.u); radius: 6; color: Theme.lcd; border.width: 1; border.color: "#000000"
-                        Text { anchors.centerIn: parent; text: App.driveModels[App.driveModel]; color: Theme.lcdText; font.family: Theme.lcdFont; font.pixelSize: Math.round(12 * root.u) }
-                        Text { x: 5; anchors.verticalCenter: parent.verticalCenter; text: "◀"; color: Theme.lcdText; font.pixelSize: 10
-                            Accessible.role: Accessible.Button; Accessible.name: "Previous drive type"
-                            TapHandler { margin: 8; onTapped: App.driveModel = App.driveModel - 1 } }
-                        Text { anchors { right: parent.right; rightMargin: 5; verticalCenter: parent.verticalCenter } text: "▶"; color: Theme.lcdText; font.pixelSize: 10
-                            Accessible.role: Accessible.Button; Accessible.name: "Next drive type"
-                            TapHandler { margin: 8; onTapped: App.driveModel = App.driveModel + 1 } }
-                    }
+                Column {
+                    anchors.verticalCenter: parent.verticalCenter; spacing: 3; width: masterCol.width - driveTube.width - Math.round(34 * root.u) - 28 - 20
+                    Engraved { text: "TUBE DRIVE" }
+                    Text { width: parent.width; wrapMode: Text.WordWrap; text: App.masterDrive < 0.005 ? "Off" : "Warmth and air, at the same level"; color: Theme.subText; font.family: Theme.uiFont; font.pixelSize: 11 }
                 }
             }
             Rectangle { width: parent.width; height: 1; color: "#000000"; opacity: 0.3 }

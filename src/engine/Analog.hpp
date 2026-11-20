@@ -15,23 +15,18 @@ namespace musicbrew
 // ToTape8 parameter numbers.
 enum { kTapeInput = 0, kTapeTilt, kTapeShape, kTapeFlutter, kTapeFlutterSpeed, kTapeBias, kTapeHeadBump, kTapeHeadFreq, kTapeOutput };
 
-// Drive: a saturator you push the signal into. The knob is how hard (up to +18 dB into it); the
-// level is brought back automatically, so turning it up adds colour, not loudness. Which saturator
-// is a choice (still being auditioned): Airwindows Tube2, Channel9 (three consoles) or Density2.
-enum DriveModel { kDriveTube, kDriveNeve, kDriveApi, kDriveSsl, kDriveDensity, kNumDriveModels };
-const char* driveModelName(int model);
-const char* driveModelId(int model);
-
+// Drive: a tube saturator (Airwindows Tube2) you push the signal into. The knob is how hard (up to
+// +18 dB into it); the level is brought back automatically, so turning it up adds warmth and air,
+// not loudness. Tube2 was chosen by ear over Channel9 and Density2 (2026-11-20).
 struct DriveUnit
 {
-    std::unique_ptr<spacebrew::Stage> tube, channel, density;
-    int modelSet = -1;                  // audio thread
+    std::unique_ptr<spacebrew::Stage> tube;
     float pre = 1.0f, makeup = 1.0f;    // smoothed gains
     double eIn = 0.0, eOut = 0.0;       // running energy before and after, for the automatic level match
     std::atomic<float> heat { 0.0f };   // estimated distortion in percent, for the light (peak-hold; the UI takes it)
 
     // In place, n samples. amount 0..1; at 0 the caller should skip it altogether.
-    void process(float* l, float* r, int n, float amount, int model, double sampleRate) noexcept;
+    void process(float* l, float* r, int n, float amount, double sampleRate) noexcept;
     float takeHeat() noexcept { return heat.exchange(0.0f, std::memory_order_relaxed); }
 };
 std::unique_ptr<DriveUnit> makeDriveUnit(double sampleRate);

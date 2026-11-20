@@ -297,19 +297,6 @@ void AppController::setTrackSend(int index, double v) { setTrackValue(index, "se
 void AppController::setTrackTape(int index, double v) { setTrackValue(index, "tape", v, &musicbrew::TrackShared::tape, 0.0); }
 void AppController::setTrackDrive(int index, double v) { setTrackValue(index, "drive", v, &musicbrew::TrackShared::drive, 0.0); }
 void AppController::setMasterDrive(double v) { engine.masterDrive.store((float) std::clamp(v, 0.0, 1.0)); markChanged(); emit mixerChanged(); }
-void AppController::setDriveModel(int m)
-{
-    m = ((m % musicbrew::kNumDriveModels) + musicbrew::kNumDriveModels) % musicbrew::kNumDriveModels;
-    if (m == driveModel()) return;
-    engine.driveModel.store(m); markChanged(); emit mixerChanged();
-}
-QStringList AppController::driveModels() const
-{
-    QStringList out;
-    for (int i = 0; i < musicbrew::kNumDriveModels; ++i) out << QString::fromLatin1(musicbrew::driveModelName(i));
-    return out;
-}
-
 void AppController::setAnalog(bool on) { if (on == analog()) return; engine.analog.store(on); markChanged(); emit mixerChanged(); }
 void AppController::setMasterTape(double v) { engine.masterTape.store((float) std::clamp(v, 0.0, 1.0)); markChanged(); emit mixerChanged(); }
 void AppController::setSpaceReturn(double v) { engine.spaceReturn.store((float) std::clamp(v, 0.0, 1.0)); markChanged(); emit mixerChanged(); }
@@ -465,7 +452,7 @@ void AppController::addDrummer(int drummerIndex)
         if (all.empty()) return;
         musicbrew::Track t;
         t.name = "Drummer"; t.kind = "drums";
-        t.kit = kit; t.drums = std::make_shared<musicbrew::DrumShared>();
+        t.kit = kits[QStringLiteral("big-rusty")]; t.kitId = "big-rusty"; t.drums = std::make_shared<musicbrew::DrumShared>();
         t.shared->send.store(0.3f);
         t.groove = list.empty() ? all.front() : list.front();
         if (mood.isEmpty())   // start on the drummer's take of the most used mood, if they have one
@@ -483,29 +470,59 @@ void AppController::addDrummer(int drummerIndex)
         emit drummerChanged();
         say(QStringLiteral("%1 is on drums. Drag the pad to change how loud and how busy they play.").arg(QString::fromStdString(library->drummers[(size_t) drummerIndex].name)));
     };
-    withKit(create);
+    withKits({ QStringLiteral("big-rusty") }, create);
 }
 
-void AppController::withKit(std::function<void()> then)
+static const char* const kKitIds[] = { "big-rusty", "808" };
+
+void AppController::withKits(QStringList ids, std::function<void()> then)
 {
-    if (kit) { then(); return; }
+    QStringList missing;
+    for (const QString& id : ids) if (!kits.count(id) && !missing.contains(id)) missing << id;
+    if (missing.isEmpty()) { then(); return; }
     if (loading) return;
     loading = true; emit busyChanged();
-    say(QStringLiteral("Loading Big Rusty Drums…"));
-    const QDir kits(QStringLiteral(MB_KITS_DIR));
-    const std::vector<std::string> kitDirs { kits.filePath("big-rusty").toStdString(), kits.filePath("percussion").toStdString() };
+    say(QStringLiteral("Loading the drum kit…"));
+    const QDir dir(QStringLiteral(MB_KITS_DIR));
     const double rate = engine.sampleRate();
     if (loader.joinable()) loader.join();
-    // Decoding the kit takes a few seconds, so it happens off the interface thread.
-    loader = std::thread([this, kitDirs, rate, then] {
+    // Decoding a kit takes a few seconds, so it happens off the interface thread.
+    loader = std::thread([this, missing, dir, rate, then] {
         std::string error;
-        auto k = musicbrew::DrumKit::load(kitDirs, rate, error);
-        QMetaObject::invokeMethod(this, [this, k, error, then] {
+        std::map<QString, std::shared_ptr<const musicbrew::DrumKit>> loaded;
+        for (const QString& id : missing)
+            if (auto k = musicbrew::DrumKit::load(std::vector<std::string> { dir.filePath(id).toStdString(), dir.filePath("percussion").toStdString() }, rate, error))
+                loaded[id] = k;
+        QMetaObject::invokeMethod(this, [this, loaded, missing, error, then] {
             loading = false; emit busyChanged();
-            if (!k) { say(QStringLiteral("Could not load the drum kit: %1").arg(QString::fromStdString(error))); return; }
-            kit = k;
+            if (loaded.size() != (size_t) missing.size()) { say(QStringLiteral("Could not load the drum kit: %1").arg(QString::fromStdString(error))); return; }
+            for (const auto& [id, k] : loaded) kits[id] = k;
             then();
         }, Qt::QueuedConnection);
+    });
+}
+
+int AppController::drumKit() const
+{
+    auto* t = drummerTrack();
+    for (int i = 0; t && i < 2; ++i) if (t->kitId == kKitIds[i]) return i;
+    return 0;
+}
+
+void AppController::setDrumKit(int index)
+{
+    auto* t = drummerTrack();
+    index = ((index % 2) + 2) % 2;
+    if (!t || index == drumKit()) return;
+    const QString id = QLatin1String(kKitIds[index]);
+    const int track = selected;
+    withKits({ id }, [this, id, track] {
+        if (track >= (int) session.tracks.size() || session.tracks[(size_t) track].groove < 0) return;
+        auto& tr = session.tracks[(size_t) track];
+        tr.kit = kits[id]; tr.kitId = id.toStdString();
+        sessionChanged();
+        emit drummerChanged();
+        say(QStringLiteral("Kit: %1.").arg(kitNames().value(drumKit())));
     });
 }
 
@@ -632,6 +649,7 @@ bool AppController::saveTo(const QString& folder)
             for (int b = 0; b < musicbrew::kBuses; ++b) { kitLevels.append((double) t.drums->gain[b].load()); kitMutes.append(t.drums->mute[b].load()); }
             o["drummer"] = QJsonObject { { "style", QString::fromStdString(library->style) },
                                          { "groove", QString::fromStdString(library->grooves[(size_t) t.groove].id) },
+                                         { "kit", QString::fromStdString(t.kitId.empty() ? std::string("big-rusty") : t.kitId) },
                                          { "loudness", t.loudness }, { "complexity", t.complexity }, { "percussion", t.percussion },
                                          { "fills", t.style.fills }, { "swing", t.style.swing }, { "time", t.style.time },
                                          { "kitLevels", kitLevels }, { "kitMutes", kitMutes } };
@@ -640,8 +658,7 @@ bool AppController::saveTo(const QString& folder)
     }
     const QJsonObject root { { "format", "MusicBrew song" }, { "version", 1 }, { "tempo", session.tempo },
                              { "metronome", engine.getMetronome() }, { "selectedTrack", selected }, { "tracks", tracks },
-                             { "mixer", QJsonObject { { "analog", analog() }, { "level", volume() }, { "tape", masterTape() }, { "drive", masterDrive() },
-                                                      { "driveModel", QString::fromLatin1(musicbrew::driveModelId(driveModel())) }, { "spaceLevel", spaceReturn() },
+                             { "mixer", QJsonObject { { "analog", analog() }, { "level", volume() }, { "tape", masterTape() }, { "drive", masterDrive() }, { "spaceLevel", spaceReturn() },
                                                       { "space", QString::fromUtf8(spacebrew::kPresets[spacePreset()].id) } } } };
     QSaveFile out(dir.filePath(QStringLiteral("project.json")));    // written whole or not at all
     if (!out.open(QIODevice::WriteOnly) || out.write(QJsonDocument(root).toJson()) < 0 || !out.commit())
@@ -667,8 +684,13 @@ void AppController::openSong(const QString& path)
     }
     if (root.value("version").toInt() > 1) { say(QStringLiteral("This song was made with a newer MusicBrew.")); return; }
     const QJsonArray tracks = root.value("tracks").toArray();
-    bool needsKit = false;
-    for (const auto& v : tracks) needsKit = needsKit || v.toObject().contains("drummer");
+    QStringList needed;      // the kits this song's drummers play
+    for (const auto& v : tracks)
+        if (v.toObject().contains("drummer"))
+        {
+            const QString id = v.toObject().value("drummer").toObject().value("kit").toString(QStringLiteral("big-rusty"));
+            needed << (id == QLatin1String("808") ? id : QStringLiteral("big-rusty"));
+        }
 
     auto build = [this, root, tracks, dir, path] {
         std::vector<musicbrew::Track> made;
@@ -714,8 +736,9 @@ void AppController::openSong(const QString& path)
                 const QJsonObject d = o.value("drummer").toObject();
                 const std::string id = d.value("groove").toString().toStdString();
                 for (size_t g = 0; library && g < library->grooves.size(); ++g) if (library->grooves[g].id == id) t.groove = (int) g;
-                if (t.groove < 0 || !kit) { problems << QStringLiteral("the groove of “%1”").arg(QString::fromStdString(t.name)); continue; }
-                t.kit = kit; t.drums = std::make_shared<musicbrew::DrumShared>();
+                const QString kitId = d.value("kit").toString(QStringLiteral("big-rusty"));
+                if (t.groove < 0 || !kits.count(kitId)) { problems << QStringLiteral("the groove or kit of “%1”").arg(QString::fromStdString(t.name)); continue; }
+                t.kit = kits[kitId]; t.kitId = kitId.toStdString(); t.drums = std::make_shared<musicbrew::DrumShared>();
                 t.loudness = std::clamp(d.value("loudness").toDouble(0.5), 0.0, 1.0);
                 t.complexity = std::clamp(d.value("complexity").toDouble(0.5), 0.0, 1.0);
                 t.percussion = d.value("percussion").toBool();
@@ -743,7 +766,6 @@ void AppController::openSong(const QString& path)
             engine.setVolume((float) std::clamp(m.value("level").toDouble(0.8), 0.0, 1.0)); emit volumeChanged();
             engine.masterTape.store((float) std::clamp(m.value("tape").toDouble(0.3), 0.0, 1.0));
             engine.masterDrive.store((float) std::clamp(m.value("drive").toDouble(0.0), 0.0, 1.0));
-            for (int i = 0; i < musicbrew::kNumDriveModels; ++i) if (m.value("driveModel").toString() == QLatin1String(musicbrew::driveModelId(i))) engine.driveModel.store(i);
             engine.spaceReturn.store((float) std::clamp(m.value("spaceLevel").toDouble(0.8), 0.0, 1.0));
             const std::string id = m.value("space").toString().toStdString();
             for (int i = 0; i < spacebrew::kNumPresets; ++i) if (id == spacebrew::kPresets[i].id) engine.spacePreset.store(i);
@@ -761,7 +783,7 @@ void AppController::openSong(const QString& path)
         say(problems.isEmpty() ? QStringLiteral("Opened “%1”.").arg(info.completeBaseName())
                                : QStringLiteral("Opened “%1”, but could not load: %2.").arg(info.completeBaseName(), problems.join(QStringLiteral(", "))));
     };
-    if (needsKit) withKit(build); else build();
+    withKits(needed, build);
 }
 
 musicbrew::Track* AppController::drummerTrack()

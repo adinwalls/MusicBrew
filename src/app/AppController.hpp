@@ -11,6 +11,7 @@
 #include <QUrl>
 #include <QVariantList>
 #include <functional>
+#include <map>
 #include <algorithm>
 #include <thread>
 
@@ -33,8 +34,6 @@ class AppController : public QObject
     Q_PROPERTY(bool analog READ analog WRITE setAnalog NOTIFY mixerChanged)
     Q_PROPERTY(double masterTape READ masterTape WRITE setMasterTape NOTIFY mixerChanged)
     Q_PROPERTY(double masterDrive READ masterDrive WRITE setMasterDrive NOTIFY mixerChanged)
-    Q_PROPERTY(int driveModel READ driveModel WRITE setDriveModel NOTIFY mixerChanged)
-    Q_PROPERTY(QStringList driveModels READ driveModels CONSTANT)
     Q_PROPERTY(double masterHeat READ masterHeat NOTIFY tick)            // estimated distortion, percent
     Q_PROPERTY(QVariantList trackHeats READ trackHeats NOTIFY tick)
     Q_PROPERTY(double spaceReturn READ spaceReturn WRITE setSpaceReturn NOTIFY mixerChanged)
@@ -74,6 +73,8 @@ class AppController : public QObject
     Q_PROPERTY(bool drumPercussion READ drumPercussion WRITE setDrumPercussion NOTIFY drummerChanged)
     Q_PROPERTY(QString percussionName READ percussionName NOTIFY drummerChanged)
     Q_PROPERTY(QString grooveTitle READ grooveTitle NOTIFY drummerChanged)
+    Q_PROPERTY(QStringList kitNames READ kitNames CONSTANT)                 // the kits a Drummer can play
+    Q_PROPERTY(int drumKit READ drumKit WRITE setDrumKit NOTIFY drummerChanged)
     Q_PROPERTY(double drumFills READ drumFills WRITE setDrumFills NOTIFY drummerChanged)
     Q_PROPERTY(double drumSwing READ drumSwing WRITE setDrumSwing NOTIFY drummerChanged)
     Q_PROPERTY(int drumTime READ drumTime WRITE setDrumTime NOTIFY drummerChanged)   // -1 half, 0 normal, 1 double
@@ -103,9 +104,6 @@ public:
     void setMasterTape(double v);
     double masterDrive() const { return engine.masterDrive.load(); }
     void setMasterDrive(double v);
-    int driveModel() const { return engine.driveModel.load(); }
-    void setDriveModel(int m);
-    QStringList driveModels() const;
     double masterHeat() const { return mHeat; }
     QVariantList trackHeats() const { return heats; }
     double spaceReturn() const { return engine.spaceReturn.load(); }
@@ -157,6 +155,9 @@ public:
     void setDrumPercussion(bool on);
     QString percussionName() const;   // "Shaker", "Cabasa" or "Tambourine" for the selected Drummer track
     QString grooveTitle() const;
+    QStringList kitNames() const { return { QStringLiteral("Big Rusty"), QStringLiteral("808") }; }
+    int drumKit() const;
+    void setDrumKit(int index);
     double drumFills() const { auto* t = drummerTrack(); return t ? t->style.fills : 0.5; }
     double drumSwing() const { auto* t = drummerTrack(); return t ? t->style.swing : 0.0; }
     int drumTime() const { auto* t = drummerTrack(); return t ? t->style.time : 0; }
@@ -238,12 +239,12 @@ private:
     bool loading = false;
     std::thread loader;
     std::shared_ptr<const musicbrew::DrummerLibrary> library;
-    std::shared_ptr<const musicbrew::DrumKit> kit;      // loaded once, shared by every Drummer track
+    std::map<QString, std::shared_ptr<const musicbrew::DrumKit>> kits;   // loaded on first use, shared by every Drummer track
     QString mood;
     musicbrew::Track* drummerTrack();
     const musicbrew::Track* drummerTrack() const;
     void perform(musicbrew::Track& t);
-    void withKit(std::function<void()> then);           // runs `then` once the drum kit is loaded (now, if it already is)
+    void withKits(QStringList ids, std::function<void()> then);   // runs `then` once those kits are loaded (now, if they are)
     void markChanged();                                 // marks the song as changed since it was last saved
     void setClean(const QString& songName);
     QString name;

@@ -1,0 +1,18 @@
+name 808
+source MusicBrew (synthesised, tools/drummer/synth808.py)
+licence MusicBrew's own
+piece kick pan 0 layers 4
+piece snare pan 0 layers 4
+piece rimshot pan 0 layers 4
+piece sidestick pan 0 layers 4
+piece hat_closed pan -0.3 layers 4
+piece hat_hard pan -0.3 layers 4
+piece hat_open pan -0.3 layers 4
+piece hat_pedal pan -0.3 layers 4
+piece tom_hi pan -0.25 layers 4
+piece tom_mid pan 0.15 layers 4
+piece tom_lo pan 0.4 layers 4
+piece crash pan -0.4 layers 4
+piece crash2 pan 0.4 layers 4
+piece ride pan 0.35 layers 4
+piece ride_bell pan 0.35 layers 4

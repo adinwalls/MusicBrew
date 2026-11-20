@@ -11,47 +11,24 @@ std::unique_ptr<spacebrew::Stage> makeStage_Console8BussIn();
 std::unique_ptr<spacebrew::Stage> makeStage_Console8BussOut();
 std::unique_ptr<spacebrew::Stage> makeStage_ToTape8();
 std::unique_ptr<spacebrew::Stage> makeStage_Tube2();
-std::unique_ptr<spacebrew::Stage> makeStage_Channel9();
-std::unique_ptr<spacebrew::Stage> makeStage_Density2();
-
-const char* driveModelName(int model)
-{
-    static const char* const names[kNumDriveModels] = { "Tube", "Console N", "Console A", "Console S", "Density" };
-    return model >= 0 && model < kNumDriveModels ? names[model] : "";
-}
-const char* driveModelId(int model)
-{
-    static const char* const ids[kNumDriveModels] = { "tube2", "channel9_neve", "channel9_api", "channel9_ssl", "density2" };
-    return model >= 0 && model < kNumDriveModels ? ids[model] : "";
-}
 
 std::unique_ptr<DriveUnit> makeDriveUnit(double sampleRate)
 {
     auto d = std::make_unique<DriveUnit>();
-    d->tube = makeStage_Tube2(); d->channel = makeStage_Channel9(); d->density = makeStage_Density2();
-    for (auto* st : { d->tube.get(), d->channel.get(), d->density.get() }) st->prepare(sampleRate);
+    d->tube = makeStage_Tube2();
+    d->tube->prepare(sampleRate);
+    d->tube->set(0, 0.5f);      // Tube2's own input at unity: Drive pushes the level before it
+    d->tube->set(1, 0.7f);      // how much "tube"
     return d;
 }
 
-// Harmonic distortion (percent) of each saturator on a sine, against the level driven into it,
-// from -36 to +12 dBFS in 6 dB steps. Measured from the real code (the three consoles measure alike).
-static const float kDistortion[3][9] = {
-    { 0.06f, 0.11f, 0.23f, 0.46f, 0.94f, 2.00f, 4.83f, 24.5f, 34.2f },     // Tube2, Tube at 0.7
-    { 0.01f, 0.02f, 0.05f, 0.18f, 0.67f, 2.84f, 14.3f, 32.7f, 49.9f },     // Channel9, Drive at 200%
-    { 0.00f, 0.01f, 0.04f, 0.16f, 0.66f, 2.70f, 12.2f, 28.5f, 36.7f },     // Density2, Density at 0.4
-};
+// Tube2's harmonic distortion (percent) on a sine against the level driven into it, from -36 to
+// +12 dBFS in 6 dB steps, measured from the real code. The Drive lights read from this.
+static const float kDistortion[9] = { 0.06f, 0.11f, 0.23f, 0.46f, 0.94f, 2.00f, 4.83f, 24.5f, 34.2f };
 
-void DriveUnit::process(float* l, float* r, int n, float amount, int model, double sampleRate) noexcept
+void DriveUnit::process(float* l, float* r, int n, float amount, double sampleRate) noexcept
 {
-    model = std::clamp(model, 0, kNumDriveModels - 1);
-    spacebrew::Stage* st = model == kDriveTube ? tube.get() : model == kDriveDensity ? density.get() : channel.get();
-    if (model != modelSet)
-    {
-        if (model == kDriveTube) { st->set(0, 0.5f); st->set(1, 0.7f); }
-        else if (model == kDriveDensity) { st->set(0, 0.4f); st->set(1, 0.0f); st->set(2, 1.0f); st->set(3, 1.0f); }
-        else { st->set(0, 0.25f * (float) (model - kDriveNeve)); st->set(1, 1.0f); st->set(2, 1.0f); }
-        modelSet = model;
-    }
+    spacebrew::Stage* st = tube.get();
     const float target = std::pow(10.0f, 18.0f * std::clamp(amount, 0.0f, 1.0f) / 20.0f);   // up to +18 dB into the saturator
     const float slew = 1.0f - std::exp(-1.0f / (0.02f * (float) sampleRate));
     double in2 = 0.0; float peak = 0.0f;
@@ -74,7 +51,7 @@ void DriveUnit::process(float* l, float* r, int n, float amount, int model, doub
     // The light: how much distortion that peak level means for this saturator.
     if (peak > 1e-5f)
     {
-        const float* t = kDistortion[model == kDriveTube ? 0 : model == kDriveDensity ? 2 : 1];
+        const float* t = kDistortion;
         const float x = std::clamp((20.0f * std::log10(peak) + 36.0f) / 6.0f, 0.0f, 8.0f);
         const int i0 = std::min(7, (int) x);
         const float est = t[i0] + (t[i0 + 1] - t[i0]) * (x - (float) i0);

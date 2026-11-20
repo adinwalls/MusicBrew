@@ -63,6 +63,8 @@ To force a display type: `QT_QPA_PLATFORM=wayland build/musicbrew` or `QT_QPA_PL
      played up to a full shuffle. **Fills**: none, short (last two beats), a full bar, or a fill every 4 bars instead of 8.
    - **Kit pieces**: Kick, Snare, Hi-hat, Toms, Cymbals and the drummer's own percussion (Shaker, Tambourine or
      Cabasa), each a button to switch it on or off with its level slider above (double-click resets).
+     The ◀ ▶ chooser beside the heading swaps the kit: **Big Rusty** (acoustic) or **808** (electronic). The
+     groove stays the same, and the choice is saved with the song.
    - **Now playing** shows the drummer and groove; ◀ ▶ step through the grooves.
    - **Mood** (top right): your audition names as a filter across all drummers; ◀ ▶ then step only through that mood.
    The song sets the tempo; adding a Drummer does not change it.
@@ -119,8 +121,7 @@ Press the mixer button (the three faders beside the metronome) or **X**.
   light that goes green (clean), yellow (starting to saturate), orange (audible), red (strong). On the master it is
   the knob beside the glowing valve, which follows the same colours. Turning Drive up adds colour, not loudness:
   the level is matched automatically. Off by default everywhere (master Tape stays on at 30%).
-  **Drive type** (master section) chooses the saturator every Drive knob uses, so you can audition them on your
-  own material: Tube (Airwindows Tube2), Console N / A / S (Channel9's three consoles) and Density (Density2).
+  The saturator is a tube stage (Airwindows Tube2), chosen for its warmth and air.
 - **What "Analog" is:** every channel runs through an Airwindows Console8 channel and the mix through the Console8
   bus, which is what gives the glue as tracks add up; ToTape8 is the tape. All by Chris Johnson (MIT).
 - Mixer settings are saved with the song.
@@ -166,6 +167,7 @@ engines/space-brew/          SpaceBrew (git submodule): the Space reverb
 engines/vox-brew/            VoxBrew (git submodule): the harmonizer effect
 resources/drummer/rock.txt   the Drummer's grooves: Adin's 218 kept auditions (tools/drummer/export_library.py)
 resources/kits/percussion/   shaker, cabasa and tambourine from Virtuosity Drums (Versilian Studios, CC0), tools/kits/build_percussion.py
+resources/kits/808/          electronic kit, synthesised by tools/kits/build_808.py (MusicBrew's own)
 resources/kits/big-rusty/    Big Rusty Drums (Karoryfer Samples, CC0), packed by tools/kits/build_kit.py
 resources/demo/              the demo groove (from the Groove MIDI Dataset, CC BY 4.0) and the four drum stems
 tests/engine_test.cpp        headless engine test

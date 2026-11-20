@@ -404,12 +404,12 @@ int main()
         check(taped > 0 && std::fabs(20 * std::log10(taped / clean)) < 4.0, "tape on the channel and the master stays within 4 dB");
         // Drive: colour without a level jump, and a light that reads how hard it is pushed
         {
-            auto driven = [&](float drive, int model, float* heat) {
+            auto driven = [&](float drive, float* heat) {
                 Session s; s.tempo = 120.0;
                 Track t; t.regions.push_back({ tone, 0.0 }); t.shared->strip = makeChannelStrip(sr); t.shared->drive.store(drive);
                 s.tracks.push_back(std::move(t));
                 auto e = std::make_unique<Engine>(); e->prepare(sr); e->setMetronome(false); e->setMasterStrip(makeMasterStrip(sr, Engine::kMaxBlock));
-                e->driveModel.store(model); e->masterTape.store(0.0f);
+                e->masterTape.store(0.0f);
                 e->publish(s.makeSnapshot(sr));
                 std::vector<float> L, R; run(*e, L, R, 4800); e->setPlaying(true); run(*e, L, R, 90000);
                 double sum = 0, a = 0, b = 0; const double w = 2 * M_PI * 220.0 / sr;
@@ -419,14 +419,11 @@ int main()
                 return std::pair<double, double> { std::sqrt(sum / 48000.0), 100.0 * std::sqrt(std::max(0.0, sum - fund) / sum) };
             };
             float heatLow = 0, heatHigh = 0;
-            const auto off = driven(0.0f, kDriveTube, nullptr), low = driven(0.3f, kDriveTube, &heatLow), high = driven(1.0f, kDriveTube, &heatHigh);
+            const auto off = driven(0.0f, nullptr), low = driven(0.3f, &heatLow), high = driven(1.0f, &heatHigh);
             check(std::fabs(20 * std::log10(low.first / off.first)) < 1.0 && std::fabs(20 * std::log10(high.first / off.first)) < 1.5, "Drive keeps the level (within 1.5 dB) from off to full");
             std::printf("      drive off/0.3/1.0: distortion %.2f%% / %.2f%% / %.2f%%, light %.2f / %.2f\n", off.second, low.second, high.second, heatLow, heatHigh);
             check(off.second < 1.0 && low.second > off.second && high.second > low.second * 2 && high.second > 3.0, "more Drive, more harmonics");
             check(heatLow > 0.2f && heatHigh > heatLow * 3, "the Drive light reads hotter as it is pushed");
-            bool allModels = true;
-            for (int m = 0; m < kNumDriveModels; ++m) { const auto r = driven(0.8f, m, nullptr); allModels = allModels && std::isfinite(r.first) && std::fabs(20 * std::log10(r.first / off.first)) < 2.0 && r.second > off.second; }
-            check(allModels, "all five Drive models (Tube, three consoles, Density) hold their level and add harmonics");
         }
         std::vector<float> tail, dryTail;
         const double wet = level(false, 0, 0.8f, 0, &tail); level(false, 0, 0, 0, &dryTail);
