@@ -46,11 +46,22 @@ struct Session
     double tempo = 120.0;
     std::vector<Track> tracks;
 
+    // The song is as long as its longest track, in whole bars, and never shorter than 16 bars.
+    double lengthBeats(double sampleRate) const
+    {
+        const double spb = sampleRate * 60.0 / tempo;
+        double end = Engine::kMinBeats;
+        for (const auto& t : tracks)
+            for (const auto& r : t.regions) end = std::max(end, r.startBeat + (double) r.clip->frames() / spb);
+        return std::ceil(end / 4.0 - 1e-6) * 4.0;
+    }
+
     Snapshot* makeSnapshot(double sampleRate) const
     {
         auto* s = new Snapshot;
         s->samplesPerBeat = sampleRate * 60.0 / tempo;
-        s->loopLength = (int64_t) std::llround(Engine::kLoopBeats * s->samplesPerBeat);
+        const double songBeats = lengthBeats(sampleRate);
+        s->loopLength = (int64_t) std::llround(songBeats * s->samplesPerBeat);
         for (const auto& t : tracks)
         {
             TrackRT rt;
@@ -69,10 +80,10 @@ struct Session
                 rt.kit = t.kit; rt.drums = t.drums;
                 struct Raw { double beat; uint8_t piece; float velocity; };
                 std::vector<Raw> raw;
-                for (const auto& r : t.drumRegions)
-                    for (double offset = 0.0; r.pattern && offset < r.lengthBeats; offset += std::max(1.0, r.pattern->lengthBeats))
+                for (const auto& r : t.drumRegions)       // the drummer plays to the end of the song
+                    for (double offset = 0.0; r.pattern && r.startBeat + offset < songBeats; offset += std::max(1.0, r.pattern->lengthBeats))
                         for (const auto& h : r.pattern->hits)
-                            if (h.beat < r.pattern->lengthBeats && offset + h.beat < r.lengthBeats && r.startBeat + offset + h.beat < Engine::kLoopBeats)
+                            if (h.beat < r.pattern->lengthBeats && r.startBeat + offset + h.beat < songBeats)
                                 raw.push_back({ r.startBeat + offset + h.beat, h.piece, h.velocity });
                 std::stable_sort(raw.begin(), raw.end(), [](const Raw& a, const Raw& b) { return a.beat < b.beat; });
                 int robin[kPieces] = {};

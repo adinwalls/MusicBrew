@@ -1,4 +1,6 @@
 // MusicBrew - the bridge between the QML interface and the engine.
+#include <QCoreApplication>
+#include <QEventLoop>
 #include "AppController.hpp"
 #include <QDateTime>
 #include <QDir>
@@ -109,6 +111,7 @@ void AppController::addAudioTrack()
 void AppController::record()
 {
     if (taking) { setPlaying(false); return; }               // the timer finishes the take
+    if (exporting) return;
     if (!output.running()) { say(QStringLiteral("Recording needs the audio to be running.")); return; }
     if (engine.isPlaying()) setPlaying(false);
     // Record onto the selected track if it is an audio track, otherwise onto a new one.
@@ -130,7 +133,7 @@ void AppController::finishTake()
     const double latency = output.roundTripLatency();          // ask while both streams are still open
     float l[8192], r[8192];
     for (size_t n; (n = engine.readCaptured(l, r, 8192)) > 0;) { takeL.insert(takeL.end(), l, l + n); takeR.insert(takeR.end(), r, r + n); }
-    output.stopInput();
+    updateInput();
     const int64_t start = engine.recordStart();
     // What was played along to left the speakers late and came back through the input later still:
     // drop that much from the front so the take lines up with what was heard.
@@ -165,11 +168,120 @@ void AppController::finishTake()
     const double seconds = (double) takeL.size() / engine.sampleRate();
     clip->left = std::move(takeL); clip->right = std::move(takeR);
     takeL.clear(); takeR.clear();
+    lastTake = clip;
     session.tracks[(size_t) takeTrack].regions.push_back({ clip, (double) start / engine.samplesPerBeat() });
     sessionChanged();
     say(peak < 0.003 ? QStringLiteral("Recorded %1 s, but it is silent. Check the input in your system's sound settings.").arg(seconds, 0, 'f', 1)
-                     : QStringLiteral("Recorded %1 s onto “%2”%3.").arg(seconds, 0, 'f', 1).arg(QString::fromStdString(session.tracks[(size_t) takeTrack].name),
+                     : QStringLiteral("Recorded %1 s onto “%2”%3. Ctrl+Z removes it.").arg(seconds, 0, 'f', 1).arg(QString::fromStdString(session.tracks[(size_t) takeTrack].name),
                                                                          clip->path.empty() ? QStringLiteral(" (could not write the take to disk, so it will not be saved)") : QString()));
+}
+
+void AppController::undoTake()
+{
+    if (taking || !lastTake) return;
+    for (auto& t : session.tracks)
+        for (size_t i = 0; i < t.regions.size(); ++i)
+            if (t.regions[i].clip == lastTake)
+            {
+                t.regions.erase(t.regions.begin() + (long) i);
+                lastTake.reset();
+                setPlaying(false);
+                sessionChanged();
+                say(QStringLiteral("Removed the last recording."));
+                return;
+            }
+    lastTake.reset();
+}
+
+// The input stays open while a take is running or a track is being monitored.
+void AppController::updateInput()
+{
+    bool monitor = false;
+    for (const auto& t : session.tracks) monitor = monitor || t.shared->monitor.load();
+    if (monitor && output.running() && !output.startInput()) { monitor = false; say(QStringLiteral("Could not open the audio input.")); }
+    engine.monitorOn.store(monitor && output.inputRunning());
+    if (!monitor && !taking) output.stopInput();
+}
+
+void AppController::setTrackMonitor(int index, bool on)
+{
+    if (index < 0 || index >= (int) session.tracks.size()) return;
+    for (size_t i = 0; i < session.tracks.size(); ++i) session.tracks[i].shared->monitor.store(on && (int) i == index);
+    updateInput();
+    for (int i = 0; i < trackList.size(); ++i) { QVariantMap m = trackList[i].toMap(); m["monitor"] = session.tracks[(size_t) i].shared->monitor.load(); trackList[i] = m; }
+    emit tracksChanged();
+    if (on) say(engine.monitorOn.load() ? QStringLiteral("Monitoring “%1”: you hear your input through this track. Use headphones, or it will feed back.").arg(QString::fromStdString(session.tracks[(size_t) index].name))
+                                        : QStringLiteral("Monitoring needs the audio to be running."));
+}
+
+// ---------------- export ----------------
+
+void AppController::exportMix(const QString& file)
+{
+    if (taking || exporting || session.tracks.empty()) return;
+    setPlaying(false);
+    exporting = true;
+    say(QStringLiteral("Exporting the mix…"));
+    QTimer::singleShot(80, this, [this, file] { exportNow(file); exporting = false; });
+}
+
+bool AppController::exportNow(const QString& toFile)
+{
+    QString file = toFile;
+    if (file.isEmpty())
+    {
+        const QString dir = QStandardPaths::writableLocation(QStandardPaths::MusicLocation) + QStringLiteral("/MusicBrew/Exports");
+        QDir().mkpath(dir);
+        file = QDir(dir).filePath(QStringLiteral("%1 %2.wav").arg(name.isEmpty() ? QStringLiteral("Untitled") : name, QDateTime::currentDateTime().toString(QStringLiteral("yyyy-MM-dd HH.mm.ss"))));
+    }
+    // The live audio stops while the engine renders the song as fast as it can.
+    const bool wasRunning = output.running();
+    if (wasRunning) output.stop();
+    const bool click = engine.getMetronome(), monitor = engine.monitorOn.exchange(false);
+    engine.setMetronome(false);
+    engine.stopRecording();
+    engine.stopAtEnd.store(true);
+    engine.rewind();
+    {   // let whatever was still ringing (reverb, echoes, an effect's buffers) die away first, so the file starts clean
+        float l[512], r[512];
+        for (int i = 0; i < (int) (4.0 * engine.sampleRate() / 512.0); ++i) engine.process(l, r, 512);
+    }
+    engine.setPlaying(true);
+    const double sr = engine.sampleRate();
+    const int64_t most = (int64_t) (songLength * sr * 60.0 / session.tempo) + (int64_t) (12.0 * sr);
+    std::vector<float> inter;
+    inter.reserve((size_t) most * 2);
+    float l[512], r[512], peak = 0.0f;
+    int64_t tail = 0;
+    for (int64_t done = 0; done < most && tail < (int64_t) (10.0 * sr); done += 512)
+    {
+        engine.process(l, r, 512);
+        for (int i = 0; i < 512; ++i) { inter.push_back(l[i]); inter.push_back(r[i]); peak = std::max(peak, std::max(std::fabs(l[i]), std::fabs(r[i]))); }
+        if (!engine.isPlaying()) tail += 512;       // the reverb and echoes ring out
+        if (done % (512 * 400) == 0)                // keep the window alive and show how far it is
+        {
+            say(QStringLiteral("Exporting the mix… %1%").arg((int) std::min<int64_t>(99, done * 100 / std::max<int64_t>(1, most - (int64_t) (12.0 * sr)))));
+            QCoreApplication::processEvents(QEventLoop::ExcludeUserInputEvents);
+        }
+    }
+    engine.setPlaying(false);
+    engine.stopAtEnd.store(false);
+    engine.rewind();
+    engine.setMetronome(click);
+    engine.monitorOn.store(monitor);
+    if (wasRunning) { output.start(48000, 256); updateInput(); }
+
+    size_t frames = inter.size() / 2;
+    while (frames > 0 && std::fabs(inter[2 * frames - 2]) < 1e-4f && std::fabs(inter[2 * frames - 1]) < 1e-4f) --frames;   // drop the silence at the end
+    frames = std::min(inter.size() / 2, frames + (size_t) (0.3 * sr));
+    if (peak < 1e-4f) { say(QStringLiteral("Nothing to export: the mix is silent.")); return false; }
+    SF_INFO info {}; info.samplerate = (int) sr; info.channels = 2; info.format = SF_FORMAT_WAV | SF_FORMAT_PCM_24;
+    SNDFILE* f = sf_open(file.toStdString().c_str(), SFM_WRITE, &info);
+    if (!f) { say(QStringLiteral("Could not write %1.").arg(file)); return false; }
+    sf_writef_float(f, inter.data(), (sf_count_t) frames);
+    sf_close(f);
+    say(QStringLiteral("Exported %1 s to %2%3").arg((double) frames / sr, 0, 'f', 1).arg(file, peak >= 0.999f ? QStringLiteral(" (the mix hit the top: lower the master fader a little and export again)") : QString()));
+    return true;
 }
 
 // ---------------- effects ----------------
@@ -348,24 +460,30 @@ void AppController::sessionChanged()
     engine.publish(session.makeSnapshot(engine.sampleRate()));
     trackLevel.resize(session.tracks.size(), 0.0);
     const double spb = engine.sampleRate() * 60.0 / session.tempo;
+    songLength = session.lengthBeats(engine.sampleRate());
     trackList.clear();
     for (const auto& t : session.tracks)
     {
         QVariantList regions;
         for (const auto& r : t.regions)
         {
-            const double lengthBeats = std::min((double) r.clip->frames() / spb, musicbrew::Engine::kLoopBeats - r.startBeat);
+            const double lengthBeats = (double) r.clip->frames() / spb;
             if (lengthBeats <= 0.0) continue;
-            // Only the part of the clip that fits before the end of the cycle is drawn (and played).
-            const long shown = std::min<long>(r.clip->frames(), (long) (lengthBeats * spb));
-            const int n = std::clamp((int) (lengthBeats * 15.0 / 3.0), 8, 400);   // about one peak per 3 pixels
-            QVariantList peaks;
-            for (int i = 0; i < n; ++i)
+            // The waveform is worked out once per clip: a whole song is millions of samples.
+            auto& cached = peakCache[r.clip.get()];
+            auto& peaks = cached.second;
+            if (peaks.isEmpty() || cached.first.lock() != r.clip)
             {
-                const long a = shown * i / n, b = std::max(a + 1, shown * (i + 1) / n);
-                float pk = 0.0f;
-                for (long k = a; k < b; ++k) pk = std::max(pk, std::max(std::fabs(r.clip->left[(size_t) k]), std::fabs(r.clip->right[(size_t) k])));
-                peaks.append(pk);
+                peaks.clear(); cached.first = r.clip;
+                const long shown = r.clip->frames();
+                const int n = (int) std::clamp<long>(shown / 4800, 8, 1200);   // a peak per tenth of a second
+                for (int i = 0; i < n; ++i)
+                {
+                    const long a = shown * i / n, b = std::max(a + 1, shown * (i + 1) / n);
+                    float pk = 0.0f;
+                    for (long k = a; k < b; ++k) pk = std::max(pk, std::max(std::fabs(r.clip->left[(size_t) k]), std::fabs(r.clip->right[(size_t) k])));
+                    peaks.append(pk);
+                }
             }
             regions.append(QVariantMap { { "startBeat", r.startBeat }, { "lengthBeats", lengthBeats }, { "name", QString::fromStdString(r.clip->name) }, { "peaks", peaks } });
         }
@@ -373,7 +491,7 @@ void AppController::sessionChanged()
         for (const auto& r : t.drumRegions)
         {
             if (!r.pattern) continue;
-            const double lengthBeats = std::min(r.lengthBeats, musicbrew::Engine::kLoopBeats - r.startBeat);
+            const double lengthBeats = songLength - r.startBeat;
             if (lengthBeats <= 0.0) continue;
             QVariantList hits;   // flat: beat, kit channel, velocity, ...
             for (double offset = 0.0; offset < lengthBeats; offset += std::max(1.0, r.pattern->lengthBeats))
@@ -386,7 +504,7 @@ void AppController::sessionChanged()
                 kit.append(QVariantMap { { "name", b == musicbrew::BusPercussion ? percussionOf(t) : QString::fromLatin1(musicbrew::busName(b)) }, { "volume", (double) t.drums->gain[b].load() }, { "mute", t.drums->mute[b].load() } });
         trackList.append(QVariantMap { { "name", QString::fromStdString(t.name) }, { "kind", QString::fromStdString(t.kind) },
                                        { "volume", (double) t.shared->gain.load() }, { "mute", t.shared->mute.load() },
-                                       { "solo", t.shared->solo.load() }, { "regions", regions },
+                                       { "solo", t.shared->solo.load() }, { "regions", regions }, { "monitor", t.shared->monitor.load() },
                                        { "pan", (double) t.shared->pan.load() }, { "send", (double) t.shared->send.load() }, { "tape", (double) t.shared->tape.load() },
                                        { "drive", (double) t.shared->drive.load() }, { "drummer", t.groove >= 0 },
                                        { "effect", t.insert ? QString::fromLatin1(t.insert->type()) : QString() },
@@ -409,9 +527,9 @@ bool AppController::addFile(const QString& path, const QString& kind, double sta
     musicbrew::Track t;
     t.name = clip->name;
     t.kind = kind.toStdString();
-    t.shared->send.store(0.3f);
+    t.shared->send.store(clip->frames() > (long) (30.0 * engine.sampleRate()) ? 0.0f : 0.3f);   // a whole song or stem starts dry
     if (repeatEveryBeats > 0)
-        for (double b = startBeat; b < musicbrew::Engine::kLoopBeats; b += repeatEveryBeats) t.regions.push_back({ clip, b });
+        for (double b = startBeat; b < musicbrew::Engine::kMinBeats; b += repeatEveryBeats) t.regions.push_back({ clip, b });
     else
         t.regions.push_back({ clip, startBeat });
     session.tracks.push_back(std::move(t));
@@ -751,7 +869,7 @@ void AppController::openSong(const QString& path)
                     if (b < levels.size()) t.drums->gain[b].store((float) std::clamp(levels[b].toDouble(0.8), 0.0, 1.0));
                     if (b < mutes.size()) t.drums->mute[b].store(mutes[b].toBool());
                 }
-                t.drumRegions = { { library->perform(t.groove, t.loudness, t.complexity, (int) (musicbrew::Engine::kLoopBeats / 4), t.percussion, t.style), 0.0, musicbrew::Engine::kLoopBeats } };
+                t.drumRegions = { { library->perform(t.groove, t.loudness, t.complexity, 16, t.percussion, t.style), 0.0, 64.0 } };
             }
             made.push_back(std::move(t));
         }
@@ -797,7 +915,7 @@ const musicbrew::Track* AppController::drummerTrack() const { return const_cast<
 void AppController::perform(musicbrew::Track& t)
 {
     if (!library || t.groove < 0) return;
-    t.drumRegions = { { library->perform(t.groove, t.loudness, t.complexity, (int) (musicbrew::Engine::kLoopBeats / 4), t.percussion, t.style), 0.0, musicbrew::Engine::kLoopBeats } };
+    t.drumRegions = { { library->perform(t.groove, t.loudness, t.complexity, 16, t.percussion, t.style), 0.0, 64.0 } };
     sessionChanged();
 }
 
@@ -1008,6 +1126,7 @@ void AppController::removeTrack(int index)
 {
     if (taking || index < 0 || index >= (int) session.tracks.size()) return;
     session.tracks.erase(session.tracks.begin() + index);
+    updateInput();
     trackLevel.erase(trackLevel.begin() + index);
     sessionChanged();
     emit drummerChanged();

@@ -12,6 +12,8 @@
 #include <QVariantList>
 #include <functional>
 #include <map>
+#include <memory>
+#include <map>
 #include <algorithm>
 #include <thread>
 
@@ -49,6 +51,7 @@ class AppController : public QObject
     Q_PROPERTY(bool audioOk READ audioOk NOTIFY tick)
     Q_PROPERTY(bool metronome READ metronome WRITE setMetronome NOTIFY metronomeChanged)
     Q_PROPERTY(QVariantList tracks READ tracks NOTIFY tracksChanged)
+    Q_PROPERTY(double songBeats READ songBeats NOTIFY tracksChanged)
     Q_PROPERTY(QVariantList trackLevels READ trackLevels NOTIFY tick)
     Q_PROPERTY(QString message READ message NOTIFY messageChanged)
     Q_PROPERTY(int selectedTrack READ selectedTrack WRITE setSelectedTrack NOTIFY selectedTrackChanged)
@@ -204,7 +207,12 @@ public:
     Q_INVOKABLE void addAudioTrack();
     // Starts a take on the selected audio track (or a new one) after a one-bar count-in; again to stop.
     Q_INVOKABLE void record();
-    Q_INVOKABLE void seek(double beats) { engine.seek(std::clamp(beats, 0.0, musicbrew::Engine::kLoopBeats - 0.001)); }
+    Q_INVOKABLE void seek(double beats) { engine.seek(std::clamp(beats, 0.0, songLength - 0.001)); }
+    Q_INVOKABLE void setTrackMonitor(int index, bool on);   // hear the input through this track and its effect
+    Q_INVOKABLE void exportMix(const QString& file = QString());   // what you hear, as a WAV file
+    Q_INVOKABLE void undoTake();                            // removes the last recording
+    double songBeats() const { return songLength; }
+    bool exportNow(const QString& file);
     Q_INVOKABLE void rewind() { engine.rewind(); }
     Q_INVOKABLE void togglePlay() { setPlaying(!playing()); }
 
@@ -264,6 +272,11 @@ private:
     QVariantList heats;
     std::vector<double> trackHeat;
     void finishTake();
+    void updateInput();
+    double songLength = 64.0;
+    bool exporting = false;
+    std::shared_ptr<const musicbrew::AudioClip> lastTake;
+    std::map<const void*, std::pair<std::weak_ptr<const musicbrew::AudioClip>, QVariantList>> peakCache;
     musicbrew::Track* effectTrack();
     const musicbrew::Track* effectTrack() const { return const_cast<AppController*>(this)->effectTrack(); }
     musicbrew::VoxInsert* vox() const;

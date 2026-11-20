@@ -83,7 +83,7 @@ int main()
         run(e, L, R, 768000 + 2000, 500);
         const auto nz = nonZero(L);
         check(nz.size() == 4 && nz[0] == 0 && nz[1] == 756000 && nz[2] == 767999 && nz[3] == 768000, "the cycle wraps on the exact sample");
-        check(e.positionBeats() < Engine::kLoopBeats, "position stays inside the cycle");
+        check(e.positionBeats() < Engine::kMinBeats, "position stays inside the cycle");
     }
 
     {   // ---- fader, mute, solo, overlapping regions, meters ----

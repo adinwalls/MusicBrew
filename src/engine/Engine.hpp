@@ -6,6 +6,9 @@
 // passes the old one back through a lock-free queue for the UI thread to delete.
 #pragma once
 
+#if defined(__SSE__)
+#include <xmmintrin.h>
+#endif
 #include "Analog.hpp"
 #include "AudioClip.hpp"
 #include "DrumKit.hpp"
@@ -25,6 +28,7 @@ struct TrackShared
 {
     std::atomic<float> gain { 0.8f };      // 0..1 fader position; 0.8 is unity
     std::atomic<bool> mute { false }, solo { false };
+    std::atomic<bool> monitor { false };   // the live input is heard through this track
     std::atomic<float> peak { 0.0f };
     std::atomic<float> pan { 0.0f };       // -1 left .. 1 right
     std::atomic<float> send { 0.0f };      // 0..1 fader-law send to the Space reverb
@@ -104,7 +108,7 @@ struct Snapshot
 class Engine
 {
 public:
-    static constexpr double kLoopBeats = 64.0;   // 16 bars of 4/4, cycling
+    static constexpr double kMinBeats = 64.0;    // a song is at least 16 bars of 4/4; it grows with what is on its tracks
     static constexpr int kMaxBlock = 8192;
 
     Engine() { current = new Snapshot; }
@@ -139,6 +143,9 @@ public:
     float takeMasterHeat() noexcept { return masterStrip && masterStrip->drive ? masterStrip->drive->takeHeat() : 0.0f; }
     std::atomic<int> spacePreset { 7 };           // SpaceBrew factory preset for the shared reverb
     std::atomic<float> spaceReturn { 0.8f };      // fader-law level of the reverb in the mix
+    std::atomic<bool> stopAtEnd { false };        // stop at the end of the song instead of cycling (used when exporting)
+    // Live monitoring: the input is heard through the track whose TrackShared::monitor is set (and its effect).
+    std::atomic<bool> monitorOn { false };
 
     // Recording. start: play with a count-in of `countInBeats` clicks, then capture the input until
     // stop or the end of the cycle. The capture stream hands its samples to captureInput(); the UI
@@ -151,7 +158,7 @@ public:
         countInRequest.store(countInBeats, std::memory_order_relaxed);
         playing.store(true, std::memory_order_relaxed);
     }
-    void stopRecording() noexcept { recordArmed.store(false, std::memory_order_relaxed); }
+    void stopRecording() noexcept { recordArmed.store(false, std::memory_order_relaxed); countInRequest.store(0, std::memory_order_relaxed); }
     bool isRecording() const noexcept { return recordActive.load(std::memory_order_relaxed); }
     bool isRecordArmed() const noexcept { return recordArmed.load(std::memory_order_relaxed); }
     bool isCountingIn() const noexcept { return countingIn.load(std::memory_order_relaxed); }
@@ -163,6 +170,12 @@ public:
         float pk = 0.0f;
         for (int i = 0; i < n; ++i) pk = std::fmax(pk, std::fmax(std::fabs(l[i]), std::fabs(r[i])));
         raise(inputPeak, pk);
+        if (monitorOn.load(std::memory_order_relaxed))
+        {
+            size_t mw = monWrite.load(std::memory_order_relaxed);
+            for (int i = 0; i < n; ++i, ++mw) { monL[mw % kMon] = l[i]; monR[mw % kMon] = r[i]; }
+            monWrite.store(mw, std::memory_order_release);
+        }
         if (!recordActive.load(std::memory_order_relaxed)) return;
         size_t w = captureWrite.load(std::memory_order_relaxed);
         const size_t rd = captureRead.load(std::memory_order_acquire);
@@ -201,6 +214,10 @@ public:
     // ---- audio thread ----
     void process(float* left, float* right, int frames) noexcept
     {
+#if defined(__SSE__)
+        // Very small numbers (a reverb tail dying away) are treated as zero; left alone they slow the processor many times over.
+        struct NoDenormals { unsigned old = _mm_getcsr(); NoDenormals() { _mm_setcsr(old | 0x8040); } ~NoDenormals() { _mm_setcsr(old); } } noDenormals;
+#endif
         adoptPending();
         const Snapshot& s = *current;
         if (rewindRequest.exchange(false, std::memory_order_relaxed)) { pos = 0; clickAge = -1; lastBeat = -1; }
@@ -209,6 +226,24 @@ public:
         const bool run = playing.load(std::memory_order_relaxed);
         for (float* b : { busL, busR, cleanL, cleanR, sendL, sendR }) std::fill(b, b + frames, 0.0f);
         analogNow = masterStrip != nullptr && analog.load(std::memory_order_relaxed);
+
+        // The live input for this block. If the input runs ahead, skip to its newest samples so the delay stays short.
+        monitorNow = monitorOn.load(std::memory_order_relaxed);
+        if (monitorNow)
+        {
+            const size_t w = monWrite.load(std::memory_order_acquire);
+            if (w - monRead > (size_t) frames * 3 + 2048 || w < monRead) monRead = w > (size_t) frames ? w - (size_t) frames : 0;
+            double eL = 0.0, eR = 0.0;
+            for (int i = 0; i < frames; ++i)
+            {
+                if (monRead != w) { monInL[i] = monL[monRead % kMon]; monInR[i] = monR[monRead % kMon]; ++monRead; }
+                else monInL[i] = monInR[i] = 0.0f;
+                eL += (double) monInL[i] * monInL[i]; eR += (double) monInR[i] * monInR[i];
+            }
+            monoL += 0.05 * (eL - monoL); monoR += 0.05 * (eR - monoR);
+            if (monoR < monoL * 0.01) std::copy(monInL, monInL + frames, monInR);          // a microphone on one input: both sides
+            else if (monoL < monoR * 0.01) std::copy(monInR, monInR + frames, monInL);
+        }
 
         bool anySolo = false;
         for (const auto& t : s.tracks) anySolo = anySolo || t.shared->solo.load(std::memory_order_relaxed);
@@ -246,7 +281,7 @@ public:
                 if (pos >= s.loopLength)
                 {
                     pos = 0; lastBeat = -1;
-                    if (recordActive.load(std::memory_order_relaxed))     // a take ends with the cycle
+                    if (recordActive.load(std::memory_order_relaxed) || stopAtEnd.load(std::memory_order_relaxed))     // a take ends with the song
                     {
                         recordArmed.store(false, std::memory_order_relaxed);
                         playing.store(false, std::memory_order_relaxed);
@@ -340,7 +375,8 @@ private:
         {
             TrackShared& sh = *t.shared;
             Insert* fx = t.insert && t.insert->enabled.load(std::memory_order_relaxed) ? t.insert.get() : nullptr;
-            if (!running && !t.drums && !fx) { sh.smoothed = 0.0f; continue; }   // audio tracks fade in again on the next play
+            const bool live = monitorNow && sh.monitor.load(std::memory_order_relaxed);
+            if (!running && !t.drums && !fx && !live) { sh.smoothed = 0.0f; continue; }   // audio tracks fade in again on the next play
             const bool audible = !sh.mute.load(std::memory_order_relaxed) && (!anySolo || sh.solo.load(std::memory_order_relaxed));
             const float target = audible ? TrackShared::faderToGain(sh.gain.load(std::memory_order_relaxed)) : 0.0f;
             float g = sh.smoothed, pk = 0.0f;
@@ -358,6 +394,7 @@ private:
                 float* dl = scratchL + (a - from); float* dr = scratchR + (a - from);
                 for (int64_t i = 0; i < b - a; ++i) { dl[i] += cl[i]; dr[i] += cr[i]; }
             }
+            if (live) for (int i = 0; i < n; ++i) { scratchL[i] += monInL[offset + i]; scratchR[i] += monInR[offset + i]; }
             if (fx) fx->process(scratchL, scratchR, n);
             // Drive sits before the fader, so the fader does not change how hard the saturator is pushed.
             if (analogNow && sh.strip)
@@ -504,7 +541,13 @@ private:
     float scratchL[kMaxBlock], scratchR[kMaxBlock];
     float busL[kMaxBlock], busR[kMaxBlock], cleanL[kMaxBlock], cleanR[kMaxBlock], sendL[kMaxBlock], sendR[kMaxBlock];
     std::unique_ptr<MasterStrip> masterStrip;
-    bool analogNow = false;
+    bool analogNow = false, monitorNow = false;
+    static constexpr size_t kMon = 1u << 16;
+    std::vector<float> monL = std::vector<float>(kMon), monR = std::vector<float>(kMon);
+    std::atomic<size_t> monWrite { 0 };
+    size_t monRead = 0;
+    float monInL[kMaxBlock], monInR[kMaxBlock];
+    double monoL = 0.0, monoR = 0.0;
     int64_t countInLeft = 0, countInDone = 0;
     std::atomic<double> seekRequest { -1.0 }, uiSamplesPerBeat { 24000.0 };
     std::atomic<int> countInRequest { 0 };

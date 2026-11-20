@@ -61,6 +61,16 @@ Item {
                 color: root.armed.length > 0 ? Theme.accent : Theme.subText; font.family: Theme.uiFont; font.pixelSize: 11
             }
             Rectangle { width: parent.width; height: 1; color: Theme.border }
+            Row {
+                width: parent.width; spacing: 10
+                PillButton { id: exportButton; text: "Export mix"; onClicked: { App.exportMix(); root.close() } }
+                Text {
+                    width: parent.width - exportButton.width - 10; anchors.verticalCenter: parent.verticalCenter; wrapMode: Text.WordWrap
+                    text: "Writes what you hear as a WAV file in Music/MusicBrew/Exports. Solo tracks first to export only those. Ctrl+E"
+                    color: Theme.subText; font.family: Theme.uiFont; font.pixelSize: 11
+                }
+            }
+            Rectangle { width: parent.width; height: 1; color: Theme.border }
             Item {
                 width: parent.width; height: Math.round(26 * Theme.unit)
                 Text { anchors.verticalCenter: parent.verticalCenter; text: "OPEN"; color: Theme.label; font.family: Theme.uiFont; font.pixelSize: 11; font.bold: true; font.letterSpacing: 1.8 }

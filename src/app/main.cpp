@@ -26,6 +26,7 @@ int main(int argc, char** argv)
                      { "play", "Start playing straight away." },
                      { "record", "Start a take after this many milliseconds, and stop it one second before quitting (for tests).", "ms" },
                      { "save-to", "Save the song to this folder just before quitting (for tests).", "folder" },
+                     { "export", "Export the mix to this WAV file just before quitting (for tests).", "file" },
                      { "screenshot", "Save the window to this PNG file (after --quit-after, or 600 ms) and quit.", "file" },
                      { "quit-after", "Quit after this many milliseconds (for tests).", "ms" } });
     cli.addPositionalArgument("files", "A song (a .musicbrew folder) to open, or audio files to add as tracks.", "[files...]");
@@ -58,15 +59,16 @@ int main(int argc, char** argv)
         QTimer::singleShot(cli.value("record").toInt(), &app, [&controller] { controller.record(); });
         QTimer::singleShot(std::max(0, cli.value("quit-after").toInt() - 1000), &app, [&controller] { controller.setPlaying(false); });
     }
-    const QString saveTo = cli.value("save-to");
+    const QString saveTo = cli.value("save-to"), exportTo = cli.value("export");
     if (cli.isSet("screenshot") || cli.isSet("quit-after"))
     {
         auto* window = qobject_cast<QQuickWindow*>(engine.rootObjects().first());
         const QString file = cli.value("screenshot");
         const int ms = cli.isSet("quit-after") ? cli.value("quit-after").toInt() : 600;
-        QTimer::singleShot(ms, &app, [window, file, saveTo, &app, &controller] {
+        QTimer::singleShot(ms, &app, [window, file, saveTo, exportTo, &app, &controller] {
             bool ok = file.isEmpty() || (window != nullptr && window->grabWindow().save(file));
             if (!saveTo.isEmpty()) ok = controller.saveTo(saveTo) && ok;
+            if (!exportTo.isEmpty()) { ok = controller.exportNow(exportTo) && ok; qInfo().noquote() << controller.message(); }
             qInfo().noquote() << controller.audioStatus();
             app.exit(ok ? 0 : 2);
         });

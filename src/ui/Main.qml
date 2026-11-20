@@ -12,7 +12,9 @@ Window {
     title: "MusicBrew"
     color: Theme.window
 
-    readonly property real barWidth: 60   // pixels per bar on the ruler
+    readonly property real songBars: App.songBeats / 4
+    readonly property real barWidth: Math.min(60, Math.max(2, (timeline.width - 6) / songBars))   // pixels per bar: the whole song always fits
+    readonly property int barStep: Math.max(1, Math.pow(2, Math.ceil(Math.log(30 / barWidth) / Math.LN2)))   // number every bar, or every 2nd, 4th, 8th…
     property bool mixer: false            // the console instead of the timeline
 
     // The transport keys rest while the song menu is open, so they can be typed into the name.
@@ -22,6 +24,8 @@ Window {
     Shortcut { sequence: "M"; enabled: !songMenu.visible; onActivated: App.metronome = !App.metronome }
     Shortcut { sequence: "X"; enabled: !songMenu.visible; onActivated: win.mixer = !win.mixer }
     Shortcut { sequence: StandardKey.Save; onActivated: App.songName.length > 0 ? App.saveSong() : songMenu.open() }
+    Shortcut { sequence: "Ctrl+E"; enabled: !songMenu.visible; onActivated: App.exportMix() }
+    Shortcut { sequences: [StandardKey.Undo]; enabled: !songMenu.visible; onActivated: App.undoTake() }
     Shortcut { sequence: StandardKey.Open; onActivated: songMenu.open() }
     Shortcut { sequence: StandardKey.New; onActivated: songMenu.open() }
     SongMenu { id: songMenu }
@@ -190,8 +194,8 @@ Window {
                 contentWidth: width; contentHeight: Math.max(height, App.tracks.length * Theme.trackHeight)
                 boundsBehavior: Flickable.StopAtBounds; clip: true
                 Repeater {   // bar lines
-                    model: Math.max(0, Math.ceil(timeline.width / win.barWidth))
-                    Rectangle { x: index * win.barWidth; width: 1; height: lanes.contentHeight; color: Theme.grid }
+                    model: Math.max(0, Math.ceil(timeline.width / win.barWidth / win.barStep))
+                    Rectangle { x: index * win.barStep * win.barWidth; width: 1; height: lanes.contentHeight; color: Theme.grid }
                 }
                 Column {
                     width: parent.width
@@ -225,11 +229,11 @@ Window {
                 HoverHandler { cursorShape: Qt.PointingHandCursor }
             }
             Repeater {
-                model: Math.max(0, Math.ceil(timeline.width / win.barWidth))
+                model: Math.max(0, Math.ceil(timeline.width / win.barWidth / win.barStep))
                 Item {
-                    x: index * win.barWidth; width: win.barWidth; height: 30
+                    x: index * win.barStep * win.barWidth; width: win.barStep * win.barWidth; height: 30
                     Rectangle { width: 1; height: parent.height; color: Theme.grid }
-                    Text { x: 6; y: 8; text: index + 1; color: index < 16 ? Theme.subText : Theme.label; font.family: Theme.uiFont; font.pixelSize: 11 }
+                    Text { x: 6; y: 8; text: index * win.barStep + 1; color: index * win.barStep < win.songBars ? Theme.subText : Theme.label; font.family: Theme.uiFont; font.pixelSize: 11 }
                 }
             }
             Rectangle { y: 30; width: parent.width; height: 1; color: Theme.border }
@@ -237,8 +241,8 @@ Window {
                 y: 31; width: parent.width; height: 10
                 gradient: Gradient { GradientStop { position: 0; color: Theme.dark ? "#66000000" : "#22000000" } GradientStop { position: 1; color: "#00000000" } }
             }
-            Rectangle { x: 0; y: 26; width: 16 * win.barWidth; height: 4; color: Theme.accent; opacity: 0.55 }   // the 16-bar cycle
-            Rectangle { x: 16 * win.barWidth; y: 30; width: Math.max(0, parent.width - x); height: parent.height; color: Theme.dark ? "#55000000" : "#18000000" }   // beyond the cycle
+            Rectangle { x: 0; y: 26; width: win.songBars * win.barWidth; height: 4; color: Theme.accent; opacity: 0.55 }   // the length of the song
+            Rectangle { x: win.songBars * win.barWidth; y: 30; width: Math.max(0, parent.width - x); height: parent.height; color: Theme.dark ? "#55000000" : "#18000000" }   // beyond the cycle
             Rectangle { x: App.positionBeats / 4 * win.barWidth; width: 2; height: parent.height; color: Theme.accent }   // playhead
         }
         DropArea {

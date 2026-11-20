@@ -43,9 +43,14 @@ Rectangle {
         x: 10; anchors.bottom: parent.bottom; anchors.bottomMargin: 9; spacing: 6
         SmallToggle { text: "M"; name: "Mute " + (root.track.name || ""); on: !!root.track.mute; onColor: "#E0A72E"; onToggled: App.setTrackMute(root.index, !root.track.mute) }
         SmallToggle { text: "S"; name: "Solo " + (root.track.name || ""); on: !!root.track.solo; onColor: "#3FA9D6"; onToggled: App.setTrackSolo(root.index, !root.track.solo) }
+        SmallToggle {   // hear the input through this track and its effect
+            visible: root.track.kind === "audio"
+            text: "IN"; name: "Monitor the input through " + (root.track.name || ""); on: !!root.track.monitor; onColor: "#58D68D"
+            onToggled: App.setTrackMonitor(root.index, !root.track.monitor)
+        }
         Item {   // volume fader with the level shown behind it
             id: fader
-            width: root.width - 20 - 2 * (Theme.smallButton + 6); height: Theme.smallButton
+            width: root.width - 20 - (root.track.kind === "audio" ? 3 : 2) * (Theme.smallButton + 6); height: Theme.smallButton
             readonly property real v: root.track.volume === undefined ? 0.8 : root.track.volume
             Accessible.role: Accessible.Slider; Accessible.name: "Volume " + (root.track.name || "")
             Rectangle {

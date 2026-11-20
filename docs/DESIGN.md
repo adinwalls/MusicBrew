@@ -396,6 +396,7 @@ Notes made while reviewing the preview are design decisions for the real app. Th
 
 | Date | Decision | Section |
 |---|---|---|
+| 2026-11-20 | Vocal session over a finished track (Adin, urgent, for a collaboration): a dropped file loads whole and the song is as long as its longest track (16 bars minimum), the timeline always fits the whole song; live monitoring of the input through a track and its effect (IN button, one track at a time, off by default); Export mix writes what you hear to a WAV (solo tracks to export stems); Ctrl+Z removes the last take; long imported files start with no reverb send | 5, 9 |
 | 2026-11-20 | Drive is Tube only (Airwindows Tube2); Channel9 and Density2 dropped and removed from the source. Adin: "tube gives a realistic warmth and air to the mix". No Drive type selector | 6 |
 | 2026-11-20 | Electronic drums, step 1: an 808-style kit synthesised by our own script (no third-party samples), level-matched to Big Rusty, and a kit chooser in the Drummer editor; the kit is saved with the song. Step 2 (hip-hop and pop groove auditions) still to come | 8 |
 | 2026-11-20 | Knobs, faders and sliders must glide in one continuous drag. Cause of the stepping: the track lists were rebuilt on every value change, which cancelled the drag. Lists now keep their controls alive | 4 |

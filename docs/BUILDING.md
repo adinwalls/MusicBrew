@@ -72,7 +72,7 @@ To force a display type: `QT_QPA_PLATFORM=wayland build/musicbrew` or `QT_QPA_PL
 4. The metronome, your own audio files and the dropout counter all work as before.
 5. Both themes, Touch mode, Xorg and Wayland.
 
-Known limits for now: one style (rock); one Drummer region covering the 16-bar cycle;
+Known limits for now: one style (rock); one Drummer region covering the whole song;
 audio files do not follow the tempo.
 
 ## Effects: VoxBrew
@@ -94,7 +94,7 @@ on that track.
 
 1. Press the red record button (or **R**). If the selected track is not an audio track, a new one is added.
 2. You hear one bar of clicks, then the song starts and the take is recorded onto that track, shown growing in red.
-3. Press Space or the record button to stop. The take becomes a region. It also ends by itself at the end of bar 16.
+3. Press Space or the record button to stop. The take becomes a region. It also ends by itself at the end of the song. **Ctrl+Z** removes the last take.
 
 - **Where to start:** click the ruler to move the playhead first; the take starts there.
 - **Which input:** MusicBrew records from the system's default input. Choose it in your system sound settings
@@ -107,6 +107,22 @@ on that track.
 - **Use headphones**, or the drums will be recorded into the take through the microphone.
 - A microphone or guitar on one input is recorded onto both sides. Takes are kept as WAV files and copied into the
   song when you save.
+
+## Singing over a finished track (vocals with VoxBrew)
+
+1. Drop the audio file on the window. The whole file loads and the song becomes as long as the file; the timeline
+   always shows the whole song. A file longer than 30 seconds starts with its *Space* (reverb) at zero.
+2. Press **M** to turn the click off if the file is not at the song's tempo (the count-in still gives four clicks).
+3. Press **+ Audio**, then **+ VoxBrew** in the rack at the bottom and set the song key and sound.
+4. Press **IN** on that track to hear your voice through VoxBrew while you sing. Use headphones: through speakers
+   it feeds back. What you hear is a little late (the effect needs time to find the pitch), which is normal; the
+   recorded take is put back in time. Only one track is monitored at a time. The take itself is recorded dry, so
+   you can change VoxBrew afterwards.
+5. Click the ruler where you want to start, press **R**, sing, press **Space**. Add another **+ Audio** track
+   for each new layer.
+6. **Export:** song menu (the song name) > *Export mix*, or **Ctrl+E**. It writes what you hear as a 24-bit WAV in
+   `~/Music/MusicBrew/Exports`. Solo the vocal tracks first to export only the vocals, starting at the song's
+   start so they line up with the file your collaborator has.
 
 ## The mixer
 
