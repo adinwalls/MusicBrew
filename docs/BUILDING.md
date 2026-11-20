@@ -72,8 +72,8 @@ on that track.
 - The display at the top right shows the note being sung and the notes the voices are singing.
 - The lamp on the rack slot switches the effect off and on; × removes it.
 - VoxBrew's delay (about 35 ms) is made up automatically, so the track stays in time.
-- Not yet: the MIDI-played voices and the written-notes mode (MusicBrew has no MIDI tracks), and hearing it live
-  while you sing. It works on a recorded or imported vocal.
+- Kept simple on purpose: automatic harmonies only (no MIDI-played voices or written-notes mode in MusicBrew).
+- Not yet: hearing it live while you sing. It works on a recorded or imported vocal.
 
 ## Recording
 
