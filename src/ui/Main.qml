@@ -31,6 +31,8 @@ Window {
     readonly property real gridX: App.gridOffset / 4 * barWidth     // where bar 1 starts
     function tempoLabel() { return Math.abs(App.tempo - Math.round(App.tempo)) < 0.005 ? Math.round(App.tempo) : App.tempo.toFixed(2) }
     Shortcut { sequence: "G"; enabled: !songMenu.visible; onActivated: App.snap = !App.snap }
+    Shortcut { sequence: "K"; enabled: !songMenu.visible; onActivated: App.nextKey() }
+    Shortcut { sequence: "Shift+K"; enabled: !songMenu.visible; onActivated: App.findSongKey(-1) }
     Shortcut { sequence: "T"; enabled: !songMenu.visible; onActivated: App.matchTempo(-1) }
     Shortcut { sequence: "["; enabled: !songMenu.visible; onActivated: App.nudgeGrid(-1, 0) }
     Shortcut { sequence: "]"; enabled: !songMenu.visible; onActivated: App.nudgeGrid(1, 0) }
@@ -111,6 +113,17 @@ Window {
                     Text {
                         anchors { left: parent.left; leftMargin: 16; verticalCenter: parent.verticalCenter }
                         text: App.positionText; color: Theme.lcdText; font.family: Theme.lcdFont; font.pixelSize: 28; font.letterSpacing: 2
+                    }
+                    Text {   // the song's key: click to try the next key it might be
+                        id: keyText
+                        anchors { right: tempoText.left; rightMargin: 18; verticalCenter: parent.verticalCenter }
+                        horizontalAlignment: Text.AlignRight
+                        text: "KEY\n" + (App.songKeyShort.length > 0 ? App.songKeyShort : "– –"); color: Theme.lcdText; font.family: Theme.lcdFont; font.pixelSize: 13
+                        opacity: App.songKeyShort.length > 0 ? 1 : 0.55
+                        Accessible.role: Accessible.Button; Accessible.name: "Song key: " + (App.songKey || "not known") + ". Click for the next likely key."
+                        Rectangle { anchors { fill: parent; margins: -5 } radius: 5; color: "transparent"; border.width: 1; border.color: Theme.lcdText; opacity: keyHover.hovered ? 0.6 : 0 }
+                        HoverHandler { id: keyHover; cursorShape: Qt.PointingHandCursor }
+                        TapHandler { onTapped: App.nextKey() }
                     }
                     Text {   // the project tempo: drag up or down, scroll, or double-click for 120
                         id: tempoText

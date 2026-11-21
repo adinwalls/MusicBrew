@@ -152,4 +152,77 @@ TempoEstimate findTempo(const float* left, const float* right, long frames, doub
     return out;
 }
 
+// Key finding: how much of each of the twelve notes the recording holds (from the peaks of long spectra),
+// compared with what each major and minor key usually holds (the profiles from Sha'ath's KeyFinder).
+KeyEstimate findKey(const float* left, const float* right, long frames, double sampleRate)
+{
+    KeyEstimate out;
+    const int size = 16384, hop = 8192;
+    frames = std::min(frames, (long) (600.0 * sampleRate));
+    if (frames < size * 4) return out;
+    std::vector<float> window((size_t) size);
+    for (int i = 0; i < size; ++i) window[(size_t) i] = 0.5f - 0.5f * std::cos(2.0f * (float) M_PI * (float) i / (float) size);
+    std::vector<std::complex<float>> buf((size_t) size);
+    std::vector<float> mag((size_t) size / 2);
+    double fine[36] = {};                                    // three bins to a semitone, to cope with a recording tuned off 440
+    const int lo = std::max(2, (int) (60.0 * size / sampleRate)), hi = std::min(size / 2 - 2, (int) (2100.0 * size / sampleRate));
+    for (long at0 = 0; at0 + size <= frames; at0 += hop)
+    {
+        for (int i = 0; i < size; ++i) buf[(size_t) i] = { (left[at0 + i] + (right ? right[at0 + i] : left[at0 + i])) * 0.5f * window[(size_t) i], 0.0f };
+        fft(buf);
+        for (int k = lo - 1; k <= hi + 1; ++k) mag[(size_t) k] = std::abs(buf[(size_t) k]);
+        double frame[36] = {}, total = 0.0;
+        for (int k = lo; k <= hi; ++k)
+        {
+            const float m = mag[(size_t) k];
+            if (m <= mag[(size_t) k - 1] || m < mag[(size_t) k + 1]) continue;      // peaks only: notes, not noise
+            // The true peak lies between bins: a parabola through the three points finds it.
+            const double a = mag[(size_t) k - 1], b = m, c = mag[(size_t) k + 1], bend = a - 2.0 * b + c, shift = bend < -1e-12 ? 0.5 * (a - c) / bend : 0.0;
+            const double hz = ((double) k + shift) * sampleRate / size;
+            const double note = 69.0 + 12.0 * std::log2(hz / 440.0);
+            const int bin = (((int) std::lround(note * 3.0)) % 36 + 36) % 36;
+            const double w = std::sqrt((double) m);
+            frame[bin] += w; total += w;
+        }
+        if (total > 1e-6) for (int i = 0; i < 36; ++i) fine[i] += frame[i] / total;   // every moment counts the same, loud or quiet
+    }
+    double tuned[3] = {};
+    for (int i = 0; i < 36; ++i) tuned[i % 3] += fine[i];
+    int centre = 0;                                          // bins 0, 3, 6.. are notes at 440 tuning; 1 is a third of a semitone sharp, 2 flat
+    if (tuned[1] > tuned[centre]) centre = 1;
+    if (tuned[2] > tuned[centre]) centre = 2;
+    double chroma[12], sum = 0.0;
+    for (int n = 0; n < 12; ++n)
+    {
+        const int c = n * 3 + (centre == 2 ? -1 : centre);
+        chroma[n] = fine[(c + 36) % 36] + 0.5 * (fine[(c + 35) % 36] + fine[(c + 1) % 36]);
+        sum += chroma[n];
+    }
+    if (sum < 1e-9) return out;
+    static const double major[12] = { 6.6, 2.0, 3.5, 2.3, 4.6, 4.0, 2.5, 5.2, 2.4, 3.7, 2.3, 3.4 };
+    static const double minor[12] = { 6.5, 2.7, 3.5, 5.4, 2.6, 3.5, 2.5, 5.2, 4.0, 2.7, 4.3, 3.2 };
+    auto correlate = [&](const double* profile, int root)
+    {
+        double mc = 0.0, mp = 0.0;
+        for (int i = 0; i < 12; ++i) { mc += chroma[i]; mp += profile[i]; }
+        mc /= 12.0; mp /= 12.0;
+        double num = 0.0, dc = 0.0, dp = 0.0;
+        for (int i = 0; i < 12; ++i)
+        {
+            const double c = chroma[(i + root) % 12] - mc, p = profile[i] - mp;
+            num += c * p; dc += c * c; dp += p * p;
+        }
+        return num / std::sqrt(std::max(1e-12, dc * dp));
+    };
+    for (int root = 0; root < 12; ++root)
+    {
+        out.candidates.push_back({ root, false, correlate(major, root) });
+        out.candidates.push_back({ root, true, correlate(minor, root) });
+    }
+    std::sort(out.candidates.begin(), out.candidates.end(), [](const auto& a, const auto& b) { return a.score > b.score; });
+    out.confidence = out.candidates[0].score - out.candidates[1].score;
+    out.candidates.resize(4);
+    return out;
+}
+
 } // namespace musicbrew

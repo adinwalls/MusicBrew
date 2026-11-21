@@ -48,6 +48,10 @@ struct Session
 {
     double tempo = 120.0;
     double gridOffset = 0.0;          // beats from the start of the song to the first bar line, 0 to 4
+    // The song's key (root 0 = C .. 11 = B; -1: not known) and the other keys it might be, most likely first.
+    int keyRoot = -1;
+    bool keyMinor = false;
+    std::vector<std::pair<int, bool>> keyChoices;
     std::vector<Track> tracks;
 
     // The song is as long as its longest track, in whole bars, and never shorter than 16 bars.

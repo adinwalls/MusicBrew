@@ -530,6 +530,29 @@ int main()
         check(((first + est.downbeat) % 4 + 4) % 4 == 0, "the low-pitched beat is picked as the first of the bar");
     }
 
+    {   // ---- key finding: F sharp minor (i-iv-v-i), and E flat major played 25 cents sharp ----
+        auto song = [&](int root, std::vector<std::vector<int>> chords, double cents)
+        {
+            std::vector<float> x((size_t) (30 * sr));
+            for (size_t i = 0; i < x.size(); ++i)
+            {
+                const double tt = (double) i / sr; double v = 0.0;
+                for (int semi : chords[(size_t) (tt / 2.0) % chords.size()])
+                {
+                    const double f = 261.63 * std::pow(2.0, (root + semi + cents / 100.0) / 12.0);
+                    for (int h = 1; h <= 4; ++h) v += std::sin(2 * M_PI * f * h * tt) / (h * h) * 0.1;
+                }
+                x[i] = (float) v;
+            }
+            return findKey(x.data(), nullptr, (long) x.size(), sr);
+        };
+        const auto a = song(6, { { 0, 3, 7 }, { 5, 8, 12 }, { 7, 10, 14 }, { 0, 3, 7 } }, 0.0);
+        check(!a.candidates.empty() && a.candidates[0].root == 6 && a.candidates[0].minor, "F sharp minor is heard as F sharp minor");
+        const auto b = song(3, { { 0, 4, 7 }, { 5, 9, 12 }, { 7, 11, 14 }, { 0, 4, 7 } }, 25.0);
+        check(!b.candidates.empty() && b.candidates[0].root == 3 && !b.candidates[0].minor, "E flat major tuned 25 cents sharp is still E flat major");
+        check(a.candidates.size() == 4, "three other likely keys are offered");
+    }
+
     std::printf(failures ? "%d FAILED\n" : "all passed\n", failures);
     return failures ? 1 : 0;
 }

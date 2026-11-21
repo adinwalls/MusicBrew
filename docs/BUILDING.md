@@ -115,7 +115,11 @@ on that track.
 2. **Tempo and grid:** the first long file dropped on an empty song sets the song's tempo and bar lines from its
    beat (the status line says what it found). Turn the click on with **M** and play to check it. If the high
    click is on the wrong beat, **[** and **]** move the bar lines by a beat; **{** and **}** move them by 5 ms.
-   **T** does the same from the selected track later. Changing the tempo never moves audio: clips stay where
+   **T** does the same from the selected track later.
+   **Key:** the same drop also works out the song's key and shows it in the display (KEY). Every VoxBrew
+   follows it. Key finding is a best guess, often a close call between a major key and its relative minor: if the
+   harmonies sound off, press **K** (or click KEY) to step through the four most likely keys while it plays.
+   **Shift+K** listens again from the selected track. Setting the key by hand on VoxBrew also sets the song's key. Changing the tempo never moves audio: clips stay where
    they are in time.
 3. Press **+ Audio**, then **+ VoxBrew** in the rack at the bottom and set the song key and sound.
 4. Press **IN** on that track to hear your voice through VoxBrew while you sing. Use headphones: through speakers

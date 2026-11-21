@@ -245,8 +245,71 @@ void AppController::matchTempo(int track)
     session.gridOffset = std::fmod(clipStart + e.firstBeat * session.tempo / 60.0 + e.downbeat + 400.0, 4.0);
     sessionChanged();
     emit tempoChanged();
-    say(QStringLiteral("Tempo set to %1 BPM from “%2”. Turn the click on (M) and play to check it. If the high click is on the wrong beat, [ and ] move the bar lines by a beat.")
-            .arg(QString::number(session.tempo, 'f', session.tempo == std::round(session.tempo) ? 0 : 2), QString::fromStdString(clip->name)));
+    const QString key = session.keyRoot < 0 ? detectKey(track) : QString();
+    say(QStringLiteral("Tempo set to %1 BPM from “%2”. %3Turn the click on (M) and play to check it. If the high click is on the wrong beat, [ and ] move the bar lines by a beat.")
+            .arg(QString::number(session.tempo, 'f', session.tempo == std::round(session.tempo) ? 0 : 2), QString::fromStdString(clip->name), key.isEmpty() ? key : key + QLatin1Char(' ')));
+}
+
+// ---------------- the song's key ----------------
+
+static QString keyName(int root, bool minor, bool brief = false)
+{
+    static const char* names[12] = { "C", "C♯", "D", "E♭", "E", "F", "F♯", "G", "A♭", "A", "B♭", "B" };
+    return QString::fromUtf8(names[((root % 12) + 12) % 12]) + (brief ? (minor ? QStringLiteral(" min") : QStringLiteral(" maj")) : (minor ? QStringLiteral(" minor") : QStringLiteral(" major")));
+}
+QString AppController::songKey() const { return session.keyRoot < 0 ? QString() : keyName(session.keyRoot, session.keyMinor); }
+QString AppController::songKeyShort() const { return session.keyRoot < 0 ? QString() : keyName(session.keyRoot, session.keyMinor, true); }
+QStringList AppController::keyChoices() const
+{
+    QStringList out;
+    for (const auto& k : session.keyChoices) out << keyName(k.first, k.second);
+    return out;
+}
+
+void AppController::applySongKey()
+{
+    if (session.keyRoot < 0) return;
+    for (auto& t : session.tracks)
+        if (auto* v = dynamic_cast<musicbrew::VoxInsert*>(t.insert.get()))
+        { v->setParam(voxbrew::pKey, (float) session.keyRoot); v->setParam(voxbrew::pScale, (float) (session.keyMinor ? voxbrew::kMinor : voxbrew::kMajor)); }
+    markChanged();
+    emit effectChanged();
+    emit keyChanged();
+}
+
+QString AppController::detectKey(int track)
+{
+    if (track < 0 || track >= (int) session.tracks.size() || session.tracks[(size_t) track].regions.empty()) return {};
+    const auto clip = session.tracks[(size_t) track].regions[0].clip;
+    const auto e = musicbrew::findKey(clip->left.data(), clip->right.data(), (long) clip->frames(), engine.sampleRate());
+    if (e.candidates.empty()) return QStringLiteral("Could not hear a key in “%1”.").arg(QString::fromStdString(clip->name));
+    session.keyChoices.clear();
+    for (const auto& c : e.candidates) session.keyChoices.emplace_back(c.root, c.minor);
+    session.keyRoot = e.candidates[0].root; session.keyMinor = e.candidates[0].minor;
+    applySongKey();
+    QStringList others = keyChoices(); others.removeFirst();
+    return QStringLiteral("Key: %1%2 (or %3: press K to try the next).").arg(songKey(), e.confidence < 0.05 ? QStringLiteral(", a close call") : QString(), others.join(QStringLiteral(", ")));
+}
+
+void AppController::findSongKey(int track)
+{
+    if (taking || exporting) return;
+    if (track < 0) track = selected;
+    const QString text = detectKey(track);
+    say(text.isEmpty() ? QStringLiteral("Select a track with audio on it first, then press Shift+K to find the key.") : text);
+}
+
+// Steps through the keys the song might be. Every VoxBrew follows.
+void AppController::nextKey()
+{
+    if (session.keyChoices.empty()) { findSongKey(-1); return; }
+    size_t at = 0;
+    for (size_t i = 0; i < session.keyChoices.size(); ++i)
+        if (session.keyChoices[i].first == session.keyRoot && session.keyChoices[i].second == session.keyMinor) at = i + 1;
+    const auto k = session.keyChoices[at % session.keyChoices.size()];
+    session.keyRoot = k.first; session.keyMinor = k.second;
+    applySongKey();
+    say(QStringLiteral("Key: %1 (choice %2 of %3). K tries the next; Shift+K listens again.").arg(songKey()).arg(at % session.keyChoices.size() + 1).arg(session.keyChoices.size()));
 }
 
 // Moves the bar lines: by whole beats, or by milliseconds for fine adjustment.
@@ -487,9 +550,12 @@ void AppController::addEffect(const QString& type)
     auto* t = effectTrack();
     if (!t || t->insert || type != QLatin1String("voxbrew")) return;
     t->insert = std::make_shared<musicbrew::VoxInsert>(engine.sampleRate());
+    const QString trackName = QString::fromStdString(t->name);
     sessionChanged();
+    applySongKey();
     emit effectChanged();
-    say(QStringLiteral("VoxBrew added to “%1”. Set the key of the song first.").arg(QString::fromStdString(t->name)));
+    say(session.keyRoot < 0 ? QStringLiteral("VoxBrew added to “%1”. Set the key of the song first.").arg(trackName)
+                            : QStringLiteral("VoxBrew added to “%1”, in the song's key: %2. If the harmonies sound off, K tries the next likely key.").arg(trackName, songKey()));
 }
 
 void AppController::removeEffect()
@@ -513,6 +579,14 @@ void AppController::setEffectParam(int param, double value)
     auto* v = vox();
     if (!v) return;
     v->setParam(param, (float) value); markChanged(); emit effectChanged();
+    // Setting the key by hand on VoxBrew sets the song's key.
+    if (param == voxbrew::pKey || param == voxbrew::pScale)
+    {
+        const int scale = (int) v->param(voxbrew::pScale);
+        session.keyRoot = (int) v->param(voxbrew::pKey);
+        session.keyMinor = scale == voxbrew::kMinor || scale == voxbrew::kHarmonicMinor || scale == voxbrew::kMelodicMinor || scale == voxbrew::kMinorPent || scale == voxbrew::kBlues || scale == voxbrew::kDorian;
+        emit keyChanged();
+    }
 }
 
 void AppController::loadEffectPreset(int index)
@@ -844,6 +918,7 @@ void AppController::newSong()
     if (taking) return;
     session.tracks.clear();
     session.tempo = 120.0; session.gridOffset = 0.0;
+    session.keyRoot = -1; session.keyMinor = false; session.keyChoices.clear(); emit keyChanged();
     undoStack.clear();
     engine.setVolume(0.8f); emit volumeChanged();
     engine.masterDrive.store(0.0f);
@@ -936,7 +1011,9 @@ bool AppController::saveTo(const QString& folder)
         }
         tracks.append(o);
     }
-    const QJsonObject root { { "format", "MusicBrew song" }, { "version", 1 }, { "tempo", session.tempo }, { "gridOffset", session.gridOffset },
+    QJsonArray savedChoices;
+    for (const auto& k : session.keyChoices) savedChoices.append(k.first * 2 + (k.second ? 1 : 0));
+    const QJsonObject root { { "format", "MusicBrew song" }, { "version", 1 }, { "tempo", session.tempo }, { "gridOffset", session.gridOffset }, { "key", session.keyRoot }, { "keyMinor", session.keyMinor }, { "keyChoices", savedChoices },
                              { "metronome", engine.getMetronome() }, { "selectedTrack", selected }, { "tracks", tracks },
                              { "mixer", QJsonObject { { "analog", analog() }, { "level", volume() }, { "tape", masterTape() }, { "drive", masterDrive() }, { "spaceLevel", spaceReturn() },
                                                       { "space", QString::fromUtf8(spacebrew::kPresets[spacePreset()].id) } } } };
@@ -1046,6 +1123,10 @@ void AppController::openSong(const QString& path)
         undoStack.clear();
         session.tempo = std::clamp(std::round(root.value("tempo").toDouble(120.0) * 100.0) / 100.0, 40.0, 240.0);
         session.gridOffset = std::clamp(root.value("gridOffset").toDouble(0.0), 0.0, 3.9999);
+        session.keyRoot = std::clamp(root.value("key").toInt(-1), -1, 11); session.keyMinor = root.value("keyMinor").toBool(false);
+        session.keyChoices.clear();
+        for (const auto& kv : root.value("keyChoices").toArray()) { const int k = std::clamp(kv.toInt(0), 0, 23); session.keyChoices.emplace_back(k / 2, k % 2 == 1); }
+        emit keyChanged();
         engine.setMetronome(root.value("metronome").toBool(true));
         if (root.contains("mixer"))
         {

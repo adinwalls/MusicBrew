@@ -53,6 +53,9 @@ class AppController : public QObject
     Q_PROPERTY(QVariantList tracks READ tracks NOTIFY tracksChanged)
     Q_PROPERTY(double songBeats READ songBeats NOTIFY tracksChanged)
     Q_PROPERTY(double gridOffset READ gridOffset NOTIFY tracksChanged)
+    Q_PROPERTY(QString songKey READ songKey NOTIFY keyChanged)             // "A minor", or empty if not known
+    Q_PROPERTY(QString songKeyShort READ songKeyShort NOTIFY keyChanged)   // "A min"
+    Q_PROPERTY(QStringList keyChoices READ keyChoices NOTIFY keyChanged)   // every key the song might be, most likely first
     Q_PROPERTY(bool snap READ snap WRITE setSnap NOTIFY snapChanged)
     Q_PROPERTY(QVariantList trackLevels READ trackLevels NOTIFY tick)
     Q_PROPERTY(QString message READ message NOTIFY messageChanged)
@@ -214,6 +217,11 @@ public:
     Q_INVOKABLE void setTrackMonitor(int index, bool on);   // hear the input through this track and its effect
     Q_INVOKABLE void exportMix(const QString& file = QString());   // what you hear, as a WAV file
     Q_INVOKABLE void matchTempo(int track = -1);
+    Q_INVOKABLE void findSongKey(int track = -1);          // works out the key from the audio on a track
+    Q_INVOKABLE void nextKey();                             // switches to the next key the song might be
+    QString songKey() const;
+    QString songKeyShort() const;
+    QStringList keyChoices() const;
     Q_INVOKABLE void nudgeGrid(int beats, double ms);
     Q_INVOKABLE double snapMove(double start, double deltaBeats, double pixelsPerBeat, bool free = false) const;
     Q_INVOKABLE double snapBeat(double beat, double pixelsPerBeat, bool free = false) const;
@@ -238,6 +246,7 @@ signals:
     void metronomeChanged();
     void tracksChanged();
     void snapChanged();
+    void keyChanged();
     void messageChanged();
     void selectedTrackChanged();
     void busyChanged();
@@ -292,6 +301,8 @@ private:
     struct UndoState { std::vector<std::pair<std::shared_ptr<musicbrew::TrackShared>, std::vector<musicbrew::Region>>> regions; double tempo, gridOffset; };
     std::vector<UndoState> undoStack;
     void remember();
+    void applySongKey();             // every VoxBrew follows the song's key
+    QString detectKey(int track);     // sets the key from a track's audio; returns what to tell the user
     std::map<const void*, std::pair<std::weak_ptr<const musicbrew::AudioClip>, QVariantList>> peakCache;
     musicbrew::Track* effectTrack();
     const musicbrew::Track* effectTrack() const { return const_cast<AppController*>(this)->effectTrack(); }
