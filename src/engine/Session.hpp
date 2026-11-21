@@ -13,6 +13,9 @@ struct Region
 {
     std::shared_ptr<const AudioClip> clip;
     double startBeat = 0.0;
+    int64_t offset = 0;      // samples trimmed off the front of the clip
+    int64_t length = 0;      // samples played; 0: to the end of the clip
+    int64_t frames() const { const int64_t rest = std::max<int64_t>(0, (int64_t) clip->frames() - offset); return length > 0 ? std::min(length, rest) : rest; }
 };
 
 // A stretch of the timeline that plays a drum pattern, repeating it if the region is longer.
@@ -52,7 +55,7 @@ struct Session
         const double spb = sampleRate * 60.0 / tempo;
         double end = Engine::kMinBeats;
         for (const auto& t : tracks)
-            for (const auto& r : t.regions) end = std::max(end, r.startBeat + (double) r.clip->frames() / spb);
+            for (const auto& r : t.regions) end = std::max(end, r.startBeat + (double) r.frames() / spb);
         return std::ceil(end / 4.0 - 1e-6) * 4.0;
     }
 
@@ -72,7 +75,8 @@ struct Session
                 RegionRT x;
                 x.clip = r.clip;
                 x.start = (int64_t) std::llround(r.startBeat * s->samplesPerBeat);
-                x.length = std::min<int64_t>(r.clip->frames(), s->loopLength - x.start);
+                x.offset = r.offset;
+                x.length = std::min<int64_t>(r.frames(), s->loopLength - x.start);
                 if (x.length > 0) rt.regions.push_back(std::move(x));
             }
             if (t.kit && t.drums)

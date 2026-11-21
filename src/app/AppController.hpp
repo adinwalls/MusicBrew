@@ -210,6 +210,9 @@ public:
     Q_INVOKABLE void seek(double beats) { engine.seek(std::clamp(beats, 0.0, songLength - 0.001)); }
     Q_INVOKABLE void setTrackMonitor(int index, bool on);   // hear the input through this track and its effect
     Q_INVOKABLE void exportMix(const QString& file = QString());   // what you hear, as a WAV file
+    Q_INVOKABLE void moveRegion(int track, int index, double startBeat, int toTrack);
+    Q_INVOKABLE void trimRegion(int track, int index, double startBeat, double endBeat);
+    Q_INVOKABLE void removeRegion(int track, int index);
     Q_INVOKABLE void undoTake();                            // removes the last recording
     double songBeats() const { return songLength; }
     bool exportNow(const QString& file);

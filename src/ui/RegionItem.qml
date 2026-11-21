@@ -1,18 +1,35 @@
 // A region on the timeline: audio shows its waveform, a drum pattern shows its hits (percussion and cymbals on top, kick at the bottom).
 import QtQuick
 import MusicBrew
+import MusicBrew.Backend
 
 Rectangle {
     id: root
     property var region: ({})
     property string kind: "audio"
     property real barWidth: 60
+    // Audio regions can be moved (also onto another audio track) and trimmed at both ends.
+    property int trackIndex: -1
+    property int regionIndex: -1
+    property bool selected: false
+    signal picked()
+    readonly property bool editable: !!region.audio
+    readonly property real beatW: barWidth / 4
+    readonly property real start: region.startBeat || 0
+    readonly property real len: region.lengthBeats || 0
+    property real moveX: 0
+    property real moveY: 0
+    property real cutL: 0
+    property real cutR: 0
+    readonly property bool busy: mover.active || leftCut.active || rightCut.active
+    z: busy ? 5 : 0
+    opacity: mover.active ? 0.8 : 1
     readonly property color base: kind === "drums" ? Theme.drumRegion : Theme.audioRegion
-    x: (region.startBeat || 0) / 4 * barWidth + 1
-    width: Math.max(4, (region.lengthBeats || 0) / 4 * barWidth - 2)
-    y: 4; height: Theme.trackHeight - 8
+    x: start * beatW + 1 + moveX + cutL
+    width: Math.max(4, len * beatW - 2 - cutL + cutR)
+    y: 4 + moveY; height: Theme.trackHeight - 8
     radius: Math.min(Theme.radius, 8); clip: true
-    border.width: 1; border.color: Qt.darker(base, 1.35)
+    border.width: selected ? 2 : 1; border.color: selected ? Theme.accent : Qt.darker(base, 1.35)
     gradient: Gradient {
         GradientStop { position: 0; color: Qt.lighter(root.base, 1.15) }
         GradientStop { position: 1; color: Qt.darker(root.base, 1.2) }
@@ -48,6 +65,55 @@ Rectangle {
             for (var i = 0; i < n; ++i) {
                 var a = Math.max(0.5, Math.sqrt(peaks[i]) * (mid - 1));   // square root: quiet parts stay visible
                 c.fillRect(i * step, mid - a, bar, a * 2);
+            }
+        }
+    }
+
+    TapHandler { onTapped: root.picked() }
+    HoverHandler { enabled: root.editable; cursorShape: mover.active ? Qt.ClosedHandCursor : Qt.OpenHandCursor }
+    DragHandler {   // the body: move in time, and up or down onto another track
+        id: mover
+        enabled: root.editable
+        target: null
+        onTranslationChanged: if (active) {
+            root.moveX = Math.max(-root.start * root.beatW, translation.x);
+            root.moveY = Math.round(translation.y / Theme.trackHeight) * Theme.trackHeight;
+        }
+        onActiveChanged: {
+            if (active) { root.picked(); return; }
+            var beat = root.start + root.moveX / root.beatW, to = root.trackIndex + Math.round(root.moveY / Theme.trackHeight);
+            var moved = Math.abs(root.moveX) > 0.5 || root.moveY !== 0;
+            root.moveX = 0; root.moveY = 0;
+            if (moved) Qt.callLater(App.moveRegion, root.trackIndex, root.regionIndex, beat, to);
+        }
+    }
+    Item {   // left edge: trim the start
+        visible: root.editable; width: Math.min(9, root.width / 3); height: parent.height
+        HoverHandler { cursorShape: Qt.SizeHorCursor }
+        DragHandler {
+            id: leftCut
+            target: null
+            onTranslationChanged: if (active) root.cutL = Math.max(-(root.region.beforeBeats || 0) * root.beatW, -root.start * root.beatW, Math.min(root.len * root.beatW - 8, translation.x))
+            onActiveChanged: {
+                if (active) { root.picked(); return; }
+                var a = root.start + root.cutL / root.beatW, changed = Math.abs(root.cutL) > 0.5;
+                root.cutL = 0;
+                if (changed) Qt.callLater(App.trimRegion, root.trackIndex, root.regionIndex, a, root.start + root.len);
+            }
+        }
+    }
+    Item {   // right edge: trim the end
+        visible: root.editable; width: Math.min(9, root.width / 3); height: parent.height; anchors.right: parent.right
+        HoverHandler { cursorShape: Qt.SizeHorCursor }
+        DragHandler {
+            id: rightCut
+            target: null
+            onTranslationChanged: if (active) root.cutR = Math.min((root.region.afterBeats || 0) * root.beatW, Math.max(8 - root.len * root.beatW, translation.x))
+            onActiveChanged: {
+                if (active) { root.picked(); return; }
+                var b = root.start + root.len + root.cutR / root.beatW, changed = Math.abs(root.cutR) > 0.5;
+                root.cutR = 0;
+                if (changed) Qt.callLater(App.trimRegion, root.trackIndex, root.regionIndex, root.start, b);
             }
         }
     }

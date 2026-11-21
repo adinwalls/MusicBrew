@@ -24,6 +24,10 @@ Window {
     Shortcut { sequence: "M"; enabled: !songMenu.visible; onActivated: App.metronome = !App.metronome }
     Shortcut { sequence: "X"; enabled: !songMenu.visible; onActivated: win.mixer = !win.mixer }
     Shortcut { sequence: StandardKey.Save; onActivated: App.songName.length > 0 ? App.saveSong() : songMenu.open() }
+    property int selRegionTrack: -1
+    property int selRegionIndex: -1
+    Connections { target: App; function onTracksChanged() { win.selRegionTrack = -1; win.selRegionIndex = -1 } }
+    Shortcut { sequences: ["Delete", "Backspace"]; enabled: !songMenu.visible && win.selRegionTrack >= 0; onActivated: App.removeRegion(win.selRegionTrack, win.selRegionIndex) }
     Shortcut { sequence: "Ctrl+E"; enabled: !songMenu.visible; onActivated: App.exportMix() }
     Shortcut { sequences: [StandardKey.Undo]; enabled: !songMenu.visible; onActivated: App.undoTake() }
     Shortcut { sequence: StandardKey.Open; onActivated: songMenu.open() }
@@ -205,11 +209,19 @@ Window {
                             id: lane
                             width: lanes.width; height: Theme.trackHeight
                             readonly property string kind: modelData.kind
+                            readonly property int trackIndex: index
+                            z: laneRegions.count > 0 && win.selRegionTrack === index ? 2 : 0   // a region dragged to another track stays on top
                             opacity: modelData.mute ? 0.45 : 1.0
                             Rectangle { anchors.bottom: parent.bottom; width: parent.width; height: 1; color: Theme.border }
                             Repeater {
+                                id: laneRegions
                                 model: modelData.regions
-                                RegionItem { region: modelData; kind: lane.kind; barWidth: win.barWidth }
+                                RegionItem {
+                                    region: modelData; kind: lane.kind; barWidth: win.barWidth
+                                    trackIndex: lane.trackIndex; regionIndex: index
+                                    selected: win.selRegionTrack === lane.trackIndex && win.selRegionIndex === index
+                                    onPicked: { App.selectedTrack = lane.trackIndex; win.selRegionTrack = lane.trackIndex; win.selRegionIndex = index }
+                                }
                             }
                             Rectangle {   // the take being recorded grows with the playhead
                                 visible: App.recordState === 2 && App.recordTrack === index

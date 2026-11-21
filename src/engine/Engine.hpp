@@ -86,6 +86,7 @@ struct RegionRT
 {
     std::shared_ptr<const AudioClip> clip;   // keeps the samples alive while the audio thread uses them
     int64_t start = 0, length = 0;           // in engine samples from the start of the song
+    int64_t offset = 0;                      // where in the clip the region starts
 };
 
 struct TrackRT
@@ -389,8 +390,8 @@ private:
             {
                 const int64_t a = std::max<int64_t>(from, r.start), b = std::min<int64_t>(from + n, r.start + r.length);
                 if (b <= a) continue;
-                const float* cl = r.clip->left.data() + (a - r.start);
-                const float* cr = r.clip->right.data() + (a - r.start);
+                const float* cl = r.clip->left.data() + r.offset + (a - r.start);
+                const float* cr = r.clip->right.data() + r.offset + (a - r.start);
                 float* dl = scratchL + (a - from); float* dr = scratchR + (a - from);
                 for (int64_t i = 0; i < b - a; ++i) { dl[i] += cl[i]; dr[i] += cr[i]; }
             }

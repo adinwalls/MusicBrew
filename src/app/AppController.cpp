@@ -214,6 +214,61 @@ void AppController::setTrackMonitor(int index, bool on)
                                         : QStringLiteral("Monitoring needs the audio to be running."));
 }
 
+// ---------------- editing regions ----------------
+
+// Moves a region in time and, if toTrack is another audio track, onto that track.
+void AppController::moveRegion(int track, int index, double startBeat, int toTrack)
+{
+    if (taking || exporting || track < 0 || track >= (int) session.tracks.size()) return;
+    auto& from = session.tracks[(size_t) track].regions;
+    if (index < 0 || index >= (int) from.size()) return;
+    musicbrew::Region r = from[(size_t) index];
+    r.startBeat = std::max(0.0, startBeat);
+    const bool other = toTrack != track && toTrack >= 0 && toTrack < (int) session.tracks.size()
+                       && session.tracks[(size_t) toTrack].groove < 0 && !session.tracks[(size_t) toTrack].kit;
+    if (other)
+    {
+        from.erase(from.begin() + index);
+        session.tracks[(size_t) toTrack].regions.push_back(r);
+        setSelectedTrack(toTrack);
+    }
+    else from[(size_t) index] = r;
+    sessionChanged();
+}
+
+// Sets where a region starts and ends on the timeline; the audio underneath stays where it is.
+void AppController::trimRegion(int track, int index, double startBeat, double endBeat)
+{
+    if (taking || exporting || track < 0 || track >= (int) session.tracks.size()) return;
+    auto& list = session.tracks[(size_t) track].regions;
+    if (index < 0 || index >= (int) list.size()) return;
+    auto& r = list[(size_t) index];
+    const double spb = engine.sampleRate() * 60.0 / session.tempo;
+    const int64_t total = (int64_t) r.clip->frames(), least = (int64_t) (0.05 * engine.sampleRate());
+    const int64_t oldEnd = r.offset + r.frames();
+    // The clip's own start and end on the timeline are the limits.
+    const double clipStart = r.startBeat - (double) r.offset / spb;
+    int64_t a = std::clamp<int64_t>((int64_t) std::llround((startBeat - clipStart) * spb), 0, total);
+    int64_t b = std::clamp<int64_t>((int64_t) std::llround((endBeat - clipStart) * spb), 0, total);
+    if (clipStart + (double) a / spb < 0.0) a = (int64_t) std::ceil(-clipStart * spb);
+    if (std::llabs(a - r.offset) < 2) a = r.offset;
+    if (std::llabs(b - oldEnd) < 2) b = oldEnd;
+    if (b - a < least) { if (a != r.offset) a = std::max<int64_t>(0, b - least); else b = std::min(total, a + least); }
+    r.offset = a; r.length = b >= total ? 0 : b - a;
+    r.startBeat = clipStart + (double) a / spb;
+    sessionChanged();
+}
+
+void AppController::removeRegion(int track, int index)
+{
+    if (taking || exporting || track < 0 || track >= (int) session.tracks.size()) return;
+    auto& list = session.tracks[(size_t) track].regions;
+    if (index < 0 || index >= (int) list.size()) return;
+    list.erase(list.begin() + index);
+    sessionChanged();
+    say(QStringLiteral("Region removed."));
+}
+
 // ---------------- export ----------------
 
 void AppController::exportMix(const QString& file)
@@ -467,8 +522,7 @@ void AppController::sessionChanged()
         QVariantList regions;
         for (const auto& r : t.regions)
         {
-            const double lengthBeats = (double) r.clip->frames() / spb;
-            if (lengthBeats <= 0.0) continue;
+            const double lengthBeats = (double) r.frames() / spb;
             // The waveform is worked out once per clip: a whole song is millions of samples.
             auto& cached = peakCache[r.clip.get()];
             auto& peaks = cached.second;
@@ -485,7 +539,13 @@ void AppController::sessionChanged()
                     peaks.append(pk);
                 }
             }
-            regions.append(QVariantMap { { "startBeat", r.startBeat }, { "lengthBeats", lengthBeats }, { "name", QString::fromStdString(r.clip->name) }, { "peaks", peaks } });
+            // A trimmed region shows its part of the waveform.
+            const double total = std::max<double>(1.0, (double) r.clip->frames());
+            const int first = std::clamp((int) std::floor((double) r.offset / total * peaks.size()), 0, (int) peaks.size() - 1);
+            const int count = std::clamp((int) std::ceil((double) r.frames() / total * peaks.size()), 1, (int) peaks.size() - first);
+            regions.append(QVariantMap { { "startBeat", r.startBeat }, { "lengthBeats", lengthBeats }, { "name", QString::fromStdString(r.clip->name) },
+                                         { "peaks", count == peaks.size() ? peaks : peaks.mid(first, count) }, { "audio", true },
+                                         { "beforeBeats", (double) r.offset / spb }, { "afterBeats", (double) ((int64_t) r.clip->frames() - r.offset - r.frames()) / spb } });
         }
         QVariantList kit;
         for (const auto& r : t.drumRegions)
@@ -752,7 +812,10 @@ bool AppController::saveTo(const QString& folder)
             if (r.clip->path.empty()) continue;
             const QString file = store(r.clip->path);
             if (file.isEmpty()) { say(QStringLiteral("Could not copy %1 into the song.").arg(QString::fromStdString(r.clip->path))); return false; }
-            regions.append(QJsonObject { { "file", file }, { "startBeat", r.startBeat } });
+            QJsonObject ro { { "file", file }, { "startBeat", r.startBeat } };
+            if (r.offset > 0) ro["offsetSeconds"] = (double) r.offset / engine.sampleRate();
+            if (r.length > 0) ro["lengthSeconds"] = (double) r.length / engine.sampleRate();
+            regions.append(ro);
         }
         if (!regions.isEmpty()) o["regions"] = regions;
         if (auto* v = dynamic_cast<musicbrew::VoxInsert*>(t.insert.get()))
@@ -836,7 +899,13 @@ void AppController::openSong(const QString& path)
                     clips[file] = musicbrew::AudioClip::load(dir.filePath(QStringLiteral("Audio/") + file).toStdString(), engine.sampleRate(), error);
                     if (!clips[file]) problems << QStringLiteral("%1 (%2)").arg(file, QString::fromStdString(error));
                 }
-                if (clips[file]) t.regions.push_back({ clips[file], std::max(0.0, r.value("startBeat").toDouble()) });
+                if (clips[file])
+                {
+                    musicbrew::Region reg { clips[file], std::max(0.0, r.value("startBeat").toDouble()) };
+                    reg.offset = std::clamp<int64_t>((int64_t) std::llround(r.value("offsetSeconds").toDouble(0.0) * engine.sampleRate()), 0, std::max<int64_t>(0, (int64_t) clips[file]->frames() - 1));
+                    reg.length = std::max<int64_t>(0, (int64_t) std::llround(r.value("lengthSeconds").toDouble(0.0) * engine.sampleRate()));
+                    t.regions.push_back(reg);
+                }
             }
             for (const auto& ev : o.value("effects").toArray())
             {

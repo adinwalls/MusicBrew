@@ -120,7 +120,10 @@ on that track.
    you can change VoxBrew afterwards.
 5. Click the ruler where you want to start, press **R**, sing, press **Space**. Add another **+ Audio** track
    for each new layer.
-6. **Export:** song menu (the song name) > *Export mix*, or **Ctrl+E**. It writes what you hear as a 24-bit WAV in
+6. **Edit the clips:** drag a clip to move it in time, or up and down onto another audio track. Drag its left or
+   right edge to trim it (drag back out to get the audio back; nothing is deleted). Click a clip and press
+   **Delete** to remove it. Moves are free, not snapped to the grid.
+7. **Export:** song menu (the song name) > *Export mix*, or **Ctrl+E**. It writes what you hear as a 24-bit WAV in
    `~/Music/MusicBrew/Exports`. Solo the vocal tracks first to export only the vocals, starting at the song's
    start so they line up with the file your collaborator has.
 
