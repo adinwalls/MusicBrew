@@ -74,6 +74,14 @@ AppController::AppController(bool startAudio, QObject* parent) : QObject(parent)
         }
         if (wasPlaying != engine.isPlaying()) { wasPlaying = engine.isPlaying(); emit playingChanged(); }   // the engine stops itself at the end of a take
         engine.collectGarbage();   // free snapshots the audio thread has finished with
+        {
+            const auto* t = effectTrack();
+            const auto* rider = t ? dynamic_cast<const musicbrew::LevelInsert*>(t->level.get()) : nullptr;
+            auto* comp = t ? dynamic_cast<musicbrew::CompInsert*>(const_cast<musicbrew::Insert*>(t->comp.get())) : nullptr;
+            rideNow = rider && rider->enabled.load() ? rider->rideDb() : 0.0;
+            compNow = std::min(comp && comp->enabled.load() ? (double) comp->takeReduction() : 0.0, compNow * 0.85);
+            for (auto& tr : session.tracks) if (auto* lv = dynamic_cast<musicbrew::LevelInsert*>(tr.level.get())) lv->collect();
+        }
         emit tick();
     });
     timer.start(33);
@@ -549,10 +557,30 @@ QString AppController::effectReadout() const
     return in > 1.0f ? QStringLiteral("You %1   Voices %2").arg(name(in), voices.isEmpty() ? QStringLiteral("—") : voices.join(' ')) : QStringLiteral("Listening…");
 }
 
+static std::shared_ptr<musicbrew::Insert>* slotOf(musicbrew::Track& t, const QString& type)
+{
+    return type == QLatin1String("levelbrew") ? &t.level : type == QLatin1String("voxbrew") ? &t.insert : type == QLatin1String("compressor") ? &t.comp : nullptr;
+}
+
 void AppController::addEffect(const QString& type)
 {
     auto* t = effectTrack();
-    if (!t || t->insert || type != QLatin1String("voxbrew")) return;
+    auto* slot = t ? slotOf(*t, type) : nullptr;
+    if (!slot || *slot) return;
+    if (type != QLatin1String("voxbrew"))
+    {
+        if (type == QLatin1String("levelbrew")) *slot = std::make_shared<musicbrew::LevelInsert>(engine.sampleRate());
+        else *slot = std::make_shared<musicbrew::CompInsert>(engine.sampleRate());
+        const QString trackName = QString::fromStdString(t->name);
+        const bool empty = t->regions.empty();
+        sessionChanged();
+        emit effectChanged();
+        say(type == QLatin1String("levelbrew")
+                ? (empty ? QStringLiteral("LevelBrew added to “%1”. It starts riding as soon as there is a take on the track.").arg(trackName)
+                         : QStringLiteral("LevelBrew added to “%1”. It has read the take; the picture shows the ride.").arg(trackName))
+                : QStringLiteral("Compressor added to “%1”. Turn Squeeze up until the meter moves a few dB on the loud lines.").arg(trackName));
+        return;
+    }
     t->insert = std::make_shared<musicbrew::VoxInsert>(engine.sampleRate());
     const QString trackName = QString::fromStdString(t->name);
     sessionChanged();
@@ -562,20 +590,94 @@ void AppController::addEffect(const QString& type)
                             : QStringLiteral("VoxBrew added to “%1”, in the song's key: %2. If the harmonies sound off, K tries the next likely key.").arg(trackName, songKey()));
 }
 
-void AppController::removeEffect()
+void AppController::removeEffect(const QString& type)
 {
     auto* t = effectTrack();
-    if (!t || !t->insert) return;
-    t->insert.reset();
+    auto* slot = t ? slotOf(*t, type) : nullptr;
+    if (!slot || !*slot) return;
+    slot->reset();
     sessionChanged();
     emit effectChanged();
 }
 
-void AppController::setEffectEnabled(bool on)
+void AppController::setEffectEnabled(const QString& type, bool on)
 {
-    auto* v = vox();
-    if (!v || v->enabled.load() == on) return;
-    v->enabled.store(on); markChanged(); emit effectChanged();
+    auto* t = effectTrack();
+    auto* slot = t ? slotOf(*t, type) : nullptr;
+    if (!slot || !*slot || (*slot)->enabled.load() == on) return;
+    (*slot)->enabled.store(on); markChanged(); emit effectChanged();
+}
+
+void AppController::setRackKnob(const QString& type, int knob, double value)
+{
+    auto* t = effectTrack();
+    auto* slot = t ? slotOf(*t, type) : nullptr;
+    if (!slot || !*slot || type == QLatin1String("voxbrew")) return;
+    (*slot)->setParam(knob, (float) value); markChanged(); emit effectChanged();
+}
+
+QVariantList AppController::rack() const
+{
+    QVariantList out;
+    const auto* t = effectTrack();
+    if (!t) return out;
+    auto knobs = [](const musicbrew::Insert* fx, const musicbrew::EffectKnob* k, int n)
+    {
+        QVariantList list;
+        for (int i = 0; i < n; ++i)
+            list.append(QVariantMap { { "name", QString::fromLatin1(k[i].name) }, { "min", k[i].min }, { "max", k[i].max }, { "def", k[i].def },
+                                      { "unit", QString::fromLatin1(k[i].unit) }, { "value", fx ? (double) fx->param(i) : (double) k[i].def } });
+        return list;
+    };
+    auto entry = [](const char* type, const char* name, const char* role, const char* about, const musicbrew::Insert* fx, QVariantList k)
+    {
+        return QVariantMap { { "type", QString::fromLatin1(type) }, { "name", QString::fromLatin1(name) }, { "role", QString::fromLatin1(role) }, { "about", QString::fromUtf8(about) },
+                             { "present", fx != nullptr }, { "enabled", fx && fx->enabled.load() }, { "knobs", k } };
+    };
+    out.append(entry("levelbrew", "LevelBrew", "Vocal rider", "LevelBrew reads the whole take and rides its level, like a hand on the fader, so quiet lines come up and loud ones come down.",
+                     t->level.get(), knobs(t->level.get(), musicbrew::LevelInsert::kKnobs, musicbrew::LevelInsert::pCount)));
+    out.append(entry("voxbrew", "VoxBrew", "Harmonizer", "VoxBrew turns one voice into a tuned lead and harmonies in key.", t->insert.get(), {}));
+    out.append(entry("compressor", "Compressor", "Squeeze", "The compressor holds the loudest moments down so the track sits steady and dense. The loudness stays the same.",
+                     t->comp.get(), knobs(t->comp.get(), musicbrew::CompInsert::kKnobs, musicbrew::CompInsert::pCount)));
+    return out;
+}
+
+QVariantMap AppController::levelCurve() const
+{
+    const auto* t = effectTrack();
+    const auto* rider = t ? dynamic_cast<const musicbrew::LevelInsert*>(t->level.get()) : nullptr;
+    if (!rider) return {};
+    const double seconds = songLength * 60.0 / session.tempo;
+    std::vector<float> level, ride;
+    rider->display(240, seconds, level, ride);
+    QVariantList l, r;
+    for (float v : level) l.append((double) v);
+    for (float v : ride) r.append((double) v);
+    return { { "seconds", seconds }, { "level", l }, { "ride", r } };
+}
+
+// A rider needs to have read its track before the song plays. This renders the track's clips to one mono
+// line and hands it over, but only when the clips have changed since last time.
+void AppController::feedRiders()
+{
+    const double spb = engine.sampleRate() * 60.0 / session.tempo;
+    for (auto& t : session.tracks)
+    {
+        auto* rider = dynamic_cast<musicbrew::LevelInsert*>(t.level.get());
+        if (!rider) continue;
+        uint64_t sig = 1469598103934665603ull;
+        auto mix = [&sig](uint64_t v) { sig = (sig ^ v) * 1099511628211ull; };
+        for (const auto& r : t.regions) { mix((uint64_t) (uintptr_t) r.clip.get()); mix((uint64_t) std::llround(r.startBeat * spb)); mix((uint64_t) r.offset); mix((uint64_t) r.frames()); }
+        mix((uint64_t) t.regions.size() + 1);
+        if (sig == rider->signature()) continue;
+        std::vector<float> mono((size_t) std::max<int64_t>(1, (int64_t) std::llround(songLength * spb)), 0.0f);
+        for (const auto& r : t.regions)
+        {
+            const int64_t start = (int64_t) std::llround(r.startBeat * spb), n = std::min<int64_t>(r.frames(), (int64_t) mono.size() - start);
+            for (int64_t i = 0; i < n; ++i) mono[(size_t) (start + i)] += 0.5f * (r.clip->left[(size_t) (r.offset + i)] + r.clip->right[(size_t) (r.offset + i)]);
+        }
+        rider->setAudio(mono, sig);
+    }
 }
 
 void AppController::setEffectParam(int param, double value)
@@ -669,6 +771,8 @@ void AppController::sessionChanged()
     markChanged();
     for (auto& t : session.tracks)       // every track gets its analog channel (made here, off the audio thread)
         if (!t.shared->strip) t.shared->strip = musicbrew::makeChannelStrip(engine.sampleRate());
+    songLength = session.lengthBeats(engine.sampleRate());
+    feedRiders();
     engine.publish(session.makeSnapshot(engine.sampleRate()));
     trackLevel.resize(session.tracks.size(), 0.0);
     const double spb = engine.sampleRate() * 60.0 / session.tempo;
@@ -725,6 +829,7 @@ void AppController::sessionChanged()
                                        { "pan", (double) t.shared->pan.load() }, { "send", (double) t.shared->send.load() }, { "tape", (double) t.shared->tape.load() },
                                        { "drive", (double) t.shared->drive.load() }, { "drummer", t.groove >= 0 },
                                        { "effect", t.insert ? QString::fromLatin1(t.insert->type()) : QString() },
+                                       { "effects", QString::fromLatin1(t.level ? "LVL " : "") + QString::fromLatin1(t.insert ? "VOX " : "") + QString::fromLatin1(t.comp ? "COMP" : "") },
                                        { "kitName", t.kit ? QString::fromStdString(t.kit->name) : QString() }, { "kit", kit } });
     }
     if (selected >= (int) session.tracks.size()) { selected = (int) session.tracks.size() - 1; emit selectedTrackChanged(); emit drummerChanged(); }
@@ -1002,6 +1107,19 @@ bool AppController::saveTo(const QString& folder)
             for (int i = 0; i < voxbrew::pCount; ++i) if (voxbrew::kSpecs[i].kind != voxbrew::kOutput) params[QString::fromLatin1(voxbrew::kSpecs[i].symbol)] = (double) v->param(i);
             o["effects"] = QJsonArray { QJsonObject { { "type", "voxbrew" }, { "enabled", v->enabled.load() }, { "params", params } } };
         }
+        {
+            QJsonArray fx = o.value("effects").toArray();
+            auto simple = [&fx](const musicbrew::Insert* i, const musicbrew::EffectKnob* k, int n)
+            {
+                if (!i) return;
+                QJsonObject params;
+                for (int p = 0; p < n; ++p) params[QString::fromLatin1(k[p].symbol)] = (double) i->param(p);
+                fx.append(QJsonObject { { "type", QString::fromLatin1(i->type()) }, { "enabled", i->enabled.load() }, { "params", params } });
+            };
+            simple(t.level.get(), musicbrew::LevelInsert::kKnobs, musicbrew::LevelInsert::pCount);
+            simple(t.comp.get(), musicbrew::CompInsert::kKnobs, musicbrew::CompInsert::pCount);
+            if (!fx.isEmpty()) o["effects"] = fx;
+        }
         if (t.groove >= 0 && library && t.drums)
         {
             QJsonArray kitLevels, kitMutes;
@@ -1090,7 +1208,20 @@ void AppController::openSong(const QString& path)
             for (const auto& ev : o.value("effects").toArray())
             {
                 const QJsonObject e = ev.toObject();
-                if (e.value("type").toString() != QLatin1String("voxbrew") || t.insert) continue;
+                const QString type = e.value("type").toString();
+                if (type == QLatin1String("levelbrew") || type == QLatin1String("compressor"))
+                {
+                    const bool rider = type == QLatin1String("levelbrew");
+                    std::shared_ptr<musicbrew::Insert> fx;
+                    if (rider) fx = std::make_shared<musicbrew::LevelInsert>(engine.sampleRate()); else fx = std::make_shared<musicbrew::CompInsert>(engine.sampleRate());
+                    const auto* k = rider ? musicbrew::LevelInsert::kKnobs : musicbrew::CompInsert::kKnobs;
+                    const QJsonObject params = e.value("params").toObject();
+                    for (int p = 0; p < fx->numParams(); ++p) if (params.contains(QLatin1String(k[p].symbol))) fx->setParam(p, (float) params.value(QLatin1String(k[p].symbol)).toDouble());
+                    fx->enabled.store(e.value("enabled").toBool(true));
+                    (rider ? t.level : t.comp) = fx;
+                    continue;
+                }
+                if (type != QLatin1String("voxbrew") || t.insert) continue;
                 auto v = std::make_shared<musicbrew::VoxInsert>(engine.sampleRate());
                 const QJsonObject params = e.value("params").toObject();
                 for (int i = 0; i < voxbrew::pCount; ++i)

@@ -15,6 +15,16 @@ Rectangle {
     readonly property var specs: App.effectSpecs
     readonly property var track: App.selectedTrack >= 0 && App.selectedTrack < App.tracks.length ? App.tracks[App.selectedTrack] : null
     function val(i) { return has ? fx.values[i] : 0 }
+    // The rack: which effects the track has, and which one's controls are showing.
+    readonly property var rackList: App.rack
+    property string picked: "voxbrew"
+    function slot(type) { for (var i = 0; i < rackList.length; ++i) if (rackList[i].type === type) return rackList[i]; return ({ present: false, enabled: false, knobs: [] }) }
+    readonly property string open: {
+        if (slot(picked).present) return picked;
+        for (var i = 0; i < rackList.length; ++i) if (rackList[i].present) return rackList[i].type;
+        return "";
+    }
+    readonly property var slotColours: ({ levelbrew: ["#2f8f6a", "#1c5a43"], voxbrew: ["#3F7FD6", "#2c5fa8"], compressor: ["#c9772f", "#8a4a16"] })
     Rectangle { width: parent.width; height: 1; color: Theme.border }
     Rectangle { y: 1; width: parent.width; height: 1; color: Theme.dark ? "#14ffffff" : "#90ffffff" }
 
@@ -42,6 +52,17 @@ Rectangle {
         Text { x: 6; anchors.verticalCenter: parent.verticalCenter; text: "◀"; color: Theme.lcdText; font.pixelSize: 9; TapHandler { margin: 8; onTapped: st.step(-1) } }
         Text { anchors { right: parent.right; rightMargin: 6; verticalCenter: parent.verticalCenter } text: "▶"; color: Theme.lcdText; font.pixelSize: 9; TapHandler { margin: 8; onTapped: st.step(1) } }
         WheelHandler { onWheel: (ev) => st.step(ev.angleDelta.y > 0 ? 1 : -1) }
+    }
+    // A knob of LevelBrew or the compressor.
+    component K: MiniKnob {
+        property string fxType: ""
+        property int k: 0
+        readonly property var s: root.slot(fxType).knobs[k] || ({ name: "", min: 0, max: 1, def: 0, unit: "", value: 0 })
+        width: Math.round(58 * Math.min(root.u, 1.15)); labelSize: 10
+        label: s.name; defaultValue: (s.def - s.min) / (s.max - s.min)
+        value: (s.value - s.min) / (s.max - s.min)
+        valueText: (s.unit === "dB" && s.value > 0 ? "+" : "") + (s.unit === "s" ? s.value.toFixed(2) : s.unit === "dB" ? s.value.toFixed(1) : Math.round(s.value)) + " " + s.unit
+        onMoved: (n) => App.setRackKnob(fxType, k, s.min + n * (s.max - s.min))
     }
     component Lamp: Rectangle {   // a small lit push button
         property bool on: false
@@ -72,7 +93,7 @@ Rectangle {
         Text { id: title; anchors { left: dot.right; leftMargin: 10; verticalCenter: parent.verticalCenter } text: "EFFECTS"; color: Theme.text; font.family: Theme.uiFont; font.pixelSize: 13; font.bold: true; font.letterSpacing: 2 }
         Text { anchors { left: title.right; leftMargin: 14; verticalCenter: parent.verticalCenter } text: root.track ? root.track.name : ""; color: Theme.subText; font.family: Theme.uiFont; font.pixelSize: 12 }
         Rectangle {   // what the effect hears and sings
-            visible: root.has
+            visible: root.open === "voxbrew"
             anchors { right: parent.right; verticalCenter: parent.verticalCenter }
             height: Math.round(28 * root.u); width: Math.round(330 * Math.min(root.u, 1.1)); radius: 6; color: Theme.lcd; border.width: 1; border.color: Theme.border
             Text { anchors { fill: parent; leftMargin: 10; rightMargin: 10 } verticalAlignment: Text.AlignVCenter; elide: Text.ElideRight; text: App.effectReadout; color: Theme.lcdText; font.family: Theme.lcdFont; font.pixelSize: Math.round(13 * root.u) }
@@ -85,45 +106,140 @@ Rectangle {
         anchors { left: parent.left; right: parent.right; top: header.bottom; bottom: parent.bottom; leftMargin: 16; rightMargin: 16; topMargin: 10; bottomMargin: 12 }
         spacing: 10
 
-        // ---------------- the rack: this track's effects ----------------
+        // ---------------- the rack: this track's effects, top to bottom in the order the sound passes ----------------
         Column {
             id: rack
-            width: Math.round(132 * Math.min(root.u, 1.1)); spacing: 6
-            Heading { text: "RACK" }
-            Rectangle {   // the VoxBrew slot
-                visible: root.has
-                width: parent.width; height: Math.round(54 * root.u); radius: Theme.radius
-                border.width: 2; border.color: Theme.accent
-                gradient: Gradient { GradientStop { position: 0; color: Theme.dark ? "#2a4a6a" : "#3F7FD6" } GradientStop { position: 1; color: Theme.dark ? "#16304a" : "#2c5fa8" } }
-                Text { x: 10; y: 7; text: "VoxBrew"; color: "#ffffff"; font.family: Theme.uiFont; font.pixelSize: 14; font.bold: true }
-                Text { x: 10; y: 27; text: "Harmonizer"; color: "#d8e6f6"; font.family: Theme.uiFont; font.pixelSize: 10 }
-                Rectangle {   // power lamp
-                    anchors { right: parent.right; rightMargin: 30; verticalCenter: parent.verticalCenter } width: 14; height: 14; radius: 7
-                    color: root.fx.enabled ? "#58D68D" : "#3a2a1c"; border.width: 1; border.color: "#000000"
-                    Accessible.role: Accessible.CheckBox; Accessible.name: "VoxBrew on"; Accessible.checked: !!root.fx.enabled
-                    TapHandler { margin: 6; onTapped: App.setEffectEnabled(!root.fx.enabled) }
+            width: Math.round(140 * Math.min(root.u, 1.1)); spacing: 5
+            Repeater {
+                model: 3
+                Rectangle {
+                    id: slotBox
+                    readonly property var e: root.rackList[index] || ({ type: "", name: "", role: "", present: false, enabled: false })
+                    readonly property var tint: root.slotColours[e.type] || ["#555555", "#333333"]
+                    width: rack.width; height: Math.floor((cols.height - 10) / 3); radius: Math.min(Theme.radius, 8)
+                    color: "transparent"
+                    border.width: e.present ? (root.open === e.type ? 2 : 1) : 1
+                    border.color: e.present && root.open === e.type ? Theme.accent : Theme.border
+                    Rectangle {
+                        visible: slotBox.e.present; anchors { fill: parent; margins: slotBox.border.width } radius: parent.radius - 1
+                        opacity: slotBox.e.enabled ? 1 : 0.5
+                        gradient: Gradient { GradientStop { position: 0; color: Theme.dark ? Qt.darker(slotBox.tint[0], 1.5) : slotBox.tint[0] } GradientStop { position: 1; color: Theme.dark ? Qt.darker(slotBox.tint[1], 1.5) : slotBox.tint[1] } }
+                    }
+                    Accessible.role: Accessible.Button; Accessible.name: e.present ? "Show " + e.name : "Add " + e.name
+                    TapHandler { onTapped: slotBox.e.present ? root.picked = slotBox.e.type : (App.addEffect(slotBox.e.type), root.picked = slotBox.e.type) }
+                    Text { visible: !slotBox.e.present; anchors.centerIn: parent; text: "+ " + slotBox.e.name; color: Theme.text; font.family: Theme.uiFont; font.pixelSize: 12; font.bold: true }
+                    Column {
+                        visible: slotBox.e.present; x: 9; anchors.verticalCenter: parent.verticalCenter
+                        Text { text: slotBox.e.name; color: "#ffffff"; font.family: Theme.uiFont; font.pixelSize: 13; font.bold: true }
+                        Text { text: slotBox.e.role; color: "#e6eef0"; opacity: 0.85; font.family: Theme.uiFont; font.pixelSize: 9 }
+                    }
+                    Rectangle {   // power lamp
+                        visible: slotBox.e.present
+                        anchors { right: parent.right; rightMargin: 28; verticalCenter: parent.verticalCenter } width: 13; height: 13; radius: 6.5
+                        color: slotBox.e.enabled ? "#58D68D" : "#3a2a1c"; border.width: 1; border.color: "#000000"
+                        Accessible.role: Accessible.CheckBox; Accessible.name: slotBox.e.name + " on"; Accessible.checked: !!slotBox.e.enabled
+                        TapHandler { margin: 6; onTapped: App.setEffectEnabled(slotBox.e.type, !slotBox.e.enabled) }
+                    }
+                    Text {
+                        visible: slotBox.e.present
+                        anchors { right: parent.right; rightMargin: 8; verticalCenter: parent.verticalCenter } text: "×"; color: "#ffffff"; font.pixelSize: 16
+                        Accessible.role: Accessible.Button; Accessible.name: "Remove " + slotBox.e.name
+                        TapHandler { margin: 6; onTapped: App.removeEffect(slotBox.e.type) }
+                    }
                 }
+            }
+        }
+
+        // ---------------- LevelBrew's panel ----------------
+        Row {
+            visible: root.open === "levelbrew"
+            width: cols.width - rack.width - cols.spacing; height: parent.height; spacing: 6
+            opacity: root.slot("levelbrew").enabled ? 1 : 0.45
+            Module {
+                id: rideKnobs
+                title: "RIDE"; width: rideRow.width + 20
+                Row { id: rideRow; spacing: 2; K { fxType: "levelbrew"; k: 0 } K { fxType: "levelbrew"; k: 1 } K { fxType: "levelbrew"; k: 2 } K { fxType: "levelbrew"; k: 3; tint: "#3FA9D6" } }
+            }
+            Module {
+                title: "THE TAKE  ·  grey: how loud it was sung   ·   line: what LevelBrew does to it"
+                width: parent.width - rideKnobs.width - rideNow.width - 12
+                Rectangle {
+                    anchors.fill: parent; radius: 6; color: Theme.lcd; border.width: 1; border.color: "#000000"; clip: true
+                    Canvas {
+                        id: rideView
+                        anchors { fill: parent; margins: 3 }
+                        property var c: App.levelCurve
+                        onCChanged: requestPaint()
+                        onWidthChanged: requestPaint()
+                        onHeightChanged: requestPaint()
+                        onPaint: {
+                            var g = getContext("2d"); g.clearRect(0, 0, width, height);
+                            var lv = c.level || [], rd = c.ride || [], n = lv.length, mid = height / 2;
+                            if (n < 2) return;
+                            var step = width / n;
+                            g.fillStyle = "rgba(255,255,255,0.22)";
+                            for (var i = 0; i < n; ++i) { var h = Math.max(0, Math.min(1, (lv[i] + 60) / 60)) * height; g.fillRect(i * step, height - h, Math.max(1, step - 0.5), h); }
+                            g.strokeStyle = "rgba(255,255,255,0.25)"; g.lineWidth = 1; g.beginPath(); g.moveTo(0, mid); g.lineTo(width, mid); g.stroke();
+                            g.strokeStyle = Theme.accent; g.lineWidth = 2; g.beginPath();
+                            for (var j = 0; j < n; ++j) { var y = mid - Math.max(-18, Math.min(18, rd[j])) / 18 * (mid - 3); if (j === 0) g.moveTo(0, y); else g.lineTo((j + 0.5) * step, y); }
+                            g.stroke();
+                        }
+                    }
+                    Rectangle {   // playhead
+                        visible: (App.levelCurve.seconds || 0) > 0
+                        x: 3 + (parent.width - 6) * Math.min(1, App.positionBeats / Math.max(1, App.songBeats)); width: 1; height: parent.height; color: "#ffffff"; opacity: 0.8
+                    }
+                    Text { visible: (App.levelCurve.level || []).length === 0; anchors.centerIn: parent; text: "Record or drop a take on this track"; color: Theme.lcdText; opacity: 0.7; font.family: Theme.lcdFont; font.pixelSize: 12 }
+                }
+            }
+            Module {
+                id: rideNow
+                title: "NOW"; width: Math.round(86 * root.u)
                 Text {
-                    anchors { right: parent.right; rightMargin: 8; verticalCenter: parent.verticalCenter } text: "×"; color: "#ffffff"; font.pixelSize: 17
-                    Accessible.role: Accessible.Button; Accessible.name: "Remove VoxBrew"
-                    TapHandler { margin: 6; onTapped: App.removeEffect() }
+                    anchors.centerIn: parent
+                    text: (App.rideDb >= 0.05 ? "+" : "") + App.rideDb.toFixed(1) + "\ndB"; horizontalAlignment: Text.AlignHCenter
+                    color: Math.abs(App.rideDb) < 0.05 ? Theme.subText : App.rideDb > 0 ? "#58D68D" : "#E0A72E"; font.family: Theme.lcdFont; font.pixelSize: Math.round(18 * root.u)
                 }
             }
-            Rectangle {   // an empty slot
-                visible: !root.has
-                width: parent.width; height: Math.round(54 * root.u); radius: Theme.radius; color: "transparent"; border.width: 1; border.color: Theme.border
-                Accessible.role: Accessible.Button; Accessible.name: "Add VoxBrew"
-                Text { anchors.centerIn: parent; text: "+ VoxBrew"; color: Theme.text; font.family: Theme.uiFont; font.pixelSize: 13; font.bold: true }
-                TapHandler { onTapped: App.addEffect("voxbrew") }
+        }
+
+        // ---------------- the compressor's panel ----------------
+        Row {
+            visible: root.open === "compressor"
+            width: cols.width - rack.width - cols.spacing; height: parent.height; spacing: 6
+            opacity: root.slot("compressor").enabled ? 1 : 0.45
+            Module {
+                title: "COMPRESSOR"; width: compRow.width + 20
+                Row { id: compRow; spacing: 2; K { fxType: "compressor"; k: 0; tint: "#FF8A3D" } K { fxType: "compressor"; k: 1 } K { fxType: "compressor"; k: 2; tint: "#3FA9D6" } }
             }
-            Text { width: parent.width; wrapMode: Text.WordWrap; text: root.has ? "Sits before Drive, the fader and the console." : "VoxBrew turns one voice into a tuned lead and harmonies in key."; color: Theme.subText; font.family: Theme.uiFont; font.pixelSize: 10 }
+            Module {
+                title: "GAIN REDUCTION"; width: Math.round(300 * Math.min(root.u, 1.1))
+                Column {
+                    anchors { left: parent.left; right: parent.right; verticalCenter: parent.verticalCenter } spacing: 6
+                    Rectangle {
+                        id: grBar
+                        width: parent.width; height: Math.round(18 * root.u); radius: 4; color: Theme.lcd; border.width: 1; border.color: "#000000"
+                        Accessible.role: Accessible.ProgressBar; Accessible.name: "Gain reduction " + (-App.compDb).toFixed(1) + " decibels"
+                        Rectangle {   // grows from the right, like the needle of a compressor swinging back
+                            anchors { right: parent.right; rightMargin: 2; verticalCenter: parent.verticalCenter }
+                            height: parent.height - 4; radius: 3; width: (parent.width - 4) * Math.max(0, Math.min(1, -App.compDb / 20))
+                            color: -App.compDb > 12 ? "#FF5A4D" : -App.compDb > 6 ? "#E0A72E" : "#58D68D"
+                        }
+                    }
+                    Item {
+                        width: parent.width; height: 12
+                        Repeater { model: 5; Text { x: (grBar.width - 4) * (1 - index / 4) - (index === 0 ? width : index === 4 ? 0 : width / 2); text: index === 0 ? "0" : "-" + (index * 5); color: Theme.subText; font.family: Theme.uiFont; font.pixelSize: 9 } }
+                    }
+                    Text { width: parent.width; wrapMode: Text.WordWrap; text: "A few dB on the loud lines is plenty for a vocal. The loudness is matched, so compare with the lamp on and off."; color: Theme.subText; font.family: Theme.uiFont; font.pixelSize: 10 }
+                }
+            }
         }
 
         // ---------------- VoxBrew's panel ----------------
         Flickable {
             width: cols.width - rack.width - cols.spacing; height: parent.height
             contentWidth: panel.width; clip: true; boundsBehavior: Flickable.StopAtBounds; flickableDirection: Flickable.HorizontalFlick
-            visible: root.has
+            visible: root.open === "voxbrew"
             Row {
                 id: panel
                 height: parent.height; spacing: 6; opacity: root.fx.enabled ? 1 : 0.45
@@ -188,9 +304,9 @@ Rectangle {
             }
         }
         Text {
-            visible: !root.has
+            visible: root.open === ""
             width: cols.width - rack.width - cols.spacing; height: parent.height; verticalAlignment: Text.AlignVCenter; horizontalAlignment: Text.AlignHCenter; wrapMode: Text.WordWrap
-            text: "No effects on this track yet.\nAdd VoxBrew from the rack on the left."
+            text: "No effects on this track yet. Add one from the rack on the left.\nThe sound passes through them from top to bottom: LevelBrew evens out the take, VoxBrew adds harmonies, the compressor holds it steady."
             color: Theme.subText; font.family: Theme.uiFont; font.pixelSize: 13
         }
     }

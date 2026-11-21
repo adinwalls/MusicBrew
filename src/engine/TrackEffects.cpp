@@ -1,0 +1,159 @@
+// MusicBrew - LevelBrew and the compressor as built-in track effects.
+#include "TrackEffects.hpp"
+#include "Engine.hpp"
+#include "../../engines/level-brew/src/LevelEngine.hpp"
+#include "../../engines/space-brew/src/core/Stage.hpp"
+#include <algorithm>
+#include <cmath>
+
+namespace musicbrew
+{
+std::unique_ptr<spacebrew::Stage> makeStage_Pressure4();
+
+// ---------------- LevelBrew ----------------
+
+const EffectKnob LevelInsert::kKnobs[pCount] = {
+    { "strength", "Strength", 0.0f, 100.0f, 85.0f, "%" },     // how much of the unevenness is taken out
+    { "range", "Range", 1.0f, 18.0f, 9.0f, "dB" },             // the most it will ever turn up or down
+    { "speed", "Speed", 0.1f, 2.0f, 0.4f, "s" },               // how quickly the ride follows the singer
+    { "output", "Output", -24.0f, 12.0f, 0.0f, "dB" },
+};
+
+LevelInsert::LevelInsert(double sampleRate) : sr(sampleRate), analysis(std::make_unique<levelbrew::Analysis>())
+{
+    for (int i = 0; i < pCount; ++i) values[i].store(kKnobs[i].def);
+}
+LevelInsert::~LevelInsert() = default;
+
+void LevelInsert::setParam(int i, float v) noexcept
+{
+    if (i < 0 || i >= pCount) return;
+    v = std::clamp(v, kKnobs[i].min, kKnobs[i].max);
+    if (v == values[i].load(std::memory_order_relaxed)) return;
+    values[i].store(v, std::memory_order_relaxed);
+    if (i != pOutput) rebuild();
+}
+
+void LevelInsert::setAudio(const std::vector<float>& mono, uint64_t signature)
+{
+    sig = signature;
+    levelbrew::Audio a;
+    a.sr = sr; a.channels = 1; a.mono = mono;
+    *analysis = levelbrew::analyseAudio(a, 0);
+    rebuild();
+}
+
+void LevelInsert::rebuild()
+{
+    levelbrew::RideSettings rs;
+    rs.strength = values[pStrength].load() * 0.01; rs.range = values[pRange].load(); rs.speed = values[pSpeed].load();
+    auto c = levelbrew::buildCurve(*analysis, rs);
+    curve.store(c.get(), std::memory_order_release);
+    owned.emplace_back(std::move(c), std::chrono::steady_clock::now());
+    collect();
+}
+
+// The audio thread may still be reading a curve it picked up a moment ago, so old ones live on for a second.
+void LevelInsert::collect()
+{
+    const auto now = std::chrono::steady_clock::now();
+    while (owned.size() > 1 && now - owned[1].second > std::chrono::seconds(1)) owned.erase(owned.begin());
+}
+
+void LevelInsert::process(float* l, float* r, int n) noexcept
+{
+    const levelbrew::Curve* c = curve.load(std::memory_order_acquire);
+    const double out = std::pow(10.0, values[pOutput].load(std::memory_order_relaxed) / 20.0);
+    const double smooth = 1.0 - std::exp(-1.0 / (0.004 * sr)), fade = 1.0 / (0.3 * sr);   // the ride comes in and out over 300 ms
+    for (int i = 0; i < n; ++i)
+    {
+        bool ok = false;
+        float db = 0.0f;
+        if (run && c) db = c->at(at + i, ok);
+        rideMix = ok ? std::min(1.0, rideMix + fade) : std::max(0.0, rideMix - fade);
+        const double target = rideMix > 0.0 ? std::pow(10.0, db * rideMix / 20.0) : 1.0;
+        g += (target - g) * smooth;
+        l[i] = (float) (l[i] * g * out); r[i] = (float) (r[i] * g * out);
+    }
+    meter.store((float) (20.0 * std::log10(std::max(g, 1e-6))), std::memory_order_relaxed);
+}
+
+void LevelInsert::display(int points, double seconds, std::vector<float>& level, std::vector<float>& ride) const
+{
+    level.assign((size_t) points, -70.0f); ride.assign((size_t) points, 0.0f);
+    if (owned.empty() || points < 2 || seconds <= 0.0) return;
+    const levelbrew::Curve& c = *owned.back().first;
+    const size_t frames = c.an.frames();
+    for (int p = 0; p < points; ++p)
+    {
+        const size_t a = (size_t) std::min<double>((double) frames, seconds * p / points / levelbrew::kHopSec);
+        const size_t b = (size_t) std::min<double>((double) frames, seconds * (p + 1) / points / levelbrew::kHopSec);
+        float top = -70.0f, sum = 0.0f; int count = 0;
+        for (size_t i = a; i < std::max(b, a + 1) && i < frames; ++i) { top = std::max(top, (float) c.an.lev[i]); sum += c.g[i]; ++count; }
+        level[(size_t) p] = top; ride[(size_t) p] = count ? sum / (float) count : 0.0f;
+    }
+}
+
+// ---------------- compressor ----------------
+
+const EffectKnob CompInsert::kKnobs[pCount] = {
+    { "squeeze", "Squeeze", 0.0f, 100.0f, 35.0f, "%" },
+    { "speed", "Speed", 0.0f, 100.0f, 50.0f, "%" },            // how fast it lets go
+    { "output", "Output", -12.0f, 12.0f, 0.0f, "dB" },
+};
+enum { kPressure, kPressureSpeed, kPressureMewiness, kPressureOutput };
+
+CompInsert::CompInsert(double sampleRate) : sr(sampleRate), stage(makeStage_Pressure4()), keepL(Engine::kMaxBlock), keepR(Engine::kMaxBlock)
+{
+    for (int i = 0; i < pCount; ++i) values[i].store(kKnobs[i].def);
+    stage->prepare(sampleRate);
+    stage->set(kPressureMewiness, 1.0f);
+    stage->set(kPressureOutput, 1.0f);
+}
+CompInsert::~CompInsert() = default;
+
+void CompInsert::setParam(int i, float v) noexcept
+{
+    if (i >= 0 && i < pCount) values[i].store(std::clamp(v, kKnobs[i].min, kKnobs[i].max), std::memory_order_relaxed);
+}
+
+void CompInsert::process(float* l, float* r, int n) noexcept
+{
+    const float squeeze = values[pSqueeze].load(std::memory_order_relaxed) * 0.01f, speed = values[pSpeed].load(std::memory_order_relaxed) * 0.01f;
+    if (squeeze != squeezeSet) { stage->set(kPressure, squeeze); squeezeSet = squeeze; }
+    // Pressure4's own Speed only lets go quickly near the top of its travel; the knob spreads the useful part evenly.
+    if (speed != speedSet) { stage->set(kPressureSpeed, 1.28f - std::pow(2500.0f * std::pow(120.0f / 2500.0f, speed) / 32768.0f, 0.2f)); speedSet = speed; }
+    const double pushed = 1.0 / (1.0 - squeeze * 0.95);      // Pressure4 turns its input up by this much before it squeezes
+    n = std::min(n, Engine::kMaxBlock);
+    double in2 = 0.0;
+    for (int i = 0; i < n; ++i) { keepL[(size_t) i] = l[i]; keepR[(size_t) i] = r[i]; in2 += (double) l[i] * l[i] + (double) r[i] * r[i]; }
+    float* io[2] = { l, r };
+    stage->process(io, io, n);
+    double out2 = 0.0;
+    const double attack = 1.0 - std::exp(-1.0 / (0.005 * sr)), release = 1.0 - std::exp(-1.0 / (0.15 * sr));
+    float deepest = 0.0f;
+    for (int i = 0; i < n; ++i)
+    {
+        out2 += (double) l[i] * l[i] + (double) r[i] * r[i];
+        // The meter: how far the squeezed signal sits under the pushed one.
+        const double a = std::max(std::fabs(keepL[(size_t) i]), std::fabs(keepR[(size_t) i])) * pushed, b = std::max(std::fabs(l[i]), std::fabs(r[i]));
+        envIn += (a > envIn ? attack : release) * (a - envIn);
+        envOut += (b > envOut ? attack : release) * (b - envOut);
+        if (envIn > 1e-3) deepest = std::min(deepest, (float) (20.0 * std::log10(std::max(1e-6, envOut / envIn))));
+    }
+    // Level match over about a second, held while the track is silent.
+    if (in2 / n > 1e-9)
+    {
+        const double k = 1.0 - std::exp(-(double) n / (1.0 * sr));
+        if (eIn == 0.0) { eIn = in2 / n; eOut = out2 / n; }
+        eIn += k * (in2 / n - eIn); eOut += k * (out2 / n - eOut);
+    }
+    const float want = eOut > 1e-12 && eIn > 1e-12 ? (float) std::clamp(std::sqrt(eIn / eOut), 0.02, 2.0) : (float) (1.0 / pushed);
+    const float out = std::pow(10.0f, values[pOutput].load(std::memory_order_relaxed) / 20.0f);
+    const float slew = 1.0f - std::exp(-1.0f / (0.05f * (float) sr));
+    for (int i = 0; i < n; ++i) { makeup += slew * (want - makeup); trim += slew * (out - trim); l[i] *= makeup * trim; r[i] *= makeup * trim; }
+    float old = reduction.load(std::memory_order_relaxed);
+    while (deepest < old && !reduction.compare_exchange_weak(old, deepest, std::memory_order_relaxed)) {}
+}
+
+} // namespace musicbrew

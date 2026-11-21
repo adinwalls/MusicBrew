@@ -3,6 +3,7 @@
 #include "../src/engine/Drummer.hpp"
 #include "../src/engine/VoxInsert.hpp"
 #include "../src/engine/Tempo.hpp"
+#include "../src/engine/TrackEffects.hpp"
 #include <sndfile.h>
 #include <cstdio>
 #include <map>
@@ -551,6 +552,67 @@ int main()
         const auto b = song(3, { { 0, 4, 7 }, { 5, 9, 12 }, { 7, 11, 14 }, { 0, 4, 7 } }, 25.0);
         check(!b.candidates.empty() && b.candidates[0].root == 3 && !b.candidates[0].minor, "E flat major tuned 25 cents sharp is still E flat major");
         check(a.candidates.size() == 4, "three other likely keys are offered");
+    }
+
+    {   // ---- LevelBrew: a take with a quiet half and a loud half comes out more even ----
+        const long n = (long) (20 * sr);
+        auto take = std::make_shared<AudioClip>(); take->sampleRate = sr; take->left.resize((size_t) n); take->right.resize((size_t) n);
+        unsigned seed = 7;
+        for (long i = 0; i < n; ++i)
+        {
+            const double tt = (double) i / sr, phrase = std::fmod(tt, 2.0) < 1.5 ? 1.0 : 0.0;       // phrases with breaths between
+            const float v = (float) (std::sin(2 * M_PI * 220.0 * tt) * (0.9 + 0.1 * std::sin(2 * M_PI * 3.0 * tt)) * phrase * (tt < 10.0 ? 0.05 : 0.4));   // 18 dB apart
+            seed = seed * 1664525u + 1013904223u;                                       // a little room noise, as any real take has
+            take->left[(size_t) i] = take->right[(size_t) i] = v + ((float) (seed >> 8) / 16777216.0f - 0.5f) * 0.001f;
+        }
+        auto rms = [&](const std::vector<float>& x, double from, double to)
+        { double e = 0.0; long c = 0; for (long i = (long) (from * sr); i < (long) (to * sr) && i < (long) x.size(); ++i, ++c) e += (double) x[(size_t) i] * x[(size_t) i]; return 10.0 * std::log10(e / std::max<long>(1, c) + 1e-20); };
+        auto rider = std::make_shared<LevelInsert>(sr);
+        rider->setParam(LevelInsert::pStrength, 100.0f); rider->setParam(LevelInsert::pRange, 18.0f);
+        std::vector<float> mono(take->left);
+        rider->setAudio(mono, 1);
+        Engine e; e.prepare(sr); e.setMetronome(false); e.setVolume(0.8f);
+        Session s; s.tempo = 120.0;
+        Track t; t.shared->gain.store(0.8f); t.regions.push_back({ take, 0.0 }); t.level = rider; s.tracks.push_back(t);
+        e.publish(s.makeSnapshot(sr));
+        e.setPlaying(true);
+        run(e, L, R, (int) n, 256);
+        const double before = rms(take->left, 12.0, 19.0) - rms(take->left, 2.0, 9.0), after = rms(L, 12.0, 19.0) - rms(L, 2.0, 9.0);
+        check(std::fabs(before - 18.06) < 0.3, "the test take's halves are 18 dB apart");
+        std::printf("   before %.2f after %.2f ride %.2f\n", before, after, rider->rideDb());
+        check(after < 6.0 && after > -3.0, "LevelBrew brings the quiet half and the loud half within 6 dB");
+        e.rewind(); run(e, L, R, (int) (5 * sr), 256);
+        check(std::fabs(rider->rideDb()) > 3.0, "its meter shows it riding in the quiet half");
+        e.rewind(); run(e, L, R, (int) n, 256);
+        rider->enabled.store(false);
+        e.rewind(); run(e, L, R, (int) n, 256);
+        check(std::fabs((rms(L, 12.0, 19.0) - rms(L, 2.0, 9.0)) - before) < 0.3, "switched off, it leaves the take alone");
+    }
+
+    {   // ---- the compressor: denser, not louder ----
+        CompInsert comp(sr);
+        comp.setParam(CompInsert::pSqueeze, 70.0f);
+        const int n = (int) (8 * sr);
+        std::vector<float> l((size_t) n), r((size_t) n);
+        for (int i = 0; i < n; ++i)
+        {
+            const double tt = (double) i / sr;
+            l[(size_t) i] = r[(size_t) i] = (float) (std::sin(2 * M_PI * 200.0 * tt) * (std::fmod(tt, 0.5) < 0.1 ? 0.8 : 0.08));   // loud hits over a quiet bed, 20 dB apart
+        }
+        const std::vector<float> dry = l;
+        for (int at = 0; at < n; at += 256) comp.process(l.data() + at, r.data() + at, std::min(256, n - at));
+        auto part = [&](const std::vector<float>& x, bool hits)
+        {
+            double e = 0.0; long c = 0;
+            for (int i = (int) (4 * sr); i < n; ++i) { const bool hit = std::fmod((double) i / sr, 0.5) < 0.1; if (hit == hits) { e += (double) x[(size_t) i] * x[(size_t) i]; ++c; } }
+            return 10.0 * std::log10(e / std::max<long>(1, c) + 1e-20);
+        };
+        auto whole = [&](const std::vector<float>& x) { double e = 0.0; for (int i = (int) (4 * sr); i < n; ++i) e += (double) x[(size_t) i] * x[(size_t) i]; return 10.0 * std::log10(e / (n - 4 * sr)); };
+        const double rangeBefore = part(dry, true) - part(dry, false), rangeAfter = part(l, true) - part(l, false);
+        std::printf("   range %.2f -> %.2f, loud %.2f -> %.2f\n", rangeBefore, rangeAfter, whole(dry), whole(l));
+        check(rangeAfter < rangeBefore - 4.0, "the compressor brings loud hits and the quiet bed at least 4 dB closer");
+        check(std::fabs(whole(l) - whole(dry)) < 1.5, "its loudness is matched to within 1.5 dB");
+        check(comp.takeReduction() < -3.0f, "its meter shows the gain reduction");
     }
 
     std::printf(failures ? "%d FAILED\n" : "all passed\n", failures);

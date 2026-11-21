@@ -1,0 +1,86 @@
+// MusicBrew - the simple built-in track effects: LevelBrew (vocal rider) and the compressor.
+#pragma once
+
+#include "Insert.hpp"
+#include <chrono>
+#include <cstdint>
+
+namespace spacebrew { struct Stage; }
+namespace levelbrew { struct Curve; struct Analysis; }
+
+namespace musicbrew
+{
+
+// A knob on a simple effect: what it is called, its range and where it starts.
+struct EffectKnob { const char* symbol; const char* name; float min, max, def; const char* unit; };
+
+// LevelBrew, Adin's vocal rider. It reads the whole take before a note is played and works out a smooth
+// gain curve that evens the performance out; while the song plays it applies that curve at the playhead.
+// The engine is LevelBrew's own (engines/level-brew, header only); this adapts it.
+class LevelInsert final : public Insert
+{
+public:
+    enum { pStrength, pRange, pSpeed, pOutput, pCount };
+    static const EffectKnob kKnobs[pCount];
+    explicit LevelInsert(double sampleRate);
+    ~LevelInsert() override;
+    const char* type() const noexcept override { return "levelbrew"; }
+    void locate(int64_t pos, bool running) noexcept override { at = pos; run = running; }
+    void process(float* l, float* r, int n) noexcept override;
+    int numParams() const noexcept override { return pCount; }
+    float param(int i) const noexcept override { return i >= 0 && i < pCount ? values[i].load(std::memory_order_relaxed) : 0.0f; }
+    void setParam(int i, float v) noexcept override;        // UI thread: rebuilds the curve
+
+    // UI thread. The track's audio as one mono line from the start of the song, and a number that changes
+    // whenever that audio does (so the take is only read again when it has to be).
+    void setAudio(const std::vector<float>& mono, uint64_t signature);
+    uint64_t signature() const noexcept { return sig; }
+    void collect();                                          // frees curves the audio thread has finished with
+    float rideDb() const noexcept { return meter.load(std::memory_order_relaxed); }   // what it is doing right now
+    // For the display: the take's level and the ride, `points` values each across `seconds` of song.
+    void display(int points, double seconds, std::vector<float>& level, std::vector<float>& ride) const;
+
+private:
+    void rebuild();
+    double sr;
+    std::atomic<float> values[pCount];
+    std::atomic<const levelbrew::Curve*> curve { nullptr };
+    std::atomic<float> meter { 0.0f };
+    std::unique_ptr<levelbrew::Analysis> analysis;
+    std::vector<std::pair<std::shared_ptr<levelbrew::Curve>, std::chrono::steady_clock::time_point>> owned;
+    uint64_t sig = 0;
+    // audio thread
+    int64_t at = 0;
+    bool run = false;
+    double g = 1.0, rideMix = 0.0;
+};
+
+// The compressor: Airwindows Pressure4 (MIT), with the loudness matched before and after so that
+// turning Squeeze up makes the track denser, not louder.
+class CompInsert final : public Insert
+{
+public:
+    enum { pSqueeze, pSpeed, pOutput, pCount };
+    static const EffectKnob kKnobs[pCount];
+    explicit CompInsert(double sampleRate);
+    ~CompInsert() override;
+    const char* type() const noexcept override { return "compressor"; }
+    void process(float* l, float* r, int n) noexcept override;
+    int numParams() const noexcept override { return pCount; }
+    float param(int i) const noexcept override { return i >= 0 && i < pCount ? values[i].load(std::memory_order_relaxed) : 0.0f; }
+    void setParam(int i, float v) noexcept override;
+    // The deepest gain reduction since the last call, in dB (0 or negative).
+    float takeReduction() noexcept { return reduction.exchange(0.0f, std::memory_order_relaxed); }
+
+private:
+    double sr;
+    std::unique_ptr<spacebrew::Stage> stage;
+    std::atomic<float> values[pCount];
+    std::atomic<float> reduction { 0.0f };
+    float squeezeSet = -1.0f, speedSet = -1.0f;
+    double eIn = 0.0, eOut = 0.0, envIn = 0.0, envOut = 0.0;
+    float makeup = 1.0f, trim = 1.0f;
+    std::vector<float> keepL, keepR;
+};
+
+} // namespace musicbrew

@@ -117,10 +117,10 @@ Rectangle {
                         Ladder { height: parent.height - Math.round(30 * Theme.unit); y: Math.round(15 * Theme.unit); level: App.trackLevels[index] || 0 }
                     }
                     Rectangle {   // an effect on this track shows as a small lit tag above the name
-                        visible: strip.t.effect.length > 0
+                        visible: (strip.t.effects || "").length > 0
                         anchors { horizontalCenter: parent.horizontalCenter; bottom: label.top; bottomMargin: 1 }
                         width: fxTag.width + 12; height: 13; radius: 3; color: Theme.dark ? "#2a4a6a" : "#3F7FD6"; z: 2
-                        Text { id: fxTag; anchors.centerIn: parent; text: strip.t.effect === "voxbrew" ? "VOX" : "FX"; color: "#ffffff"; font.family: Theme.uiFont; font.pixelSize: 8; font.bold: true; font.letterSpacing: 1 }
+                        Text { id: fxTag; anchors.centerIn: parent; text: (strip.t.effects || "").trim(); color: "#ffffff"; font.family: Theme.uiFont; font.pixelSize: 8; font.bold: true; font.letterSpacing: 1 }
                     }
                     Rectangle {   // the name, written on a strip of masking tape
                         id: label

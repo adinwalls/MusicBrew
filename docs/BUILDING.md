@@ -75,10 +75,24 @@ To force a display type: `QT_QPA_PLATFORM=wayland build/musicbrew` or `QT_QPA_PL
 Known limits for now: one style (rock); one Drummer region covering the whole song;
 audio files do not follow the tempo.
 
-## Effects: VoxBrew
+## Effects: the rack
 
-Select an audio track and the **Effects** rack appears under the timeline. Click **+ VoxBrew** to put the harmonizer
-on that track.
+Select an audio track and the **Effects** rack appears under the timeline. It has three slots, and the sound passes
+through them from top to bottom: **LevelBrew** (vocal rider), **VoxBrew** (harmonizer), **Compressor**. Click a
+**+** slot to add that effect; click a slot to show its controls; the lamp switches it off and on; × removes it.
+After pulling this version, run `git submodule update --init --recursive` once (LevelBrew is a new linked repository).
+
+**LevelBrew** reads the whole take before the song plays and rides its level like a hand on the fader: quiet lines
+come up, loud ones come down. The picture shows the take in grey and the ride as a line (above the middle: turned
+up). *Strength* is how much of the unevenness it takes out, *Range* the most it will ever move, *Speed* how quickly
+it follows the singer, *Output* a level trim. NOW shows what it is doing at the playhead. It re-reads the take by
+itself when you record, move or trim a clip. It rides the recorded audio only, not the live input.
+
+**Compressor** (Airwindows Pressure4): *Squeeze* is how hard, *Speed* how fast it lets go, *Output* a level trim.
+The loudness is matched before and after, so more Squeeze makes the track denser, not louder. The meter shows the
+gain reduction; a few dB on the loud lines is plenty for a vocal.
+
+**VoxBrew**, the harmonizer:
 
 - **Song key** first: set the key and scale of the song. **Sound** steps through VoxBrew's presets (they keep your key).
 - **Harmony voices**: up to four, each a number of scale steps from what is sung (3rd up, 5th up, octave down...).
@@ -88,7 +102,7 @@ on that track.
 - The lamp on the rack slot switches the effect off and on; × removes it.
 - VoxBrew's delay (about 35 ms) is made up automatically, so the track stays in time.
 - Kept simple on purpose: automatic harmonies only (no MIDI-played voices or written-notes mode in MusicBrew).
-- Not yet: hearing it live while you sing. It works on a recorded or imported vocal.
+- **IN** on the track lets you hear it live while you sing.
 
 ## Recording
 
@@ -199,6 +213,7 @@ src/app/                     main() and AppController, the bridge between the en
 src/ui/*.qml                 the interface; Theme.qml holds every colour and size for both themes
 engines/space-brew/          SpaceBrew (git submodule): the Space reverb
 engines/vox-brew/            VoxBrew (git submodule): the harmonizer effect
+engines/level-brew/          LevelBrew (git submodule): the vocal rider; TrackEffects.* adapts it and the compressor
 resources/drummer/rock.txt   the Drummer's grooves: Adin's 218 kept auditions (tools/drummer/export_library.py)
 resources/kits/percussion/   shaker, cabasa and tambourine from Virtuosity Drums (Versilian Studios, CC0), tools/kits/build_percussion.py
 resources/kits/808/          electronic kit, synthesised by tools/kits/build_808.py (MusicBrew's own)

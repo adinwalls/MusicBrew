@@ -16,8 +16,8 @@ pkg_check_modules(SAMPLERATE REQUIRED IMPORTED_TARGET samplerate)
 
 qt_standard_project_setup()
 
-# SpaceBrew and VoxBrew are linked repositories (git submodules). Say so plainly if they are missing or out of date.
-foreach(need engines/space-brew/src/core/SpaceBrew.hpp engines/vox-brew/src/dsp/Harmonizer.cpp)
+# SpaceBrew, VoxBrew and LevelBrew are linked repositories (git submodules). Say so plainly if they are missing or out of date.
+foreach(need engines/space-brew/src/core/SpaceBrew.hpp engines/vox-brew/src/dsp/Harmonizer.cpp engines/level-brew/src/LevelEngine.hpp)
     if(NOT EXISTS ${CMAKE_SOURCE_DIR}/${need})
         message(FATAL_ERROR "\n${need} is missing.\nRun this in the MusicBrew folder, then build again:\n\n    git submodule update --init --recursive\n")
     endif()
@@ -27,7 +27,7 @@ endforeach()
 file(GLOB MB_SPACE_SOURCES engines/space-brew/src/spaces/*.cpp)
 file(GLOB MB_ANALOG_SOURCES src/engine/analog/*.cpp)
 file(GLOB MB_VOX_SOURCES engines/vox-brew/src/dsp/*.cpp)
-add_library(mbdsp STATIC ${MB_SPACE_SOURCES} ${MB_ANALOG_SOURCES} ${MB_VOX_SOURCES} src/engine/Analog.cpp src/engine/VoxInsert.cpp src/engine/Tempo.cpp)
+add_library(mbdsp STATIC ${MB_SPACE_SOURCES} ${MB_ANALOG_SOURCES} ${MB_VOX_SOURCES} src/engine/Analog.cpp src/engine/VoxInsert.cpp src/engine/Tempo.cpp src/engine/TrackEffects.cpp)
 target_compile_options(mbdsp PRIVATE -w)
 set_target_properties(mbdsp PROPERTIES AUTOMOC OFF POSITION_INDEPENDENT_CODE ON)
 

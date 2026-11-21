@@ -4,6 +4,7 @@
 #include "../audio/PipeWireOutput.hpp"
 #include "../engine/Session.hpp"
 #include "../engine/VoxInsert.hpp"
+#include "../engine/TrackEffects.hpp"
 #include <QObject>
 #include <QString>
 #include <QStringList>
@@ -31,7 +32,13 @@ class AppController : public QObject
     Q_PROPERTY(QVariantMap effect READ effect NOTIFY effectChanged)             // {} or {type, name, enabled, values[]}
     Q_PROPERTY(QVariantList effectSpecs READ effectSpecs CONSTANT)              // [{name, min, max, def, unit, kind}] by parameter number
     Q_PROPERTY(QStringList effectPresets READ effectPresets CONSTANT)
-    Q_PROPERTY(QString effectReadout READ effectReadout NOTIFY tick)            // what is being sung and what the voices sing
+    Q_PROPERTY(QString effectReadout READ effectReadout NOTIFY tick)
+    // The rack: every effect a track can have, in the order the sound passes through them:
+    // [{type, name, role, about, present, enabled, knobs: [{name, min, max, def, unit, value}]}]
+    Q_PROPERTY(QVariantList rack READ rack NOTIFY effectChanged)
+    Q_PROPERTY(QVariantMap levelCurve READ levelCurve NOTIFY effectChanged)   // LevelBrew's picture: {seconds, level[], ride[]}
+    Q_PROPERTY(double rideDb READ rideDb NOTIFY tick)                         // what LevelBrew is doing right now
+    Q_PROPERTY(double compDb READ compDb NOTIFY tick)                         // the compressor's gain reduction            // what is being sung and what the voices sing
     // The mixer's master section.
     Q_PROPERTY(bool analog READ analog WRITE setAnalog NOTIFY mixerChanged)
     Q_PROPERTY(double masterTape READ masterTape WRITE setMasterTape NOTIFY mixerChanged)
@@ -102,6 +109,10 @@ public:
     QVariantList effectSpecs() const;
     QStringList effectPresets() const;
     QString effectReadout() const;
+    QVariantList rack() const;
+    QVariantMap levelCurve() const;
+    double rideDb() const { return rideNow; }
+    double compDb() const { return compNow; }
     int recordState() const { return engine.isCountingIn() ? 1 : (engine.isRecording() || (taking && engine.isRecordArmed())) ? 2 : 0; }
     double inputLevel() const { return inLevel; }
     int recordTrack() const { return taking ? takeTrack : -1; }
@@ -201,8 +212,9 @@ public:
     Q_INVOKABLE void setTrackMute(int index, bool on);
     Q_INVOKABLE void setTrackSolo(int index, bool on);
     Q_INVOKABLE void addEffect(const QString& type);
-    Q_INVOKABLE void removeEffect();
-    Q_INVOKABLE void setEffectEnabled(bool on);
+    Q_INVOKABLE void removeEffect(const QString& type);
+    Q_INVOKABLE void setEffectEnabled(const QString& type, bool on);
+    Q_INVOKABLE void setRackKnob(const QString& type, int knob, double value);   // LevelBrew and the compressor
     Q_INVOKABLE void setEffectParam(int param, double value);
     Q_INVOKABLE void loadEffectPreset(int index);
     Q_INVOKABLE QString effectText(int param, double value) const;   // "3rd up", "-3.0 dB", "A", ...
@@ -306,6 +318,8 @@ private:
     QString detectKey(int track);     // sets the key from a track's audio; returns what to tell the user
     std::map<const void*, std::pair<std::weak_ptr<const musicbrew::AudioClip>, QVariantList>> peakCache;
     musicbrew::Track* effectTrack();
+    void feedRiders();              // gives each LevelBrew its track's audio when that audio has changed
+    double rideNow = 0.0, compNow = 0.0;
     const musicbrew::Track* effectTrack() const { return const_cast<AppController*>(this)->effectTrack(); }
     musicbrew::VoxInsert* vox() const;
     void setTrackValue(int index, const char* key, double v, std::atomic<float> musicbrew::TrackShared::* field, double lo);

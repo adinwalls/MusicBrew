@@ -4,6 +4,7 @@
 #pragma once
 
 #include <atomic>
+#include <cstdint>
 #include <memory>
 #include <string>
 #include <vector>
@@ -16,6 +17,8 @@ struct Insert
     virtual ~Insert() = default;
     virtual const char* type() const noexcept = 0;         // stable id, e.g. "voxbrew"
     virtual int latency() const noexcept { return 0; }     // samples; the track's audio is read this much early to make up for it
+    // Audio thread, before process(): where in the song this block starts and whether the song is playing.
+    virtual void locate(int64_t /*pos*/, bool /*running*/) noexcept {}
     // Audio thread, in place.
     virtual void process(float* l, float* r, int n) noexcept = 0;
 

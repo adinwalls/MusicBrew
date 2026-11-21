@@ -96,7 +96,7 @@ struct TrackRT
     std::shared_ptr<const DrumKit> kit;      // drum tracks only
     std::shared_ptr<DrumShared> drums;
     std::vector<HitRT> hits;                 // sorted by start
-    std::shared_ptr<Insert> insert;          // an effect on the track (audio tracks), or none
+    std::shared_ptr<Insert> chain[3];        // the track's effects in the order the sound passes through them
 };
 
 struct Snapshot
@@ -378,7 +378,9 @@ private:
         for (const auto& t : s.tracks)
         {
             TrackShared& sh = *t.shared;
-            Insert* fx = t.insert && t.insert->enabled.load(std::memory_order_relaxed) ? t.insert.get() : nullptr;
+            Insert* fxs[3]; int fxCount = 0; int64_t fxLatency = 0;
+            for (const auto& f : t.chain) if (f && f->enabled.load(std::memory_order_relaxed)) { fxs[fxCount++] = f.get(); fxLatency += f->latency(); }
+            const bool fx = fxCount > 0;
             const bool live = monitorNow && sh.monitor.load(std::memory_order_relaxed);
             if (!running && !t.drums && !fx && !live) { sh.smoothed = 0.0f; continue; }   // audio tracks fade in again on the next play
             const bool audible = !sh.mute.load(std::memory_order_relaxed) && (!anySolo || sh.solo.load(std::memory_order_relaxed));
@@ -388,7 +390,7 @@ private:
             for (int i = 0; i < n; ++i) scratchL[i] = scratchR[i] = 0.0f;
             if (t.drums) renderDrums(t, n, running);
             // An effect with latency gets its audio that much early, so what comes out is on time.
-            const int64_t from = pos + (fx ? fx->latency() : 0);
+            const int64_t from = pos + fxLatency;
             if (running) for (const auto& r : t.regions)
             {
                 const int64_t a = std::max<int64_t>(from, r.start), b = std::min<int64_t>(from + n, r.start + r.length);
@@ -399,7 +401,8 @@ private:
                 for (int64_t i = 0; i < b - a; ++i) { dl[i] += cl[i]; dr[i] += cr[i]; }
             }
             if (live) for (int i = 0; i < n; ++i) { scratchL[i] += monInL[offset + i]; scratchR[i] += monInR[offset + i]; }
-            if (fx) fx->process(scratchL, scratchR, n);
+            int64_t fxAt = from;                       // each effect is told where its block sits in the song
+            for (int f = 0; f < fxCount; ++f) { fxs[f]->locate(fxAt, running); fxs[f]->process(scratchL, scratchR, n); fxAt -= fxs[f]->latency(); }
             // Drive sits before the fader, so the fader does not change how hard the saturator is pushed.
             if (analogNow && sh.strip)
             {
