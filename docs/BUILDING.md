@@ -71,7 +71,7 @@ the exact message if any step fails.*
    distrobox enter musicbrew
    ```
 
-   The prompt changes to show `musicbrew`. Everything in steps 2 and 3 is typed inside it.
+   The prompt changes to show `musicbrew`. Everything in steps 2 to 4 is typed inside it.
 
 2. Install what the build needs (inside the container; this does not touch Bazzite itself):
 
@@ -81,7 +81,18 @@ the exact message if any step fails.*
      pipewire-devel libsndfile-devel libsamplerate-devel
    ```
 
-3. Get the code and build it. It lands in `MusicBrew` in your home folder.
+3. Sign in to GitHub (the repository is private). Still inside the container:
+
+   ```bash
+   sudo dnf install -y gh
+   gh auth login
+   ```
+
+   Choose **GitHub.com**, **HTTPS**, **Yes** (authenticate Git), **Login with a web browser**. It shows a code:
+   open `github.com/login/device` on any device where you are signed in to GitHub, type the code and approve.
+   You only do this once. (If `git clone` ever asks for a username, press Ctrl+C and do this step.)
+
+4. Get the code and build it. It lands in `MusicBrew` in your home folder.
 
    ```bash
    cd ~
@@ -91,7 +102,7 @@ the exact message if any step fails.*
    cmake --build build
    ```
 
-4. Leave the container with `exit`.
+5. Leave the container with `exit`.
 
 ### Load (run it)
 
