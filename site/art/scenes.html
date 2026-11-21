@@ -1,0 +1,110 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><title>MusicBrew concept scenes</title>
+<style>
+/* Concept art for the landing page. Each .scene is 1280x800 and is rendered to media/*.jpg by render.js in both themes.
+   Tokens match the app's Copper Kettle (dark) and Studio White (light) themes. */
+@font-face{font-family:'RHD';font-weight:400;src:url(../media/RedHatDisplay-400.woff2)}
+@font-face{font-family:'RHD';font-weight:600;src:url(../media/RedHatDisplay-600.woff2)}
+@font-face{font-family:'RHD';font-weight:700;src:url(../media/RedHatDisplay-700.woff2)}
+@font-face{font-family:'STM';src:url(../media/ShareTechMono-400.woff2)}
+:root{--win:#13201C;--panel:#1b2a25;--panel2:#22332d;--line:#3b5a49;--text:#F6EBD0;--label:#C9B88F;--accent:#FFB22E;--accent-fg:#2A1600;--lcd-bg:#0b1512;--lcd-fg:#FFD27A;
+ --knob:radial-gradient(circle at 35% 25%,#f0c58e,#b0702f 55%,#6a3519);--pt:#2A1600;--tl:#0f1a17;--grid:rgba(246,235,208,.08);
+ --drum:linear-gradient(180deg,#cf7d45,#8f4c26);--audio:linear-gradient(180deg,#3fa38e,#27705f);--green:linear-gradient(180deg,#8fb04a,#5c7a2a);--gold:linear-gradient(180deg,#c7973a,#8c6420);--blue:linear-gradient(180deg,#4a9cc0,#2f6f8f);
+ --wood:repeating-linear-gradient(90deg,rgba(255,255,255,.06) 0 1px,transparent 1px 4px),linear-gradient(90deg,#8f4c26,#cf7d45 38%,#b0602f 62%,#74391b);--r:10px;--ink:#EFFFFA}
+:root[data-mb="light"]{--win:#E7E6E1;--panel:#EFEDE8;--panel2:#DDDBD4;--line:#B9B6AD;--text:#20242A;--label:#5E646B;--accent:#FF6A2B;--accent-fg:#1B1B1B;--lcd-bg:#16171a;--lcd-fg:#FF8A4C;
+ --knob:linear-gradient(180deg,#FFFFFF,#D6D4CC);--pt:#FF6A2B;--tl:#F4F3EF;--grid:rgba(0,0,0,.08);
+ --drum:linear-gradient(180deg,#E85F2D,#B93E14);--audio:linear-gradient(180deg,#3F7FD6,#2A5DA8);--green:linear-gradient(180deg,#58a03c,#3a7326);--gold:linear-gradient(180deg,#b88bd8,#8157a8);--blue:linear-gradient(180deg,#2e9aa8,#1f6f7a);
+ --wood:repeating-linear-gradient(90deg,rgba(110,80,40,.10) 0 1px,transparent 1px 6px),linear-gradient(90deg,#ecdcbf,#dcc59d 50%,#e6d3b0);--r:6px;--ink:#fff}
+*{box-sizing:border-box;margin:0}
+body{background:#888;font-family:'RHD',system-ui,sans-serif;color:var(--text)}
+.scene{width:1280px;height:800px;position:relative;overflow:hidden;background:var(--win);padding:0 34px;display:flex;flex-direction:column;margin-bottom:20px}
+.scene::before,.scene::after{content:"";position:absolute;top:0;bottom:0;width:30px;background:var(--wood)}
+.scene::before{left:0}.scene::after{right:0}
+.bar{height:84px;margin:0 -34px;padding:0 64px;display:flex;align-items:center;gap:22px;background:linear-gradient(180deg,var(--panel2),var(--panel));border-bottom:1px solid var(--line);flex:none;position:relative;z-index:1}
+.bar .name{font-weight:700;font-size:21px;line-height:1.1}.bar .name small{display:block;font-weight:400;font-size:13px;color:var(--label)}
+.rb{width:50px;height:50px;border-radius:50%;background:var(--knob);box-shadow:0 3px 6px rgba(0,0,0,.4),inset 0 1px 1px rgba(255,255,255,.4);display:grid;place-items:center;color:var(--pt);font-size:16px;font-weight:700}
+.rb.on{background:var(--accent);color:var(--accent-fg)}.rb.rec{background:radial-gradient(circle at 35% 30%,#d65a4a,#7a1f16)}
+.lcd{background:var(--lcd-bg);border-radius:8px;padding:8px 18px;font-family:'STM',monospace;color:var(--lcd-fg);font-size:34px;letter-spacing:3px;box-shadow:inset 0 2px 6px #000;display:flex;align-items:center;gap:16px}
+.lcd small{font-size:13px;letter-spacing:1px;line-height:1.3}
+.pill{padding:11px 20px;border-radius:10px;background:var(--accent);color:var(--accent-fg);font-weight:600;font-size:17px;margin-left:auto}
+.concept{position:absolute;right:50px;bottom:12px;z-index:5;font-size:12px;letter-spacing:1.6px;text-transform:uppercase;color:var(--label);opacity:.9}
+.main{flex:1;display:flex;flex-direction:column;position:relative;z-index:1;min-height:0}
+h3{font-size:12px;letter-spacing:2px;text-transform:uppercase;color:var(--label);font-weight:600}
+.card{background:var(--panel);border:1px solid var(--line);border-radius:var(--r)}
+.knob{width:70px;height:70px;border-radius:50%;background:var(--knob);box-shadow:0 5px 9px rgba(0,0,0,.45),inset 0 1px 2px rgba(255,255,255,.45);position:relative}
+.knob::after{content:"";position:absolute;left:50%;top:7px;width:4px;height:22px;margin-left:-2px;border-radius:2px;background:var(--pt);transform-origin:50% 28px;transform:rotate(var(--a,0deg))}
+.kl{display:flex;flex-direction:column;align-items:center;gap:8px;font-size:13px;letter-spacing:1.4px;text-transform:uppercase;color:var(--label)}
+.trk{display:flex;height:84px;border-bottom:1px solid var(--grid)}
+.th{width:230px;flex:none;display:flex;align-items:center;gap:12px;padding:0 14px;background:var(--panel);border-right:1px solid var(--line)}
+.av{width:40px;height:40px;border-radius:50%;display:grid;place-items:center;font-weight:700;font-size:14px;color:#fff;flex:none}
+.th b{font-size:17px;font-weight:600;display:block;line-height:1.2}.th span{font-size:13px;color:var(--label)}
+.lane{flex:1;position:relative;background:var(--tl);background-image:repeating-linear-gradient(90deg,var(--grid) 0 1px,transparent 1px 75px)}
+.reg{position:absolute;top:8px;bottom:8px;border-radius:var(--r);overflow:hidden;color:var(--ink);font-size:13px;font-weight:600;padding:4px 10px}
+.reg svg{position:absolute;left:0;bottom:0;width:100%;height:62%}
+.ruler{height:34px;margin-left:230px;background:var(--panel);display:flex;font-size:13px;color:var(--label);border-bottom:1px solid var(--line)}
+.ruler i{width:75px;flex:none;font-style:normal;padding:8px 6px;border-left:1px solid var(--grid)}
+.head{position:absolute;top:0;bottom:0;width:2px;background:var(--accent);box-shadow:0 0 10px var(--accent);z-index:3}
+.fader{width:14px;height:200px;border-radius:7px;background:var(--lcd-bg);position:relative;box-shadow:inset 0 2px 5px #000}
+.fader i{position:absolute;left:-13px;width:40px;height:26px;border-radius:5px;background:var(--knob);box-shadow:0 3px 6px rgba(0,0,0,.45)}
+.meter{width:12px;height:200px;border-radius:3px;background:var(--lcd-bg);display:flex;flex-direction:column-reverse;gap:3px;padding:3px}
+.meter b{height:7px;border-radius:1px;background:#44d17a}.meter b.y{background:#e8c43a}.meter b.r{background:#e0533f}.meter b.off{background:rgba(255,255,255,.08)}
+.slider{height:8px;border-radius:4px;background:var(--lcd-bg);position:relative;box-shadow:inset 0 1px 3px #000}.slider i{position:absolute;left:0;top:0;bottom:0;border-radius:4px;background:var(--accent)}
+.kit{height:92px;border-radius:var(--r);display:grid;place-items:center;font-size:19px;font-weight:600;background:var(--panel2);border:1px solid var(--line)}
+.kit.on{background:var(--drum);color:var(--ink);border-color:transparent}
+.kit.off{opacity:.6}
+</style></head><body>
+<script>
+const R=(s=>()=>(s=(s*16807)%2147483647)/2147483647);
+function wave(seed,n=120,amp=1,shape){const r=R(seed);let p='';for(let i=0;i<n;i++){const e=shape?shape(i/n):1;const h=(.2+.8*r())*e*amp;p+=`<rect x="${i*100/n}%" y="${50-h*48}%" width="${.55*100/n}%" height="${h*96}%" fill="currentColor" opacity=".85"/>`}return `<svg preserveAspectRatio="none">${p}</svg>`}
+const knob=(l,a)=>`<div class="kl"><div class="knob" style="--a:${a}deg"></div>${l}</div>`;
+const bar=(sub,extra='')=>`<div class="bar"><div class="name">MusicBrew<small>${sub}</small></div><div class="rb">⏮</div><div class="rb on">▶</div><div class="rb rec"></div><div class="lcd">001.1.1<small>110 BPM<br>4/4 · A min</small></div>${extra}</div>`;
+const tag='<div class="concept">Concept art</div>';
+const ruler=n=>`<div class="ruler">${Array.from({length:n},(_,i)=>`<i>${i+1}</i>`).join('')}</div>`;
+const meter=(lv)=>`<div class="meter">${Array.from({length:20},(_,i)=>`<b class="${i>=17?'r':i>=13?'y':''} ${i<lv?'':'off'}"></b>`).join('')}</div>`;
+const scenes={};
+
+scenes['kit-mixer']=`${bar('Sunday Morning · Drummer','<div class="pill">Kit: Big Rusty ◀ ▶</div>')}
+<div class="main" style="padding:30px 10px;gap:22px"><div style="display:flex;justify-content:space-between;align-items:baseline"><h3>Kit pieces · Maya</h3><span style="color:var(--label);font-size:15px">Double-click a slider to reset to 0 dB</span></div>
+<div style="display:grid;grid-template-columns:repeat(6,1fr);gap:18px">${[['Kick',70,1],['Snare',55,1],['Hi-hat',82,1],['Toms',40,1],['Cymbals',48,0],['Shaker',30,1]].map(([n,v,on])=>`<div style="display:flex;flex-direction:column;gap:12px"><div class="slider"><i style="width:${v}%"></i></div><div class="kit ${on?'on':'off'}">${n}</div><div style="text-align:center;font-family:STM;color:var(--label);font-size:15px">${on?(v/12-3).toFixed(1)+' dB':'muted'}</div></div>`).join('')}</div>
+<div class="card" style="padding:22px;display:flex;gap:40px;align-items:center;margin-top:6px"><div style="flex:1"><h3 style="margin-bottom:8px">Feel</h3><div style="height:190px;border-radius:8px;background:var(--lcd-bg);position:relative;box-shadow:inset 0 2px 6px #000;background-image:linear-gradient(var(--grid) 1px,transparent 1px),linear-gradient(90deg,var(--grid) 1px,transparent 1px);background-size:25% 33%"><div style="position:absolute;left:68%;top:26%;width:34px;height:34px;border-radius:50%;background:radial-gradient(circle at 35% 30%,#fff3c8,var(--accent));box-shadow:0 0 22px var(--accent)"></div><span style="position:absolute;left:10px;top:8px;font-size:13px;color:var(--label)">Loud</span><span style="position:absolute;left:10px;bottom:8px;font-size:13px;color:var(--label)">Simple</span><span style="position:absolute;right:10px;bottom:8px;font-size:13px;color:var(--label)">Busy</span></div></div><div style="display:flex;gap:26px">${knob('Swing',-40)}${knob('Fills',20)}</div></div></div>${tag}`;
+
+scenes['tempo']=`${bar('New song · tempo from file','<div class="lcd" style="margin-left:auto;font-size:28px">120.04<small>BPM<br>detected</small></div>')}
+<div class="main"><div style="position:relative;margin:34px 0 0 0">${ruler(14)}
+<div style="position:relative"><div class="trk" style="height:230px"><div class="th" style="height:230px"><div class="av" style="background:#3fa38e">♪</div><div><b>Dropped song</b><span>song.wav · 3:42</span></div></div><div class="lane" style="height:230px;background-image:repeating-linear-gradient(90deg,var(--accent) 0 2px,transparent 2px 75px);background-position:30px 0"><div class="reg" style="left:0;right:0;top:12px;bottom:12px;background:var(--audio);border-radius:6px">song.wav${wave(7,260,1,x=>.5+.5*Math.abs(Math.sin(x*40)))}</div></div></div></div></div>
+<div style="display:flex;gap:22px;margin-top:36px"><div class="card" style="flex:1;padding:22px"><h3 style="margin-bottom:10px">What just happened</h3><p style="font-size:19px;line-height:1.55">You dropped a song onto an empty project. MusicBrew found the tempo and where each bar starts, then moved the click, count-in, ruler and Drummer to match.</p></div>
+<div class="card" style="width:340px;padding:22px"><h3 style="margin-bottom:12px">Nudge the bars</h3><div style="font-family:STM;font-size:20px;line-height:2">[ ]  by a beat<br>{ }  by 5 ms<br>T  detect again<br>G  snap on / off</div></div></div></div>${tag}`;
+
+scenes['mixer']=`${bar('Mixer','<div class="pill">Tape on</div>')}
+<div class="main" style="flex-direction:row;gap:14px;padding:26px 6px">${[['Drums',13,'#cf7d45',-6],['Guitar',15,'#3fa38e',-3],['Vocal',16,'#4a9cc0',-2],['Bass',12,'#8fb04a',-5],['Keys',11,'#c7973a',-8]].map(([n,l,c,a],i)=>`<div class="card" style="width:150px;padding:16px 12px;display:flex;flex-direction:column;align-items:center;gap:14px"><div class="av" style="background:${c}">${n[0]}</div>${knob('Drive',-90+i*35)}<div style="display:flex;gap:10px;align-items:flex-end"><div class="fader" style="margin-right:12px"><i style="top:${40+i*14}px"></i></div>${meter(l)}</div><b style="font-weight:600">${n}</b></div>`).join('')}
+<div class="card" style="flex:1;padding:20px;display:flex;flex-direction:column;align-items:center;gap:18px"><h3>Master · tape</h3><div style="display:flex;gap:26px">${[0,1].map(()=>`<svg width="150" height="150" viewBox="0 0 150 150"><circle cx="75" cy="75" r="68" fill="var(--lcd-bg)" stroke="var(--line)" stroke-width="3"/><g stroke="var(--accent)" stroke-width="7" stroke-linecap="round"><path d="M75 75 75 22"/><path d="M75 75 121 102"/><path d="M75 75 29 102"/></g><circle cx="75" cy="75" r="14" fill="var(--panel2)"/></svg>`).join('')}</div>${knob('Warmth',40)}<div style="display:flex;gap:16px"><div class="fader" style="height:160px"><i style="top:30px"></i></div>${meter(14).replace('200px','160px')}${meter(15)}</div></div></div>${tag}`;
+
+scenes['rack']=`${bar('Effects · Vocal','<div class="pill">+ Add effect</div>')}
+<div class="main" style="gap:18px;padding:28px 6px"><div style="display:flex;gap:18px"><div class="card" style="flex:1.3;padding:22px"><div style="display:flex;justify-content:space-between;margin-bottom:18px"><h3>SpaceBrew · reverb and delay</h3><span style="color:var(--accent);font-weight:600">Plate</span></div><div style="display:flex;gap:30px;justify-content:space-around">${knob('Style',-60)}${knob('Character',10)}${knob('Setting',50)}${knob('Brew',-20)}</div></div>
+<div class="card" style="flex:1;padding:22px"><div style="display:flex;justify-content:space-between;margin-bottom:18px"><h3>VoxBrew · harmonies</h3><span style="color:var(--accent);font-weight:600">Automatic</span></div><div style="display:flex;gap:30px;justify-content:space-around">${knob('Mix',30)}${knob('Width',-30)}</div></div></div>
+<div class="card" style="padding:22px"><h3 style="margin-bottom:12px">Vocal take · harmonies added</h3><div style="height:150px;position:relative;background:var(--tl);border-radius:8px;overflow:hidden"><div class="reg" style="left:10px;right:10px;top:10px;height:60px;background:var(--audio)">Lead${wave(3,200,.8)}</div><div class="reg" style="left:10px;right:10px;top:80px;height:60px;background:var(--blue);opacity:.9">Harmony above${wave(5,200,.7)}</div></div></div></div>${tag}`;
+
+scenes['amp']=`${bar('Guitar · Amp','<div class="pill">Ask the assistant</div>')}
+<div class="main" style="padding:34px 6px;gap:26px"><div class="card" style="padding:34px 44px;border-width:2px;background:linear-gradient(180deg,var(--panel2),var(--panel));display:flex;flex-direction:column;gap:26px"><div style="display:flex;justify-content:space-between;align-items:center"><span style="font-size:26px;font-weight:700;letter-spacing:3px;text-transform:uppercase">Plexi 50</span><div style="width:16px;height:16px;border-radius:50%;background:var(--accent);box-shadow:0 0 14px var(--accent)"></div></div><div style="display:flex;justify-content:space-between">${[['Gain',40],['Bass',-20],['Mid',10],['Treble',50],['Presence',-10],['Master',30]].map(([l,a])=>knob(l,a).replace('width:70px','')).join('')}</div></div>
+<div style="display:flex;gap:18px"><div class="card" style="flex:1;padding:20px"><h3 style="margin-bottom:10px">Cabinet</h3><div style="font-size:21px">4×12 · dynamic mic, off-axis</div></div><div class="card" style="flex:1;padding:20px"><h3 style="margin-bottom:10px">Pedals</h3><div style="font-size:21px">Overdrive · Delay · +</div></div><div class="card" style="width:200px;padding:20px;text-align:center"><h3 style="margin-bottom:10px">Tuner</h3><div style="font-family:STM;font-size:42px;color:var(--lcd-fg);background:var(--lcd-bg);border-radius:8px">E</div></div></div></div>${tag}`;
+
+scenes['follow']=`${bar('Drummer · Following','<div class="pill">Following: Rhythm guitar</div>')}
+<div class="main" style="padding-top:20px">${ruler(14)}<div style="position:relative"><div class="trk" style="height:120px"><div class="th" style="height:120px"><div class="av" style="background:#cf7d45">DR</div><div><b>Drummer</b><span>Maya · Big Rusty kit</span></div></div><div class="lane" style="height:120px"><div class="reg" style="left:0;width:340px;background:var(--drum);top:10px;bottom:10px">Verse<div style="position:absolute;left:0;right:0;bottom:8px;height:44px;display:flex;gap:6px;align-items:flex-end;padding:0 8px">${Array.from({length:44},(_,i)=>`<i style="width:5px;border-radius:1px;background:currentColor;height:${i%4==0?100:i%4==2?65:25}%"></i>`).join('')}</div></div><div class="reg" style="left:350px;width:520px;background:var(--drum);top:10px;bottom:10px">Chorus</div></div></div>
+<div class="trk" style="height:120px"><div class="th" style="height:120px"><div class="av" style="background:#3fa38e">GT</div><div><b>Rhythm guitar</b><span>Plexi amp</span></div></div><div class="lane" style="height:120px"><div class="reg" style="left:0;width:870px;background:var(--audio);top:10px;bottom:10px">Crunchy rhythm · take 2${wave(11,230,1)}</div></div></div><div class="head" style="left:560px"></div></div>
+<div style="display:flex;gap:18px;margin-top:26px"><div class="card" style="flex:1;padding:20px"><h3 style="margin-bottom:10px">How it follows</h3><p style="font-size:18px;line-height:1.5">The Drummer listens to the guitar and lines kick and snare up with its accents, and plays busier when you do.</p></div><div class="card" style="width:330px;padding:20px"><h3 style="margin-bottom:10px">Sections</h3><div style="font-size:19px;line-height:1.7">Intro · Verse · Chorus<br><span style="color:var(--label)">fill into each change</span></div></div></div></div>${tag}`;
+
+scenes['piano']=`${bar('Keys · Piano roll','<div class="pill">Quantize 1/16</div>')}
+<div class="main" style="flex-direction:row;padding-top:20px"><div style="width:110px;flex:none;display:flex;flex-direction:column;background:var(--panel)">${['C5','B','A#','A','G#','G','F#','F','E','D#','D','C#','C4'].map(n=>`<div style="flex:1;border-bottom:1px solid var(--grid);display:flex;align-items:center;padding-left:12px;font-size:13px;background:${n.includes('#')?'var(--panel2)':'transparent'};color:var(--label)">${n}</div>`).join('')}</div>
+<div style="flex:1;position:relative;background:var(--tl);background-image:repeating-linear-gradient(90deg,var(--grid) 0 1px,transparent 1px 64px),repeating-linear-gradient(0deg,var(--grid) 0 1px,transparent 1px 49.5px)">${[[0,9,2],[2,7,2],[4,5,3],[7,7,1],[8,4,2],[10,2,3],[13,5,2],[15,9,1],[16,11,2],[18,7,3],[19,4,1],[2,12,4],[10,12,4]].map(([x,y,w],i)=>`<i style="position:absolute;left:${x*64+4}px;top:${y*49.5+6}px;width:${w*64-8}px;height:38px;border-radius:5px;background:${i>10?'var(--gold)':'var(--audio)'};box-shadow:0 2px 4px rgba(0,0,0,.4)"></i>`).join('')}<div class="head" style="left:390px"></div></div></div>${tag}`;
+
+scenes['touch']=`<div class="bar" style="height:100px"><div class="name" style="font-size:24px">MusicBrew<small>Touch mode</small></div><div class="rb" style="width:68px;height:68px">⏮</div><div class="rb on" style="width:68px;height:68px">▶</div><div class="rb rec" style="width:68px;height:68px"></div><div class="lcd" style="font-size:38px">001.1.1<small>110 BPM</small></div></div>
+<div class="main" style="padding:26px 6px;gap:24px"><div style="display:flex;gap:20px"><div class="card" style="flex:1;padding:22px"><h3 style="margin-bottom:12px">Drummer · Feel</h3><div style="height:250px;border-radius:12px;background:var(--lcd-bg);position:relative;box-shadow:inset 0 2px 6px #000"><div style="position:absolute;left:62%;top:30%;width:64px;height:64px;border-radius:50%;background:radial-gradient(circle at 35% 30%,#fff3c8,var(--accent));box-shadow:0 0 30px var(--accent)"></div><div style="position:absolute;left:30%;top:56%;width:64px;height:64px;border-radius:50%;border:3px solid var(--accent);opacity:.6"></div></div></div>
+<div style="width:520px;display:grid;grid-template-columns:repeat(3,1fr);gap:14px">${['Kick','Snare','Hi-hat','Toms','Cymbals','Shaker'].map((n,i)=>`<div class="kit ${i==4?'off':'on'}" style="height:110px;font-size:21px">${n}</div>`).join('')}</div></div>
+<div class="card" style="padding:20px;display:flex;gap:12px;align-items:center"><h3 style="width:150px">Pads</h3>${Array.from({length:8},(_,i)=>`<div class="kit ${i%3?'':'on'}" style="flex:1;height:100px;background:${i%3?'':'var(--audio)'}"></div>`).join('')}</div></div>${tag}`;
+
+scenes['plugins']=`${bar('Guitar · Automation','<div class="pill">+ Plugin (LV2 · CLAP)</div>')}
+<div class="main" style="flex-direction:row;gap:20px;padding:28px 6px"><div style="flex:1;display:flex;flex-direction:column;gap:16px"><div class="card" style="padding:18px 20px"><h3 style="margin-bottom:10px">Reverb send · automation</h3><div style="height:230px;background:var(--tl);border-radius:8px;position:relative;background-image:repeating-linear-gradient(90deg,var(--grid) 0 1px,transparent 1px 70px),repeating-linear-gradient(0deg,var(--grid) 0 1px,transparent 1px 38px)"><svg viewBox="0 0 700 230" preserveAspectRatio="none" style="position:absolute;inset:0;width:100%;height:100%"><path d="M0 190 C90 190 110 150 180 150 S300 40 380 50 S520 170 600 120 L700 90" fill="none" stroke="var(--accent)" stroke-width="3"/>${[[0,190],[180,150],[380,50],[600,120]].map(([x,y])=>`<circle cx="${x+(x==0?8:0)}" cy="${y}" r="7" fill="var(--accent)"/>`).join('')}</svg></div></div>
+<div class="card" style="padding:18px 20px"><h3 style="margin-bottom:10px">Guitar</h3><div style="height:84px;position:relative;background:var(--tl);border-radius:8px"><div class="reg" style="left:8px;right:8px;background:var(--audio)">Crunchy rhythm${wave(9,200,1)}</div></div></div></div>
+<div style="width:330px;display:flex;flex-direction:column;gap:12px"><h3>Plugin list</h3>${[['Amp','Built in'],['Tape','Built in'],['Compressor','LV2'],['Chorus','CLAP'],['Delay','LV2']].map(([n,t])=>`<div class="card" style="padding:16px 18px;display:flex;justify-content:space-between;align-items:center"><b style="font-weight:600;font-size:18px">${n}</b><span style="font-size:12px;letter-spacing:1.4px;text-transform:uppercase;color:var(--label)">${t}</span></div>`).join('')}<div class="card" style="padding:16px;text-align:center;color:var(--label);margin-top:6px">Install: .deb or Flatpak</div></div></div>${tag}`;
+
+for(const [k,v] of Object.entries(scenes)){const d=document.createElement('div');d.className='scene';d.id=k;d.innerHTML=v;document.body.appendChild(d)}
+</script></body></html>
