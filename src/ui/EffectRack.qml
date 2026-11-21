@@ -24,7 +24,7 @@ Rectangle {
         for (var i = 0; i < rackList.length; ++i) if (rackList[i].present) return rackList[i].type;
         return "";
     }
-    readonly property var slotColours: ({ levelbrew: ["#2f8f6a", "#1c5a43"], tunebrew: ["#8a5fd0", "#5a3a96"], voxbrew: ["#3F7FD6", "#2c5fa8"], compressor: ["#c9772f", "#8a4a16"] })
+    readonly property var slotColours: ({ levelbrew: ["#2f8f6a", "#1c5a43"], tunebrew: ["#8a5fd0", "#5a3a96"], spacebrew: ["#2f9aa8", "#1b616b"], voxbrew: ["#3F7FD6", "#2c5fa8"], compressor: ["#c9772f", "#8a4a16"] })
     Rectangle { width: parent.width; height: 1; color: Theme.border }
     Rectangle { y: 1; width: parent.width; height: 1; color: Theme.dark ? "#14ffffff" : "#90ffffff" }
 
@@ -109,14 +109,14 @@ Rectangle {
         // ---------------- the rack: this track's effects, top to bottom in the order the sound passes ----------------
         Column {
             id: rack
-            width: Math.round(140 * Math.min(root.u, 1.1)); spacing: 4
+            width: Math.round(140 * Math.min(root.u, 1.1)); spacing: 3
             Repeater {
-                model: 4
+                model: 5
                 Rectangle {
                     id: slotBox
                     readonly property var e: root.rackList[index] || ({ type: "", name: "", role: "", present: false, enabled: false })
                     readonly property var tint: root.slotColours[e.type] || ["#555555", "#333333"]
-                    width: rack.width; height: Math.floor((cols.height - 12) / 4); radius: Math.min(Theme.radius, 8)
+                    width: rack.width; height: Math.floor((cols.height - 12) / 5); radius: Math.min(Theme.radius, 8)
                     color: "transparent"
                     border.width: e.present ? (root.open === e.type ? 2 : 1) : 1
                     border.color: e.present && root.open === e.type ? Theme.accent : Theme.border
@@ -130,7 +130,7 @@ Rectangle {
                     Text { visible: !slotBox.e.present; anchors.centerIn: parent; text: "+ " + slotBox.e.name; color: Theme.text; font.family: Theme.uiFont; font.pixelSize: 12; font.bold: true }
                     Column {
                         visible: slotBox.e.present; x: 9; anchors.verticalCenter: parent.verticalCenter
-                        Text { text: slotBox.e.name; color: "#ffffff"; font.family: Theme.uiFont; font.pixelSize: 13; font.bold: true }
+                        Text { text: slotBox.e.name; color: "#ffffff"; font.family: Theme.uiFont; font.pixelSize: slotBox.height >= 40 ? 13 : 12; font.bold: true }
                         Text { visible: slotBox.height >= 40; text: slotBox.e.role; color: "#e6eef0"; opacity: 0.85; font.family: Theme.uiFont; font.pixelSize: 9 }
                     }
                     Rectangle {   // power lamp
@@ -231,6 +231,57 @@ Rectangle {
                         text: (App.songKey.length > 0 ? "Tunes to the song's key: " + App.songKey + ". K tries the next likely key." : "No song key yet: tunes to the nearest semitone.")
                               + " Retune at 0 is the hard, robotic sound; turn it up for a natural voice."
                         color: Theme.subText; font.family: Theme.uiFont; font.pixelSize: 10
+                    }
+                }
+            }
+        }
+
+        // ---------------- SpaceBrew's panel ----------------
+        Row {
+            id: spacePanel
+            visible: root.open === "spacebrew"
+            width: cols.width - rack.width - cols.spacing; height: parent.height; spacing: 6
+            opacity: root.slot("spacebrew").enabled ? 1 : 0.45
+            readonly property var k: root.slot("spacebrew").knobs
+            function v(i) { return k[i] ? k[i].value : 0 }
+            readonly property int preset: Math.max(0, Math.min(App.spacePresets.length - 1, Math.round(v(0))))
+            Module {
+                title: "SPACE"; width: Math.round(330 * Math.min(root.u, 1.1))
+                Column {
+                    anchors.fill: parent; spacing: 5
+                    Rectangle {
+                        width: parent.width; height: Math.round(28 * root.u); radius: 6; color: Theme.lcd; border.width: 1; border.color: "#000000"
+                        Accessible.role: Accessible.SpinBox; Accessible.name: "Space: " + App.spacePresets[spacePanel.preset].name
+                        function go(d) { App.setRackKnob("spacebrew", 0, (spacePanel.preset + d + App.spacePresets.length) % App.spacePresets.length) }
+                        Text { anchors.centerIn: parent; width: parent.width - 40; horizontalAlignment: Text.AlignHCenter; elide: Text.ElideRight; text: App.spacePresets[spacePanel.preset].name; color: Theme.lcdText; font.family: Theme.lcdFont; font.pixelSize: Math.round(13 * root.u) }
+                        Text { x: 8; anchors.verticalCenter: parent.verticalCenter; text: "◀"; color: Theme.lcdText; font.pixelSize: 11; TapHandler { margin: 8; onTapped: parent.parent.go(-1) } }
+                        Text { anchors { right: parent.right; rightMargin: 8; verticalCenter: parent.verticalCenter } text: "▶"; color: Theme.lcdText; font.pixelSize: 11; TapHandler { margin: 8; onTapped: parent.parent.go(1) } }
+                        WheelHandler { onWheel: (ev) => parent.go(ev.angleDelta.y > 0 ? -1 : 1) }
+                    }
+                    Text {
+                        width: parent.width; wrapMode: Text.WordWrap; maximumLineCount: 3; elide: Text.ElideRight
+                        text: App.spacePresets[spacePanel.preset].use
+                        color: Theme.subText; font.family: Theme.uiFont; font.pixelSize: 11; font.italic: true
+                    }
+                }
+            }
+            Module {
+                title: "REVERB"; width: Math.round(80 * root.u)
+                K { anchors.horizontalCenter: parent.horizontalCenter; fxType: "spacebrew"; k: 1; tint: "#3FA9D6" }
+            }
+            Module {
+                title: "ECHO"; width: echoCol.width + 20
+                Column {
+                    id: echoCol; spacing: 6
+                    readonly property bool on: spacePanel.v(2) > 0.5
+                    Row {
+                        spacing: 2; opacity: echoCol.on ? 1 : 0.4
+                        K { fxType: "spacebrew"; k: 3 } K { fxType: "spacebrew"; k: 4 } K { fxType: "spacebrew"; k: 5; tint: "#3FA9D6" }
+                    }
+                    Row {
+                        spacing: 6
+                        Lamp { text: "Echo"; on: echoCol.on; onToggled: App.setRackKnob("spacebrew", 2, echoCol.on ? 0 : 1) }
+                        Lamp { text: "Ping-pong"; on: spacePanel.v(6) > 0.5; opacity: echoCol.on ? 1 : 0.4; onToggled: App.setRackKnob("spacebrew", 6, spacePanel.v(6) > 0.5 ? 0 : 1) }
                     }
                 }
             }
@@ -339,7 +390,7 @@ Rectangle {
         Text {
             visible: root.open === ""
             width: cols.width - rack.width - cols.spacing; height: parent.height; verticalAlignment: Text.AlignVCenter; horizontalAlignment: Text.AlignHCenter; wrapMode: Text.WordWrap
-            text: "No effects on this track yet. Add one from the rack on the left.\nThe sound passes through them from top to bottom: LevelBrew evens out the take, TuneBrew tunes it, VoxBrew adds harmonies, the compressor holds it steady."
+            text: "No effects on this track yet. Add one from the rack on the left.\nThe sound passes through them from top to bottom: LevelBrew evens out the take, TuneBrew tunes it, VoxBrew adds harmonies, the compressor holds it steady, SpaceBrew adds its own reverb and echo."
             color: Theme.subText; font.family: Theme.uiFont; font.pixelSize: 13
         }
     }

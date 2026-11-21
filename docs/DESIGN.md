@@ -396,6 +396,7 @@ Notes made while reviewing the preview are design decisions for the real app. Th
 
 | Date | Decision | Section |
 |---|---|---|
+| 2026-11-21 | SpaceBrew as a built-in track effect (Adin): fifth rack slot, last in the chain, with its own space (the 27 presets), Reverb amount, and the Clean Delay as Echo (Time, Repeats, level, Ping-pong). The shared Space send in the mixer stays as it is | 7.5 |
 | 2026-11-21 | TuneBrew built in (Adin): fourth rack slot, order LevelBrew → TuneBrew → VoxBrew → Compressor. Its own engine (linked repository); controls shown: Retune, Amount, Flex, Humanize, Vibrato, Slides, Natural/Classic. Its key follows the song's key (chromatic until one is known). Left out for now: phrase pull, transpose, reference pitch, its own key learning | 7.5 |
 | 2026-11-21 | Copy and paste of clips (Adin): Ctrl+C / Ctrl+X on the clicked clip, Ctrl+V pastes at the playhead onto the selected audio track (or the clip's own track if a Drummer is selected). Covered by undo | 4 |
 | 2026-11-21 | Compression and LevelBrew built in (Adin). The rack has three fixed slots in signal order: LevelBrew (rider) → VoxBrew → Compressor; no reordering. LevelBrew uses its own engine (linked repository) and reads the track's clips offline, re-reading when they change. The compressor is Airwindows Pressure4 with three knobs (Squeeze, Speed, Output), loudness matched like Drive, and a gain-reduction meter | 6, 7.5 |

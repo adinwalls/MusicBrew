@@ -4,6 +4,7 @@
 #include "../../engines/level-brew/src/LevelEngine.hpp"
 #include "../../engines/tune-brew/src/TuneEngine.hpp"
 #include "../../engines/space-brew/src/core/Stage.hpp"
+#include "../../engines/space-brew/src/core/SpaceBrew.hpp"
 #include <algorithm>
 #include <cmath>
 
@@ -138,6 +139,50 @@ void TuneInsert::process(float* l, float* r, int n) noexcept
 float TuneInsert::sungHz() const noexcept { return engine->meterHz; }
 float TuneInsert::targetNote() const noexcept { return engine->meterTarget; }
 float TuneInsert::cents() const noexcept { return engine->meterCents; }
+
+// ---------------- SpaceBrew on a track ----------------
+
+const EffectKnob SpaceInsert::kKnobs[pCount] = {
+    { "preset", "Space", 0.0f, (float) (spacebrew::kNumPresets - 1), 7.0f, "" },
+    { "mix", "Reverb", 0.0f, 100.0f, 25.0f, "%" },
+    { "echoOn", "Echo on", 0.0f, 1.0f, 0.0f, "" },
+    { "time", "Time", 30.0f, 1200.0f, 350.0f, "ms" },
+    { "repeats", "Repeats", 0.0f, 90.0f, 30.0f, "%" },
+    { "echo", "Echo", 0.0f, 100.0f, 20.0f, "%" },
+    { "pingPong", "Ping-pong", 0.0f, 1.0f, 0.0f, "" },
+};
+
+SpaceInsert::SpaceInsert(double sampleRate) : engine(std::make_unique<spacebrew::Engine>())
+{
+    for (int i = 0; i < pCount; ++i) values[i].store(kKnobs[i].def);
+    engine->createAllSpaces();
+    engine->prepare(sampleRate, Engine::kMaxBlock);
+}
+SpaceInsert::~SpaceInsert() = default;
+
+void SpaceInsert::setParam(int i, float v) noexcept
+{
+    if (i < 0 || i >= pCount) return;
+    values[i].store(std::clamp(v, kKnobs[i].min, kKnobs[i].max), std::memory_order_relaxed);
+    dirty.store(true, std::memory_order_release);
+}
+
+void SpaceInsert::process(float* l, float* r, int n) noexcept
+{
+    if (dirty.exchange(false, std::memory_order_acquire))
+    {
+        auto v = [this](int i) { return values[i].load(std::memory_order_relaxed); };
+        const int preset = (int) std::lround(v(pPreset));
+        if (preset != presetSet) { engine->selectPreset(preset); presetSet = preset; }
+        engine->setReverbMix(v(pMix) * 0.01f);
+        spacebrew::CleanDelay::Params d;
+        d.timeMs = v(pTime); d.feedback = v(pRepeats); d.mix = v(pEcho); d.pingPong = v(pPingPong) > 0.5f;
+        engine->setDelay(d);
+        engine->setDelayOn(v(pEchoOn) > 0.5f);
+    }
+    float* io[2] = { l, r };
+    engine->process(io, std::min(n, Engine::kMaxBlock));
+}
 
 // ---------------- compressor ----------------
 

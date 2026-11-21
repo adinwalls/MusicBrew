@@ -8,6 +8,7 @@
 namespace spacebrew { struct Stage; }
 namespace levelbrew { struct Curve; struct Analysis; }
 namespace tunebrew { class TuneEngine; }
+namespace spacebrew { class Engine; }
 
 namespace musicbrew
 {
@@ -108,6 +109,28 @@ private:
     double eIn = 0.0, eOut = 0.0, envIn = 0.0, envOut = 0.0;
     float makeup = 1.0f, trim = 1.0f;
     std::vector<float> keepL, keepR;
+};
+
+// SpaceBrew on one track: its own reverb setting and echo, separate from the Space send that every
+// track shares. The engine is SpaceBrew's own (engines/space-brew).
+class SpaceInsert final : public Insert
+{
+public:
+    enum { pPreset, pMix, pEchoOn, pTime, pRepeats, pEcho, pPingPong, pCount };
+    static const EffectKnob kKnobs[pCount];
+    explicit SpaceInsert(double sampleRate);
+    ~SpaceInsert() override;
+    const char* type() const noexcept override { return "spacebrew"; }
+    void process(float* l, float* r, int n) noexcept override;
+    int numParams() const noexcept override { return pCount; }
+    float param(int i) const noexcept override { return i >= 0 && i < pCount ? values[i].load(std::memory_order_relaxed) : 0.0f; }
+    void setParam(int i, float v) noexcept override;
+
+private:
+    std::unique_ptr<spacebrew::Engine> engine;
+    std::atomic<float> values[pCount];
+    std::atomic<bool> dirty { true };
+    int presetSet = -1;
 };
 
 } // namespace musicbrew

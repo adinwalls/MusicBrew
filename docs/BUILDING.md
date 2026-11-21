@@ -77,9 +77,9 @@ audio files do not follow the tempo.
 
 ## Effects: the rack
 
-Select an audio track and the **Effects** rack appears under the timeline. It has four slots, and the sound passes
+Select an audio track and the **Effects** rack appears under the timeline. It has five slots, and the sound passes
 through them from top to bottom: **LevelBrew** (vocal rider), **TuneBrew** (pitch correction), **VoxBrew**
-(harmonizer), **Compressor**. Click a
+(harmonizer), **Compressor**, **SpaceBrew** (reverb and echo). Click a
 **+** slot to add that effect; click a slot to show its controls; the lamp switches it off and on; × removes it.
 After pulling this version, run `git submodule update --init --recursive` once (LevelBrew and TuneBrew are linked repositories).
 
@@ -99,6 +99,11 @@ was sung. Its delay (about 49 ms) is made up automatically. Not in MusicBrew yet
 **Compressor** (Airwindows Pressure4): *Squeeze* is how hard, *Speed* how fast it lets go, *Output* a level trim.
 The loudness is matched before and after, so more Squeeze makes the track denser, not louder. The meter shows the
 gain reduction; a few dB on the loud lines is plenty for a vocal.
+
+**SpaceBrew** in the rack gives one track a reverb and echo of its own. ◀ ▶ step through the same 27 spaces as the
+mixer's Space display, with your note about each; *Reverb* is how much. **Echo** switches on the delay: *Time*,
+*Repeats*, *Echo* (its level) and **Ping-pong**. This is separate from the *Space* knob in the mixer, which sends
+the track to the one reverb every track shares; use either or both. Each SpaceBrew in the rack uses about 16 MB.
 
 **VoxBrew**, the harmonizer:
 

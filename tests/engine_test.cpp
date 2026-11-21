@@ -627,6 +627,25 @@ int main()
         check(std::abs(onset - 24000) < (int) (0.01 * sr), "the tuned note still starts on time (its delay is made up, within 10 ms)");
     }
 
+    {   // ---- SpaceBrew on a track: dry when turned down, a tail with Reverb up, a repeat with Echo on ----
+        const int n = (int) (2 * sr);
+        auto render = [&](float mix, bool echo)
+        {
+            SpaceInsert space(sr);
+            space.setParam(SpaceInsert::pMix, mix); space.setParam(SpaceInsert::pEchoOn, echo ? 1.0f : 0.0f);
+            space.setParam(SpaceInsert::pTime, 500.0f); space.setParam(SpaceInsert::pEcho, 50.0f);
+            std::vector<float> l((size_t) n, 0.0f), r((size_t) n, 0.0f);
+            for (int i = 0; i < 480; ++i) l[(size_t) i] = r[(size_t) i] = (float) std::sin(2 * M_PI * 1000.0 * i / sr) * 0.5f;   // a 10 ms blip
+            for (int at = 0; at < n; at += 256) space.process(l.data() + at, r.data() + at, std::min(256, n - at));
+            return l;
+        };
+        auto energy = [&](const std::vector<float>& x, double from, double to) { double e = 0.0; for (int i = (int) (from * sr); i < (int) (to * sr); ++i) e += (double) x[(size_t) i] * x[(size_t) i]; return e; };
+        const auto dry = render(0.0f, false), wet = render(50.0f, false), echoed = render(0.0f, true);
+        check(energy(dry, 0.02, 2.0) < 1e-9, "SpaceBrew with Reverb at zero and Echo off adds nothing");
+        check(energy(wet, 0.05, 1.0) > 1e-4, "with Reverb up, the blip rings on");
+        check(energy(echoed, 0.49, 0.53) > 1e-3 && energy(echoed, 0.2, 0.45) < 1e-6, "with Echo on at 500 ms, the repeat comes half a second later");
+    }
+
     {   // ---- the compressor: denser, not louder ----
         CompInsert comp(sr);
         comp.setParam(CompInsert::pSqueeze, 70.0f);

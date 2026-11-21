@@ -96,7 +96,7 @@ struct TrackRT
     std::shared_ptr<const DrumKit> kit;      // drum tracks only
     std::shared_ptr<DrumShared> drums;
     std::vector<HitRT> hits;                 // sorted by start
-    std::shared_ptr<Insert> chain[4];        // the track's effects in the order the sound passes through them
+    std::shared_ptr<Insert> chain[5];        // the track's effects in the order the sound passes through them
 };
 
 struct Snapshot
@@ -378,7 +378,7 @@ private:
         for (const auto& t : s.tracks)
         {
             TrackShared& sh = *t.shared;
-            Insert* fxs[4]; int fxCount = 0; int64_t fxLatency = 0;
+            Insert* fxs[5]; int fxCount = 0; int64_t fxLatency = 0;
             for (const auto& f : t.chain) if (f && f->enabled.load(std::memory_order_relaxed)) { fxs[fxCount++] = f.get(); fxLatency += f->latency(); }
             const bool fx = fxCount > 0;
             const bool live = monitorNow && sh.monitor.load(std::memory_order_relaxed);
