@@ -182,6 +182,7 @@ public:
     // Saves under `name` in the songs folder (the current name if empty). Returns false, with a message, on failure.
     Q_INVOKABLE bool saveSong(const QString& name = QString());
     Q_INVOKABLE bool songExists(const QString& name) const;
+    Q_INVOKABLE bool deleteSong(const QString& path);       // moves a saved song to the wastebasket
     Q_INVOKABLE void openSong(const QString& path);
     bool saveTo(const QString& folder);    // any folder; used by saveSong() and the tests
     Q_INVOKABLE void setKitVolume(int track, int channel, double v);
@@ -214,6 +215,7 @@ public:
     Q_INVOKABLE void exportMix(const QString& file = QString());   // what you hear, as a WAV file
     Q_INVOKABLE void matchTempo(int track = -1);
     Q_INVOKABLE void nudgeGrid(int beats, double ms);
+    Q_INVOKABLE double snapMove(double start, double deltaBeats, double pixelsPerBeat, bool free = false) const;
     Q_INVOKABLE double snapBeat(double beat, double pixelsPerBeat, bool free = false) const;
     bool snap() const { return snapOn; }
     void setSnap(bool on);
@@ -287,7 +289,9 @@ private:
     void updateInput();
     double songLength = 64.0;
     bool exporting = false, snapOn = true;
-    std::shared_ptr<const musicbrew::AudioClip> lastTake;
+    struct UndoState { std::vector<std::pair<std::shared_ptr<musicbrew::TrackShared>, std::vector<musicbrew::Region>>> regions; double tempo, gridOffset; };
+    std::vector<UndoState> undoStack;
+    void remember();
     std::map<const void*, std::pair<std::weak_ptr<const musicbrew::AudioClip>, QVariantList>> peakCache;
     musicbrew::Track* effectTrack();
     const musicbrew::Track* effectTrack() const { return const_cast<AppController*>(this)->effectTrack(); }

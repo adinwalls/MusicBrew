@@ -169,29 +169,38 @@ void AppController::finishTake()
     const double seconds = (double) takeL.size() / engine.sampleRate();
     clip->left = std::move(takeL); clip->right = std::move(takeR);
     takeL.clear(); takeR.clear();
-    lastTake = clip;
+    remember();
     session.tracks[(size_t) takeTrack].regions.push_back({ clip, (double) start / engine.samplesPerBeat() });
     sessionChanged();
     say(peak < 0.003 ? QStringLiteral("Recorded %1 s, but it is silent. Check the input in your system's sound settings.").arg(seconds, 0, 'f', 1)
-                     : QStringLiteral("Recorded %1 s onto “%2”%3. Ctrl+Z removes it.").arg(seconds, 0, 'f', 1).arg(QString::fromStdString(session.tracks[(size_t) takeTrack].name),
+                     : QStringLiteral("Recorded %1 s onto “%2”%3. Ctrl+Z undoes it.").arg(seconds, 0, 'f', 1).arg(QString::fromStdString(session.tracks[(size_t) takeTrack].name),
                                                                          clip->path.empty() ? QStringLiteral(" (could not write the take to disk, so it will not be saved)") : QString()));
 }
 
+// Remembers where every clip is (and the tempo and bar lines) so the next change can be undone.
+void AppController::remember()
+{
+    UndoState u { {}, session.tempo, session.gridOffset };
+    for (const auto& t : session.tracks) u.regions.emplace_back(t.shared, t.regions);
+    undoStack.push_back(std::move(u));
+    if (undoStack.size() > 50) undoStack.erase(undoStack.begin());
+}
+
+// Undoes the last recording, move, trim, delete or tempo match.
 void AppController::undoTake()
 {
-    if (taking || !lastTake) return;
+    if (taking || exporting) return;
+    if (undoStack.empty()) { say(QStringLiteral("Nothing to undo.")); return; }
+    const UndoState u = std::move(undoStack.back());
+    undoStack.pop_back();
+    setPlaying(false);
     for (auto& t : session.tracks)
-        for (size_t i = 0; i < t.regions.size(); ++i)
-            if (t.regions[i].clip == lastTake)
-            {
-                t.regions.erase(t.regions.begin() + (long) i);
-                lastTake.reset();
-                setPlaying(false);
-                sessionChanged();
-                say(QStringLiteral("Removed the last recording."));
-                return;
-            }
-    lastTake.reset();
+        for (const auto& saved : u.regions) if (saved.first == t.shared) t.regions = saved.second;
+    const bool tempoWas = session.tempo != u.tempo;
+    session.tempo = u.tempo; session.gridOffset = u.gridOffset;
+    sessionChanged();
+    if (tempoWas) emit tempoChanged();
+    say(QStringLiteral("Undone."));
 }
 
 // The input stays open while a take is running or a track is being monitored.
@@ -229,6 +238,7 @@ void AppController::matchTempo(int track)
     if (e.bpm <= 0.0 || e.confidence < 1.5)
     { say(QStringLiteral("Could not find a steady beat in “%1”. Set the tempo by hand; [ and ] move the bar lines.").arg(QString::fromStdString(clip->name))); return; }
     setPlaying(false);
+    remember();
     setTempo(e.bpm);
     const auto& r = session.tracks[(size_t) track].regions[0];
     const double clipStart = r.startBeat - (double) r.offset / (engine.sampleRate() * 60.0 / session.tempo);   // where the file's start sits, in beats
@@ -242,6 +252,7 @@ void AppController::matchTempo(int track)
 // Moves the bar lines: by whole beats, or by milliseconds for fine adjustment.
 void AppController::nudgeGrid(int beats, double ms)
 {
+    remember();
     session.gridOffset = std::fmod(session.gridOffset + beats + ms / 1000.0 * session.tempo / 60.0 + 400.0, 4.0);
     sessionChanged();
     say(beats != 0 ? QStringLiteral("Bar lines moved by a beat.") : QStringLiteral("Bar lines moved by %1 ms.").arg(ms, 0, 'f', 0));
@@ -264,6 +275,17 @@ double AppController::snapBeat(double beat, double pixelsPerBeat, bool free) con
     return snapped < 0.0 ? snapped + step : snapped;
 }
 
+// How far a clip being dragged should move: whole grid steps from where it is, so a clip that is in time
+// stays in time whatever silence it has at its front. `start` is where it sits now.
+double AppController::snapMove(double start, double deltaBeats, double pixelsPerBeat, bool free) const
+{
+    if (!snapOn || free) return std::max(-start, deltaBeats);
+    const double step = pixelsPerBeat >= 32.0 ? 0.25 : pixelsPerBeat >= 3.0 ? 1.0 : 4.0;
+    double d = std::round(deltaBeats / step) * step;
+    while (start + d < -1e-9) d += step;
+    return d;
+}
+
 // ---------------- editing regions ----------------
 
 // Moves a region in time and, if toTrack is another audio track, onto that track.
@@ -272,6 +294,7 @@ void AppController::moveRegion(int track, int index, double startBeat, int toTra
     if (taking || exporting || track < 0 || track >= (int) session.tracks.size()) return;
     auto& from = session.tracks[(size_t) track].regions;
     if (index < 0 || index >= (int) from.size()) return;
+    remember();
     musicbrew::Region r = from[(size_t) index];
     r.startBeat = std::max(0.0, startBeat);
     const bool other = toTrack != track && toTrack >= 0 && toTrack < (int) session.tracks.size()
@@ -292,6 +315,7 @@ void AppController::trimRegion(int track, int index, double startBeat, double en
     if (taking || exporting || track < 0 || track >= (int) session.tracks.size()) return;
     auto& list = session.tracks[(size_t) track].regions;
     if (index < 0 || index >= (int) list.size()) return;
+    remember();
     auto& r = list[(size_t) index];
     const double spb = engine.sampleRate() * 60.0 / session.tempo;
     const int64_t total = (int64_t) r.clip->frames(), least = (int64_t) (0.05 * engine.sampleRate());
@@ -314,9 +338,10 @@ void AppController::removeRegion(int track, int index)
     if (taking || exporting || track < 0 || track >= (int) session.tracks.size()) return;
     auto& list = session.tracks[(size_t) track].regions;
     if (index < 0 || index >= (int) list.size()) return;
+    remember();
     list.erase(list.begin() + index);
     sessionChanged();
-    say(QStringLiteral("Region removed."));
+    say(QStringLiteral("Clip removed. Ctrl+Z brings it back."));
 }
 
 // ---------------- export ----------------
@@ -787,6 +812,20 @@ QVariantList AppController::songs() const
     return out;
 }
 
+// Removes a saved song. It goes to the system's wastebasket, so a mistake can be put right there.
+bool AppController::deleteSong(const QString& path)
+{
+    const QFileInfo info(path);
+    // Only song folders inside the songs folder, and never the one that is open (its audio lives in there).
+    if (!info.isDir() || info.suffix() != QLatin1String("musicbrew") || QFileInfo(info.absolutePath()) != QFileInfo(songsFolder())) return false;
+    if (info.completeBaseName() == name) { say(QStringLiteral("“%1” is the song that is open. Start a new song first, then delete it.").arg(name)); return false; }
+    QDir().mkpath(QStandardPaths::writableLocation(QStandardPaths::GenericDataLocation));   // the wastebasket lives in here
+    if (!QFile::moveToTrash(path)) { say(QStringLiteral("Could not move “%1” to the wastebasket.").arg(info.completeBaseName())); return false; }
+    say(QStringLiteral("“%1” is in the wastebasket.").arg(info.completeBaseName()));
+    emit songsChanged();
+    return true;
+}
+
 static QString cleanName(QString n)
 {
     n = n.trimmed();
@@ -805,6 +844,7 @@ void AppController::newSong()
     if (taking) return;
     session.tracks.clear();
     session.tempo = 120.0; session.gridOffset = 0.0;
+    undoStack.clear();
     engine.setVolume(0.8f); emit volumeChanged();
     engine.masterDrive.store(0.0f);
     engine.analog.store(true); engine.masterTape.store(0.3f); engine.spaceReturn.store(0.8f); engine.spacePreset.store(7);
@@ -1003,6 +1043,7 @@ void AppController::openSong(const QString& path)
         }
         engine.setPlaying(false); engine.rewind();
         session.tracks = std::move(made);
+        undoStack.clear();
         session.tempo = std::clamp(std::round(root.value("tempo").toDouble(120.0) * 100.0) / 100.0, 40.0, 240.0);
         session.gridOffset = std::clamp(root.value("gridOffset").toDouble(0.0), 0.0, 3.9999);
         engine.setMetronome(root.value("metronome").toBool(true));

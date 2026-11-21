@@ -94,15 +94,25 @@ Item {
                     delegate: Rectangle {
                         readonly property bool current: modelData.name === App.songName
                         readonly property string key: "open:" + modelData.path
+                        readonly property string delKey: "delete:" + modelData.path
                         width: list.width; height: Math.round(40 * Theme.unit); radius: Math.min(Theme.radius, 6)
                         color: current ? Theme.accent : rowArea.containsMouse ? (Theme.dark ? "#1affffff" : "#12000000") : "transparent"
                         Accessible.role: Accessible.Button; Accessible.name: "Open " + modelData.name
                         Column {
-                            anchors { left: parent.left; leftMargin: 10; right: parent.right; rightMargin: 10; verticalCenter: parent.verticalCenter }
-                            Text { width: parent.width; elide: Text.ElideRight; text: root.armed === key ? "Lose changes and open “" + modelData.name + "”?" : modelData.name; color: current ? Theme.accentText : Theme.text; font.family: Theme.uiFont; font.pixelSize: 13; font.bold: true }
+                            anchors { left: parent.left; leftMargin: 10; right: parent.right; rightMargin: 40; verticalCenter: parent.verticalCenter }
+                            Text { width: parent.width; elide: Text.ElideRight; text: root.armed === delKey ? "Delete “" + modelData.name + "”? Click × again." : root.armed === key ? "Lose changes and open “" + modelData.name + "”?" : modelData.name; color: current ? Theme.accentText : Theme.text; font.family: Theme.uiFont; font.pixelSize: 13; font.bold: true }
                             Text { text: modelData.when; color: current ? Theme.accentText : Theme.subText; opacity: 0.8; font.family: Theme.uiFont; font.pixelSize: 10 }
                         }
                         MouseArea { id: rowArea; anchors.fill: parent; hoverEnabled: true; onClicked: root.confirmThen(key, App.modified, () => { App.openSong(modelData.path); root.close() }) }
+                        Rectangle {   // delete: asks for a second click, then the song goes to the wastebasket
+                            anchors { right: parent.right; rightMargin: 6; verticalCenter: parent.verticalCenter }
+                            width: Math.round(28 * Theme.unit); height: width; radius: 6
+                            visible: !current
+                            color: root.armed === delKey ? "#c8321e" : delArea.containsMouse ? (Theme.dark ? "#22ffffff" : "#18000000") : "transparent"
+                            Accessible.role: Accessible.Button; Accessible.name: "Delete " + modelData.name
+                            Text { anchors.centerIn: parent; text: "×"; color: root.armed === delKey ? "#ffffff" : Theme.subText; font.pixelSize: 18 }
+                            MouseArea { id: delArea; anchors.fill: parent; hoverEnabled: true; onClicked: root.confirmThen(delKey, true, () => App.deleteSong(modelData.path)) }
+                        }
                     }
                     Text {
                         anchors.centerIn: parent; visible: list.count === 0

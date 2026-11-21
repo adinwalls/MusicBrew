@@ -94,7 +94,7 @@ on that track.
 
 1. Press the red record button (or **R**). If the selected track is not an audio track, a new one is added.
 2. You hear one bar of clicks, then the song starts and the take is recorded onto that track, shown growing in red.
-3. Press Space or the record button to stop. The take becomes a region. It also ends by itself at the end of the song. **Ctrl+Z** removes the last take.
+3. Press Space or the record button to stop. The take becomes a region. It also ends by itself at the end of the song. **Ctrl+Z** undoes it.
 
 - **Where to start:** click the ruler to move the playhead first; the take starts there.
 - **Which input:** MusicBrew records from the system's default input. Choose it in your system sound settings
@@ -128,6 +128,8 @@ on that track.
    right edge to trim it (drag back out to get the audio back; nothing is deleted). Click a clip and press
    **Delete** to remove it. Clips, trims and the playhead snap to the grid (beats, or finer when the song is
    short enough to show them); hold **Shift** to place freely, **G** turns snap on and off.
+   A moved clip goes in whole grid steps from where it was, so it stays in time even if it has silence at its
+   front. **Ctrl+Z** undoes the last recording, move, trim, delete or tempo match (up to 50 steps).
 7. **Export:** song menu (the song name) > *Export mix*, or **Ctrl+E**. It writes what you hear as a 24-bit WAV in
    `~/Music/MusicBrew/Exports`. Solo the vocal tracks first to export only the vocals, starting at the song's
    start so they line up with the file your collaborator has.
@@ -166,6 +168,9 @@ Click the song name under "MusicBrew" (top left), or press Ctrl+S or Ctrl+O:
   or send it to someone, copy that folder. `build/musicbrew path/to/Song.musicbrew` opens one from anywhere.
 - Saved: tempo, metronome, every track's name, level, mute and solo, audio regions, and for a Drummer the drummer and
   groove, Feel pad, Time, Swing, Fills, percussion and kit piece levels.
+
+To delete a saved song, open the song menu and click the **×** on its row, then click it again to confirm. It goes
+to the system wastebasket. The song that is open cannot be deleted.
 
 ## Tests
 

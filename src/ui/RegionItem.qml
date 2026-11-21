@@ -77,7 +77,7 @@ Rectangle {
         target: null
         onTranslationChanged: if (active) {
             var free = !!(centroid.modifiers & Qt.ShiftModifier);
-            root.moveX = (App.snapBeat(Math.max(0, root.start + translation.x / root.beatW), root.beatW, free) - root.start) * root.beatW;
+            root.moveX = App.snapMove(root.start, translation.x / root.beatW, root.beatW, free) * root.beatW;
             root.moveY = Math.round(translation.y / Theme.trackHeight) * Theme.trackHeight;
         }
         onActiveChanged: {
