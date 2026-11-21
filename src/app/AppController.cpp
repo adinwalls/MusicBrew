@@ -88,6 +88,9 @@ AppController::~AppController()
 void AppController::setPlaying(bool p)
 {
     if (p == engine.isPlaying()) return;
+    // Stopping puts the playhead back where it started, ready to play or record the same passage again.
+    if (p) returnBeat = engine.positionBeats();
+    else if (returnBeat >= 0.0) engine.seek(returnBeat);
     engine.setPlaying(p);
     wasPlaying = p;
     emit playingChanged();
@@ -122,6 +125,7 @@ void AppController::record()
     takeTrack = selected;
     takeL.clear(); takeR.clear();
     taking = true;
+    returnBeat = engine.positionBeats();
     engine.startRecording(4);                                 // one bar of clicks, then the song and the take start together
     wasPlaying = true; emit playingChanged();
     say(QStringLiteral("Count-in… recording onto “%1”. Press Space or the record button to stop.").arg(QString::fromStdString(session.tracks[(size_t) takeTrack].name)));

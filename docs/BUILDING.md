@@ -126,7 +126,8 @@ on that track.
    it feeds back. What you hear is a little late (the effect needs time to find the pitch), which is normal; the
    recorded take is put back in time. Only one track is monitored at a time. The take itself is recorded dry, so
    you can change VoxBrew afterwards.
-5. Click the ruler where you want to start, press **R**, sing, press **Space**. Add another **+ Audio** track
+5. Click the ruler where you want to start, press **R**, sing, press **Space**. Stopping puts the playhead back
+   where you started, ready for another pass; **Return** goes to the start of the song. Add another **+ Audio** track
    for each new layer.
 6. **Edit the clips:** drag a clip to move it in time, or up and down onto another audio track. Drag its left or
    right edge to trim it (drag back out to get the audio back; nothing is deleted). Click a clip and press

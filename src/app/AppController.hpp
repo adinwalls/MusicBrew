@@ -213,7 +213,7 @@ public:
     Q_INVOKABLE void addAudioTrack();
     // Starts a take on the selected audio track (or a new one) after a one-bar count-in; again to stop.
     Q_INVOKABLE void record();
-    Q_INVOKABLE void seek(double beats) { engine.seek(std::clamp(beats, 0.0, songLength - 0.001)); }
+    Q_INVOKABLE void seek(double beats) { returnBeat = std::clamp(beats, 0.0, songLength - 0.001); engine.seek(returnBeat); }
     Q_INVOKABLE void setTrackMonitor(int index, bool on);   // hear the input through this track and its effect
     Q_INVOKABLE void exportMix(const QString& file = QString());   // what you hear, as a WAV file
     Q_INVOKABLE void matchTempo(int track = -1);
@@ -234,7 +234,7 @@ public:
     Q_INVOKABLE void undoTake();                            // removes the last recording
     double songBeats() const { return songLength; }
     bool exportNow(const QString& file);
-    Q_INVOKABLE void rewind() { engine.rewind(); }
+    Q_INVOKABLE void rewind() { returnBeat = 0.0; engine.rewind(); }
     Q_INVOKABLE void togglePlay() { setPlaying(!playing()); }
 
 signals:
@@ -289,6 +289,7 @@ private:
     bool isDark = true, isTouch = false;
     // The take being recorded: where it goes and the samples drained from the engine so far.
     bool taking = false, wasPlaying = false;
+    double returnBeat = -1.0;       // where the playhead goes back to when the song stops
     int takeTrack = -1, takeNumber = 0;
     std::vector<float> takeL, takeR;
     double inLevel = 0.0, mHeat = 0.0;
