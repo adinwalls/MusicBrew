@@ -1,6 +1,7 @@
 # Building and running MusicBrew
 
-Tested on Ubuntu 24.04, the base of Pop!_OS 24.04 (Qt 6.4, PipeWire 1.0).
+Tested on Ubuntu 24.04, the base of Pop!_OS 24.04 (Qt 6.4, PipeWire 1.0). Sections 1 to 3 are for Pop!_OS and
+Ubuntu; for the Ayaneo or any other Bazzite machine, go to [Bazzite](#bazzite-ayaneo-and-other-handhelds).
 
 ## 1. Install what it needs (once)
 
@@ -30,7 +31,8 @@ git submodule update --init --recursive
 cmake --build build
 ```
 
-The middle command fetches SpaceBrew and VoxBrew, which live in their own repositories and are linked into this one.
+The middle command fetches SpaceBrew, VoxBrew, LevelBrew and TuneBrew, which live in their own repositories and are
+linked into this one.
 If you forget it, the build stops and prints the command to run.
 
 ## 3. Run
@@ -44,12 +46,103 @@ build/musicbrew song.wav take.flac  # or open your own audio files, one track ea
 You can also drag audio files (WAV, FLAC, OGG, AIFF, MP3) from the file manager onto the window,
 or press **Add a Drummer** on the empty screen (the kit takes a few seconds to load the first time).
 
-Keys: **Space** play / stop, **Return** back to the start, **M** metronome, **R** arm record (no recording yet).
+Keys: **Space** play / stop, **Return** back to the start, **M** metronome, **R** record, **X** mixer.
 
 Other options: `--theme light` or `--theme dark`, `--touch`, `--no-audio`, `--play`,
 `--screenshot file.png`, `--quit-after 5000`.
 
 To force a display type: `QT_QPA_PLATFORM=wayland build/musicbrew` or `QT_QPA_PLATFORM=xcb build/musicbrew`.
+
+## Bazzite (Ayaneo and other handhelds)
+
+Bazzite's system is read-only, so nothing is installed onto it. MusicBrew is built and run inside a **Distrobox**: a
+small Fedora container that shares your home folder, screen and sound with the system. Distrobox comes with Bazzite.
+Do all of this in **Desktop Mode**, in a terminal (Ptyxis or Konsole).
+
+*Not yet tested on a Bazzite machine: these steps were written from Bazzite's and Fedora's documentation. Tell me
+the exact message if any step fails.*
+
+### Build (once)
+
+1. Make the container and step inside it. The first time takes a few minutes while it downloads Fedora.
+
+   ```bash
+   distrobox create --name musicbrew --image registry.fedoraproject.org/fedora:latest --yes
+   distrobox enter musicbrew
+   ```
+
+   The prompt changes to show `musicbrew`. Everything in steps 2 and 3 is typed inside it.
+
+2. Install what the build needs (inside the container; this does not touch Bazzite itself):
+
+   ```bash
+   sudo dnf install -y git gcc-c++ cmake ninja-build pkgconf-pkg-config \
+     qt6-qtbase-devel qt6-qtdeclarative-devel qt6-qtwayland \
+     pipewire-devel libsndfile-devel libsamplerate-devel
+   ```
+
+3. Get the code and build it. It lands in `MusicBrew` in your home folder.
+
+   ```bash
+   cd ~
+   git clone --recursive https://github.com/adinwalls/MusicBrew.git
+   cd MusicBrew
+   cmake -S . -B build -G Ninja
+   cmake --build build
+   ```
+
+4. Leave the container with `exit`.
+
+### Load (run it)
+
+From a normal terminal (outside the container):
+
+```bash
+distrobox enter musicbrew -- ~/MusicBrew/build/musicbrew --touch
+```
+
+`--touch` starts in the Touch profile; leave it off for mouse and keyboard. Add `--demo` to start with a Drummer.
+
+To get an icon in the application menu instead of typing that, run this once (outside the container):
+
+```bash
+mkdir -p ~/.local/share/applications
+cat > ~/.local/share/applications/musicbrew.desktop <<EOF
+[Desktop Entry]
+Type=Application
+Name=MusicBrew
+Comment=Make a song
+Exec=distrobox enter musicbrew -- $HOME/MusicBrew/build/musicbrew --touch
+Terminal=false
+Categories=AudioVideo;Audio;
+EOF
+```
+
+MusicBrew then appears in the menu under Multimedia. To start it from **Game Mode**, find MusicBrew in the menu in
+Desktop Mode, right-click it and choose **Add to Steam**; it then shows under Non-Steam games.
+
+### Update
+
+```bash
+distrobox enter musicbrew
+cd ~/MusicBrew
+git pull
+git submodule update --init --recursive
+cmake --build build
+exit
+```
+
+The same three commands as on Pop!_OS, run inside the container. Then load it as above.
+
+### If something goes wrong on Bazzite
+
+- **No sound, or "Audio off" in the corner:** MusicBrew uses the system's PipeWire through the container. Check that
+  sound works in another app, then start MusicBrew again. Choose the output and input in the system's sound settings.
+- **The window does not appear:** try `distrobox enter musicbrew -- env QT_QPA_PLATFORM=xcb ~/MusicBrew/build/musicbrew`.
+- **`dnf` cannot find a package:** Fedora may have renamed it. Send me the line and I will correct this page.
+- **Start again from scratch:** `distrobox rm musicbrew --force` removes the container (your `MusicBrew` folder and
+  your songs in `~/Music/MusicBrew` stay), then repeat *Build*.
+- **Songs** are saved in `~/Music/MusicBrew`, the same place as on Pop!_OS, so a song folder copied between machines opens on either.
 
 ## What to check (milestone M3: the Drummer)
 
