@@ -76,7 +76,8 @@ Rectangle {
         enabled: root.editable
         target: null
         onTranslationChanged: if (active) {
-            root.moveX = Math.max(-root.start * root.beatW, translation.x);
+            var free = !!(centroid.modifiers & Qt.ShiftModifier);
+            root.moveX = (App.snapBeat(Math.max(0, root.start + translation.x / root.beatW), root.beatW, free) - root.start) * root.beatW;
             root.moveY = Math.round(translation.y / Theme.trackHeight) * Theme.trackHeight;
         }
         onActiveChanged: {
@@ -93,7 +94,10 @@ Rectangle {
         DragHandler {
             id: leftCut
             target: null
-            onTranslationChanged: if (active) root.cutL = Math.max(-(root.region.beforeBeats || 0) * root.beatW, -root.start * root.beatW, Math.min(root.len * root.beatW - 8, translation.x))
+            onTranslationChanged: if (active) {
+                var x = (App.snapBeat(root.start + translation.x / root.beatW, root.beatW, !!(centroid.modifiers & Qt.ShiftModifier)) - root.start) * root.beatW;
+                root.cutL = Math.max(-(root.region.beforeBeats || 0) * root.beatW, -root.start * root.beatW, Math.min(root.len * root.beatW - 8, x));
+            }
             onActiveChanged: {
                 if (active) { root.picked(); return; }
                 var a = root.start + root.cutL / root.beatW, changed = Math.abs(root.cutL) > 0.5;
@@ -108,7 +112,10 @@ Rectangle {
         DragHandler {
             id: rightCut
             target: null
-            onTranslationChanged: if (active) root.cutR = Math.min((root.region.afterBeats || 0) * root.beatW, Math.max(8 - root.len * root.beatW, translation.x))
+            onTranslationChanged: if (active) {
+                var x = (App.snapBeat(root.start + root.len + translation.x / root.beatW, root.beatW, !!(centroid.modifiers & Qt.ShiftModifier)) - root.start - root.len) * root.beatW;
+                root.cutR = Math.min((root.region.afterBeats || 0) * root.beatW, Math.max(8 - root.len * root.beatW, x));
+            }
             onActiveChanged: {
                 if (active) { root.picked(); return; }
                 var b = root.start + root.len + root.cutR / root.beatW, changed = Math.abs(root.cutR) > 0.5;

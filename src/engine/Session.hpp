@@ -47,6 +47,7 @@ struct Track
 struct Session
 {
     double tempo = 120.0;
+    double gridOffset = 0.0;          // beats from the start of the song to the first bar line, 0 to 4
     std::vector<Track> tracks;
 
     // The song is as long as its longest track, in whole bars, and never shorter than 16 bars.
@@ -65,6 +66,7 @@ struct Session
         s->samplesPerBeat = sampleRate * 60.0 / tempo;
         const double songBeats = lengthBeats(sampleRate);
         s->loopLength = (int64_t) std::llround(songBeats * s->samplesPerBeat);
+        s->gridOffset = gridOffset * s->samplesPerBeat;
         for (const auto& t : tracks)
         {
             TrackRT rt;
@@ -85,10 +87,10 @@ struct Session
                 struct Raw { double beat; uint8_t piece; float velocity; };
                 std::vector<Raw> raw;
                 for (const auto& r : t.drumRegions)       // the drummer plays to the end of the song
-                    for (double offset = 0.0; r.pattern && r.startBeat + offset < songBeats; offset += std::max(1.0, r.pattern->lengthBeats))
+                    for (double offset = 0.0; r.pattern && gridOffset + r.startBeat + offset < songBeats; offset += std::max(1.0, r.pattern->lengthBeats))
                         for (const auto& h : r.pattern->hits)
-                            if (h.beat < r.pattern->lengthBeats && r.startBeat + offset + h.beat < songBeats)
-                                raw.push_back({ r.startBeat + offset + h.beat, h.piece, h.velocity });
+                            if (h.beat < r.pattern->lengthBeats && gridOffset + r.startBeat + offset + h.beat < songBeats)
+                                raw.push_back({ gridOffset + r.startBeat + offset + h.beat, h.piece, h.velocity });
                 std::stable_sort(raw.begin(), raw.end(), [](const Raw& a, const Raw& b) { return a.beat < b.beat; });
                 int robin[kPieces] = {};
                 for (const auto& h : raw)

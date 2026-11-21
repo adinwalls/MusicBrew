@@ -396,6 +396,7 @@ Notes made while reviewing the preview are design decisions for the real app. Th
 
 | Date | Decision | Section |
 |---|---|---|
+| 2026-11-21 | Tempo from file and snap (Adin): the first long file dropped on an empty song sets the tempo (to 0.01 BPM) and the bar lines from its beat; [ ] move the bar lines by a beat, { } by 5 ms, T re-runs it on the selected track. The click, count-in, ruler, bar counter and Drummer follow the moved bar lines. Clips, trims and the playhead snap to the grid, Shift places freely, G toggles. A tempo change keeps audio clips where they are in time (no stretching yet) | 4, 5 |
 | 2026-11-21 | Clip editing, first step (Adin: needed for the vocal test): audio clips can be dragged in time and onto another audio track, trimmed at both edges without losing audio, and removed with Delete. No snapping, splitting or undo yet | 4, 9 |
 | 2026-11-20 | Vocal session over a finished track (Adin, urgent, for a collaboration): a dropped file loads whole and the song is as long as its longest track (16 bars minimum), the timeline always fits the whole song; live monitoring of the input through a track and its effect (IN button, one track at a time, off by default); Export mix writes what you hear to a WAV (solo tracks to export stems); Ctrl+Z removes the last take; long imported files start with no reverb send | 5, 9 |
 | 2026-11-20 | Drive is Tube only (Airwindows Tube2); Channel9 and Density2 dropped and removed from the source. Adin: "tube gives a realistic warmth and air to the mix". No Drive type selector | 6 |

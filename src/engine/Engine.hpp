@@ -104,6 +104,7 @@ struct Snapshot
     std::vector<TrackRT> tracks;
     double samplesPerBeat = 24000.0;
     int64_t loopLength = 64 * 24000;
+    double gridOffset = 0.0;                 // samples from the start of the song to a bar line (the click follows it)
 };
 
 class Engine
@@ -257,9 +258,11 @@ public:
         if (countInLeft > 0)
         {
             const int n = (int) std::min<int64_t>(frames, countInLeft);
-            const int64_t beat = (int64_t) std::ceil((double) countInDone / s.samplesPerBeat - 1e-9);
-            const int64_t at = (int64_t) std::llround((double) beat * s.samplesPerBeat);
-            if (at >= countInDone && at < countInDone + n) { clickHz = beat % 4 == 0 ? 1760.0 : 880.0; clickAge = 0; clickDelay = (int) (at - countInDone); }
+            // The clicks run on the song's grid, as if the song had been playing before its start.
+            const int64_t from = pos - countInLeft;
+            const int64_t beat = (int64_t) std::ceil(((double) from - s.gridOffset) / s.samplesPerBeat - 1e-9);
+            const int64_t at = (int64_t) std::llround(s.gridOffset + (double) beat * s.samplesPerBeat);
+            if (at >= from && at < from + n) { clickHz = ((beat % 4) + 4) % 4 == 0 ? 1760.0 : 880.0; clickAge = 0; clickDelay = (int) (at - from); }
             mixTracks(s, anySolo, 0, n, false);
             countInDone += n; countInLeft -= n; done = n;
         }
@@ -510,12 +513,12 @@ private:
     // Finds beats that start inside [pos, pos + n) and schedules the click (at most one per block segment).
     void startClicks(const Snapshot& s, int n, int offsetInBlock) noexcept
     {
-        const int64_t firstBeat = (int64_t) std::ceil((double) pos / s.samplesPerBeat - 1e-9);
-        const int64_t at = (int64_t) std::llround((double) firstBeat * s.samplesPerBeat);
+        const int64_t firstBeat = (int64_t) std::ceil(((double) pos - s.gridOffset) / s.samplesPerBeat - 1e-9);
+        const int64_t at = (int64_t) std::llround(s.gridOffset + (double) firstBeat * s.samplesPerBeat);
         if (at >= pos && at < pos + n && firstBeat != lastBeat)
         {
             lastBeat = firstBeat;
-            clickHz = (firstBeat % 4 == 0) ? 1760.0 : 880.0;
+            clickHz = (((firstBeat % 4) + 4) % 4 == 0) ? 1760.0 : 880.0;
             clickAge = 0;
             clickDelay = offsetInBlock + (int) (at - pos);
         }

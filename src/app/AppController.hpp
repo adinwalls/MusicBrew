@@ -52,6 +52,8 @@ class AppController : public QObject
     Q_PROPERTY(bool metronome READ metronome WRITE setMetronome NOTIFY metronomeChanged)
     Q_PROPERTY(QVariantList tracks READ tracks NOTIFY tracksChanged)
     Q_PROPERTY(double songBeats READ songBeats NOTIFY tracksChanged)
+    Q_PROPERTY(double gridOffset READ gridOffset NOTIFY tracksChanged)
+    Q_PROPERTY(bool snap READ snap WRITE setSnap NOTIFY snapChanged)
     Q_PROPERTY(QVariantList trackLevels READ trackLevels NOTIFY tick)
     Q_PROPERTY(QString message READ message NOTIFY messageChanged)
     Q_PROPERTY(int selectedTrack READ selectedTrack WRITE setSelectedTrack NOTIFY selectedTrackChanged)
@@ -210,6 +212,12 @@ public:
     Q_INVOKABLE void seek(double beats) { engine.seek(std::clamp(beats, 0.0, songLength - 0.001)); }
     Q_INVOKABLE void setTrackMonitor(int index, bool on);   // hear the input through this track and its effect
     Q_INVOKABLE void exportMix(const QString& file = QString());   // what you hear, as a WAV file
+    Q_INVOKABLE void matchTempo(int track = -1);
+    Q_INVOKABLE void nudgeGrid(int beats, double ms);
+    Q_INVOKABLE double snapBeat(double beat, double pixelsPerBeat, bool free = false) const;
+    bool snap() const { return snapOn; }
+    void setSnap(bool on);
+    double gridOffset() const { return session.gridOffset; }
     Q_INVOKABLE void moveRegion(int track, int index, double startBeat, int toTrack);
     Q_INVOKABLE void trimRegion(int track, int index, double startBeat, double endBeat);
     Q_INVOKABLE void removeRegion(int track, int index);
@@ -227,6 +235,7 @@ signals:
     void volumeChanged();
     void metronomeChanged();
     void tracksChanged();
+    void snapChanged();
     void messageChanged();
     void selectedTrackChanged();
     void busyChanged();
@@ -277,7 +286,7 @@ private:
     void finishTake();
     void updateInput();
     double songLength = 64.0;
-    bool exporting = false;
+    bool exporting = false, snapOn = true;
     std::shared_ptr<const musicbrew::AudioClip> lastTake;
     std::map<const void*, std::pair<std::weak_ptr<const musicbrew::AudioClip>, QVariantList>> peakCache;
     musicbrew::Track* effectTrack();

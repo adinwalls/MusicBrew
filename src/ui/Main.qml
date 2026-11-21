@@ -28,6 +28,14 @@ Window {
     property int selRegionIndex: -1
     Connections { target: App; function onTracksChanged() { win.selRegionTrack = -1; win.selRegionIndex = -1 } }
     Shortcut { sequences: ["Delete", "Backspace"]; enabled: !songMenu.visible && win.selRegionTrack >= 0; onActivated: App.removeRegion(win.selRegionTrack, win.selRegionIndex) }
+    readonly property real gridX: App.gridOffset / 4 * barWidth     // where bar 1 starts
+    function tempoLabel() { return Math.abs(App.tempo - Math.round(App.tempo)) < 0.005 ? Math.round(App.tempo) : App.tempo.toFixed(2) }
+    Shortcut { sequence: "G"; enabled: !songMenu.visible; onActivated: App.snap = !App.snap }
+    Shortcut { sequence: "T"; enabled: !songMenu.visible; onActivated: App.matchTempo(-1) }
+    Shortcut { sequence: "["; enabled: !songMenu.visible; onActivated: App.nudgeGrid(-1, 0) }
+    Shortcut { sequence: "]"; enabled: !songMenu.visible; onActivated: App.nudgeGrid(1, 0) }
+    Shortcut { sequence: "{"; enabled: !songMenu.visible; onActivated: App.nudgeGrid(0, -5) }
+    Shortcut { sequence: "}"; enabled: !songMenu.visible; onActivated: App.nudgeGrid(0, 5) }
     Shortcut { sequence: "Ctrl+E"; enabled: !songMenu.visible; onActivated: App.exportMix() }
     Shortcut { sequences: [StandardKey.Undo]; enabled: !songMenu.visible; onActivated: App.undoTake() }
     Shortcut { sequence: StandardKey.Open; onActivated: songMenu.open() }
@@ -108,21 +116,21 @@ Window {
                         id: tempoText
                         anchors { right: parent.right; rightMargin: 16; verticalCenter: parent.verticalCenter }
                         horizontalAlignment: Text.AlignRight
-                        text: Math.round(App.tempo) + " BPM\n4/4"; color: Theme.lcdText; font.family: Theme.lcdFont; font.pixelSize: 13
+                        text: win.tempoLabel() + " BPM\n4/4"; color: Theme.lcdText; font.family: Theme.lcdFont; font.pixelSize: 13
                         Accessible.role: Accessible.Slider; Accessible.name: "Tempo " + Math.round(App.tempo) + " beats per minute"
                         activeFocusOnTab: true
-                        Keys.onUpPressed: App.tempo = App.tempo + 1
-                        Keys.onDownPressed: App.tempo = App.tempo - 1
+                        Keys.onUpPressed: App.tempo = Math.round(App.tempo) + 1
+                        Keys.onDownPressed: App.tempo = Math.round(App.tempo) - 1
                         Rectangle { anchors { fill: parent; margins: -5 } radius: 5; color: "transparent"; border.width: 1; border.color: Theme.lcdText; opacity: tempoHover.hovered || tempoDrag.active || tempoText.activeFocus ? 0.6 : 0 }
                         HoverHandler { id: tempoHover; cursorShape: Qt.SizeVerCursor }
                         DragHandler {
                             id: tempoDrag; target: null
                             property real start: 120
                             onActiveChanged: if (active) start = App.tempo
-                            onTranslationChanged: if (active) App.tempo = start - translation.y / 3
+                            onTranslationChanged: if (active) App.tempo = Math.round(start - translation.y / 3)
                         }
                         TapHandler { onDoubleTapped: App.tempo = 120 }
-                        WheelHandler { onWheel: (ev) => App.tempo = App.tempo + (ev.angleDelta.y > 0 ? 1 : -1) }
+                        WheelHandler { onWheel: (ev) => App.tempo = Math.round(App.tempo) + (ev.angleDelta.y > 0 ? 1 : -1) }
                     }
                 }
             }
@@ -199,7 +207,7 @@ Window {
                 boundsBehavior: Flickable.StopAtBounds; clip: true
                 Repeater {   // bar lines
                     model: Math.max(0, Math.ceil(timeline.width / win.barWidth / win.barStep))
-                    Rectangle { x: index * win.barStep * win.barWidth; width: 1; height: lanes.contentHeight; color: Theme.grid }
+                    Rectangle { x: win.gridX + index * win.barStep * win.barWidth; width: 1; height: lanes.contentHeight; color: Theme.grid }
                 }
                 Column {
                     width: parent.width
@@ -237,13 +245,13 @@ Window {
             Rectangle {   // click the ruler to move the playhead to that beat
                 id: ruler; width: parent.width; height: 30; color: Theme.header
                 Accessible.role: Accessible.Slider; Accessible.name: "Song position"
-                TapHandler { onTapped: (pt) => App.seek(Math.round(pt.position.x / win.barWidth * 4)) }
+                TapHandler { onTapped: (pt) => App.seek(App.snapBeat(pt.position.x / win.barWidth * 4, win.barWidth / 4, pt.modifiers & Qt.ShiftModifier)) }
                 HoverHandler { cursorShape: Qt.PointingHandCursor }
             }
             Repeater {
                 model: Math.max(0, Math.ceil(timeline.width / win.barWidth / win.barStep))
                 Item {
-                    x: index * win.barStep * win.barWidth; width: win.barStep * win.barWidth; height: 30
+                    x: win.gridX + index * win.barStep * win.barWidth; width: win.barStep * win.barWidth; height: 30
                     Rectangle { width: 1; height: parent.height; color: Theme.grid }
                     Text { x: 6; y: 8; text: index * win.barStep + 1; color: index * win.barStep < win.songBars ? Theme.subText : Theme.label; font.family: Theme.uiFont; font.pixelSize: 11 }
                 }

@@ -1,4 +1,5 @@
 // MusicBrew - the bridge between the QML interface and the engine.
+#include "../engine/Tempo.hpp"
 #include <QCoreApplication>
 #include <QEventLoop>
 #include "AppController.hpp"
@@ -212,6 +213,55 @@ void AppController::setTrackMonitor(int index, bool on)
     emit tracksChanged();
     if (on) say(engine.monitorOn.load() ? QStringLiteral("Monitoring “%1”: you hear your input through this track. Use headphones, or it will feed back.").arg(QString::fromStdString(session.tracks[(size_t) index].name))
                                         : QStringLiteral("Monitoring needs the audio to be running."));
+}
+
+// ---------------- tempo and grid ----------------
+
+// Sets the song's tempo and bar lines from the audio on a track (its first clip).
+void AppController::matchTempo(int track)
+{
+    if (taking || exporting) return;
+    if (track < 0) track = selected;
+    if (track < 0 || track >= (int) session.tracks.size() || session.tracks[(size_t) track].regions.empty())
+    { say(QStringLiteral("Select a track with audio on it first.")); return; }
+    const auto clip = session.tracks[(size_t) track].regions[0].clip;
+    const auto e = musicbrew::findTempo(clip->left.data(), clip->right.data(), (long) clip->frames(), engine.sampleRate());
+    if (e.bpm <= 0.0 || e.confidence < 1.5)
+    { say(QStringLiteral("Could not find a steady beat in “%1”. Set the tempo by hand; [ and ] move the bar lines.").arg(QString::fromStdString(clip->name))); return; }
+    setPlaying(false);
+    setTempo(e.bpm);
+    const auto& r = session.tracks[(size_t) track].regions[0];
+    const double clipStart = r.startBeat - (double) r.offset / (engine.sampleRate() * 60.0 / session.tempo);   // where the file's start sits, in beats
+    session.gridOffset = std::fmod(clipStart + e.firstBeat * session.tempo / 60.0 + e.downbeat + 400.0, 4.0);
+    sessionChanged();
+    emit tempoChanged();
+    say(QStringLiteral("Tempo set to %1 BPM from “%2”. Turn the click on (M) and play to check it. If the high click is on the wrong beat, [ and ] move the bar lines by a beat.")
+            .arg(QString::number(session.tempo, 'f', session.tempo == std::round(session.tempo) ? 0 : 2), QString::fromStdString(clip->name)));
+}
+
+// Moves the bar lines: by whole beats, or by milliseconds for fine adjustment.
+void AppController::nudgeGrid(int beats, double ms)
+{
+    session.gridOffset = std::fmod(session.gridOffset + beats + ms / 1000.0 * session.tempo / 60.0 + 400.0, 4.0);
+    sessionChanged();
+    say(beats != 0 ? QStringLiteral("Bar lines moved by a beat.") : QStringLiteral("Bar lines moved by %1 ms.").arg(ms, 0, 'f', 0));
+}
+
+void AppController::setSnap(bool on)
+{
+    if (on == snapOn) return;
+    snapOn = on;
+    emit snapChanged();
+    say(on ? QStringLiteral("Snap on: clips land on the grid. Hold Shift while dragging to place them freely.") : QStringLiteral("Snap off."));
+}
+
+// The nearest grid line to a beat. The grid is finer when the timeline is zoomed in further.
+double AppController::snapBeat(double beat, double pixelsPerBeat, bool free) const
+{
+    if (!snapOn || free) return beat;
+    const double step = pixelsPerBeat >= 32.0 ? 0.25 : pixelsPerBeat >= 3.0 ? 1.0 : 4.0;
+    const double snapped = session.gridOffset + std::round((beat - session.gridOffset) / step) * step;
+    return snapped < 0.0 ? snapped + step : snapped;
 }
 
 // ---------------- editing regions ----------------
@@ -488,8 +538,12 @@ QVariantList AppController::spacePresets() const
 
 void AppController::setTempo(double bpm)
 {
-    bpm = std::clamp(std::round(bpm), 40.0, 240.0);
+    bpm = std::clamp(std::round(bpm * 100.0) / 100.0, 40.0, 240.0);
     if (bpm == session.tempo) return;
+    // Audio does not stretch, so it stays where it is in time: its position in beats changes with the tempo.
+    const double k = bpm / session.tempo;
+    for (auto& t : session.tracks) for (auto& r : t.regions) r.startBeat *= k;
+    session.gridOffset = std::fmod(session.gridOffset * k, 4.0);
     session.tempo = bpm;
     QSettings().setValue("transport/tempo", bpm);
     sessionChanged();
@@ -551,13 +605,13 @@ void AppController::sessionChanged()
         for (const auto& r : t.drumRegions)
         {
             if (!r.pattern) continue;
-            const double lengthBeats = songLength - r.startBeat;
+            const double lengthBeats = songLength - r.startBeat - session.gridOffset;
             if (lengthBeats <= 0.0) continue;
             QVariantList hits;   // flat: beat, kit channel, velocity, ...
             for (double offset = 0.0; offset < lengthBeats; offset += std::max(1.0, r.pattern->lengthBeats))
                 for (const auto& h : r.pattern->hits)
                     if (h.beat < r.pattern->lengthBeats && offset + h.beat < lengthBeats) { hits.append(offset + h.beat); hits.append(musicbrew::busOf(h.piece)); hits.append((double) h.velocity); }
-            regions.append(QVariantMap { { "startBeat", r.startBeat }, { "lengthBeats", lengthBeats }, { "name", QString::fromStdString(r.pattern->name) }, { "hits", hits } });
+            regions.append(QVariantMap { { "startBeat", r.startBeat + session.gridOffset }, { "lengthBeats", lengthBeats }, { "name", QString::fromStdString(r.pattern->name) }, { "hits", hits } });
         }
         if (t.drums)
             for (int b = 0; b < musicbrew::kBuses; ++b)
@@ -601,7 +655,12 @@ void AppController::addAudioFiles(const QList<QUrl>& files)
     int added = 0;
     for (const QUrl& u : files)
         if (u.isLocalFile() && session.tracks.size() < 32 && addFile(u.toLocalFile(), "audio", 0.0, 0)) ++added;
-    if (added > 0) { say(added == 1 ? QStringLiteral("Added 1 track.") : QStringLiteral("Added %1 tracks.").arg(added)); sessionChanged(); }
+    if (added == 0) return;
+    say(added == 1 ? QStringLiteral("Added 1 track.") : QStringLiteral("Added %1 tracks.").arg(added));
+    sessionChanged();
+    // The first long file dropped on an empty song sets the song's tempo and grid.
+    if ((int) session.tracks.size() == added && !session.tracks[0].regions.empty()
+        && session.tracks[0].regions[0].clip->frames() > (long) (30.0 * engine.sampleRate())) matchTempo(0);
 }
 
 void AppController::setSelectedTrack(int index)
@@ -745,7 +804,7 @@ void AppController::newSong()
 {
     if (taking) return;
     session.tracks.clear();
-    session.tempo = 120.0;
+    session.tempo = 120.0; session.gridOffset = 0.0;
     engine.setVolume(0.8f); emit volumeChanged();
     engine.masterDrive.store(0.0f);
     engine.analog.store(true); engine.masterTape.store(0.3f); engine.spaceReturn.store(0.8f); engine.spacePreset.store(7);
@@ -837,7 +896,7 @@ bool AppController::saveTo(const QString& folder)
         }
         tracks.append(o);
     }
-    const QJsonObject root { { "format", "MusicBrew song" }, { "version", 1 }, { "tempo", session.tempo },
+    const QJsonObject root { { "format", "MusicBrew song" }, { "version", 1 }, { "tempo", session.tempo }, { "gridOffset", session.gridOffset },
                              { "metronome", engine.getMetronome() }, { "selectedTrack", selected }, { "tracks", tracks },
                              { "mixer", QJsonObject { { "analog", analog() }, { "level", volume() }, { "tape", masterTape() }, { "drive", masterDrive() }, { "spaceLevel", spaceReturn() },
                                                       { "space", QString::fromUtf8(spacebrew::kPresets[spacePreset()].id) } } } };
@@ -944,7 +1003,8 @@ void AppController::openSong(const QString& path)
         }
         engine.setPlaying(false); engine.rewind();
         session.tracks = std::move(made);
-        session.tempo = std::clamp(std::round(root.value("tempo").toDouble(120.0)), 40.0, 240.0);
+        session.tempo = std::clamp(std::round(root.value("tempo").toDouble(120.0) * 100.0) / 100.0, 40.0, 240.0);
+        session.gridOffset = std::clamp(root.value("gridOffset").toDouble(0.0), 0.0, 3.9999);
         engine.setMetronome(root.value("metronome").toBool(true));
         if (root.contains("mixer"))
         {
@@ -1255,8 +1315,8 @@ void AppController::setTouch(bool t)
 
 QString AppController::positionText() const
 {
-    const double b = engine.positionBeats();
-    const int bar = (int) (b / 4.0), beat = (int) std::fmod(b, 4.0), tick = (int) (std::fmod(b, 1.0) * 4.0);
+    const double b = engine.positionBeats() - session.gridOffset + 4.0;     // what comes before the first bar line is bar 0
+    const int bar = (int) (b / 4.0) - 1, beat = (int) std::fmod(b, 4.0), tick = (int) (std::fmod(b, 1.0) * 4.0);
     return QStringLiteral("%1.%2.%3").arg(bar + 1, 3, 10, QLatin1Char('0')).arg(beat + 1).arg(tick + 1);
 }
 

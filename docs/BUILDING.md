@@ -112,7 +112,11 @@ on that track.
 
 1. Drop the audio file on the window. The whole file loads and the song becomes as long as the file; the timeline
    always shows the whole song. A file longer than 30 seconds starts with its *Space* (reverb) at zero.
-2. Press **M** to turn the click off if the file is not at the song's tempo (the count-in still gives four clicks).
+2. **Tempo and grid:** the first long file dropped on an empty song sets the song's tempo and bar lines from its
+   beat (the status line says what it found). Turn the click on with **M** and play to check it. If the high
+   click is on the wrong beat, **[** and **]** move the bar lines by a beat; **{** and **}** move them by 5 ms.
+   **T** does the same from the selected track later. Changing the tempo never moves audio: clips stay where
+   they are in time.
 3. Press **+ Audio**, then **+ VoxBrew** in the rack at the bottom and set the song key and sound.
 4. Press **IN** on that track to hear your voice through VoxBrew while you sing. Use headphones: through speakers
    it feeds back. What you hear is a little late (the effect needs time to find the pitch), which is normal; the
@@ -122,7 +126,8 @@ on that track.
    for each new layer.
 6. **Edit the clips:** drag a clip to move it in time, or up and down onto another audio track. Drag its left or
    right edge to trim it (drag back out to get the audio back; nothing is deleted). Click a clip and press
-   **Delete** to remove it. Moves are free, not snapped to the grid.
+   **Delete** to remove it. Clips, trims and the playhead snap to the grid (beats, or finer when the song is
+   short enough to show them); hold **Shift** to place freely, **G** turns snap on and off.
 7. **Export:** song menu (the song name) > *Export mix*, or **Ctrl+E**. It writes what you hear as a 24-bit WAV in
    `~/Music/MusicBrew/Exports`. Solo the vocal tracks first to export only the vocals, starting at the song's
    start so they line up with the file your collaborator has.

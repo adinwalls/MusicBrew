@@ -2,6 +2,7 @@
 #include "../src/engine/Session.hpp"
 #include "../src/engine/Drummer.hpp"
 #include "../src/engine/VoxInsert.hpp"
+#include "../src/engine/Tempo.hpp"
 #include <sndfile.h>
 #include <cstdio>
 #include <map>
@@ -479,6 +480,54 @@ int main()
         }
         std::string err2; check(AudioClip::load("/tmp/does-not-exist.wav", 48000.0, err2) == nullptr && !err2.empty(), "a missing file gives an error, not a crash");
         std::remove(path);
+    }
+
+    {   // ---- bar lines moved off the start of the song: the click follows them ----
+        Engine e; e.prepare(sr); e.setVolume(1.0f);
+        Session s; s.tempo = 120.0; s.gridOffset = 0.25; e.publish(s.makeSnapshot(sr));    // a quarter of a beat = 6000 samples
+        e.setPlaying(true);
+        for (int i = 0; i < 2000; ++i) { float a[64], b[64]; e.process(a, b, 64); }
+        e.rewind();
+        run(e, L, R, (int) (2 * sr), 256);
+        std::vector<int> onsets; int quiet = 99999;
+        for (size_t i = 0; i < L.size(); ++i) { if (std::fabs(L[i]) > 0.02f) { if (quiet > 4800) onsets.push_back((int) i); quiet = 0; } else ++quiet; }
+        bool grid = onsets.size() == 4;
+        for (size_t k = 0; k < onsets.size() && grid; ++k) if (std::abs(onsets[k] - (int) (6000 + k * 24000)) > 24) grid = false;
+        check(grid, "with the grid moved a quarter beat, the clicks move with it");
+    }
+
+    {   // ---- a trimmed region plays only its part of the clip, from the right place ----
+        Engine e; e.prepare(sr); e.setMetronome(false); e.setVolume(0.8f);
+        Session s; s.tempo = 120.0;
+        Track t; t.shared->gain.store(0.8f);
+        Region r { impulseClip(1000, { 0, 300, 600, 999 }), 1.0 }; r.offset = 200; r.length = 500;   // keeps the impulses at 300 and 600
+        t.regions.push_back(r); s.tracks.push_back(t);
+        e.publish(s.makeSnapshot(sr));
+        e.setPlaying(true);
+        for (int i = 0; i < 3000; ++i) { float a[64], b[64]; e.process(a, b, 64); }
+        e.rewind();
+        run(e, L, R, 30000, 333);
+        const auto nz = nonZero(L);
+        check(nz.size() == 2 && nz[0] == 24100 && nz[1] == 24400, "a trimmed region plays only what is inside it, on the right samples");
+    }
+
+    {   // ---- tempo finding: a click track at a known tempo and start ----
+        const double bpm = 93.5, off = 0.371;
+        std::vector<float> x((size_t) (60 * sr), 0.0f);
+        unsigned seed = 1; for (auto& v : x) { seed = seed * 1664525u + 1013904223u; v = ((float) (seed >> 8) / 16777216.0f - 0.5f) * 0.02f; }
+        int k = 0;
+        for (double tt = off; tt < 60.0; tt += 60.0 / bpm, ++k)
+        {
+            const long a = (long) std::llround(tt * sr);
+            for (int i = 0; i < 2400 && a + i < (long) x.size(); ++i)
+                x[(size_t) (a + i)] += (k % 4 == 0 ? 0.8f : 0.4f) * (float) std::sin(2 * M_PI * (k % 4 == 0 ? 60.0 : 1000.0) * i / sr) * std::exp(-(float) i / 500.0f);
+        }
+        const auto est = findTempo(x.data(), nullptr, (long) x.size(), sr);
+        const double period = 60.0 / bpm, d = std::fmod(est.firstBeat - off + 100 * period + period / 2, period) - period / 2;
+        check(std::fabs(est.bpm - bpm) < 0.02, "tempo of a 93.5 BPM recording is found within 0.02 BPM");
+        check(std::fabs(d) < 0.004, "its beats are found within 4 ms");
+        const int first = (int) std::lround((est.firstBeat - off) / period);       // which click the estimate landed on
+        check(((first + est.downbeat) % 4 + 4) % 4 == 0, "the low-pitched beat is picked as the first of the bar");
     }
 
     std::printf(failures ? "%d FAILED\n" : "all passed\n", failures);
