@@ -24,7 +24,7 @@ Rectangle {
         for (var i = 0; i < rackList.length; ++i) if (rackList[i].present) return rackList[i].type;
         return "";
     }
-    readonly property var slotColours: ({ levelbrew: ["#2f8f6a", "#1c5a43"], voxbrew: ["#3F7FD6", "#2c5fa8"], compressor: ["#c9772f", "#8a4a16"] })
+    readonly property var slotColours: ({ levelbrew: ["#2f8f6a", "#1c5a43"], tunebrew: ["#8a5fd0", "#5a3a96"], voxbrew: ["#3F7FD6", "#2c5fa8"], compressor: ["#c9772f", "#8a4a16"] })
     Rectangle { width: parent.width; height: 1; color: Theme.border }
     Rectangle { y: 1; width: parent.width; height: 1; color: Theme.dark ? "#14ffffff" : "#90ffffff" }
 
@@ -93,10 +93,10 @@ Rectangle {
         Text { id: title; anchors { left: dot.right; leftMargin: 10; verticalCenter: parent.verticalCenter } text: "EFFECTS"; color: Theme.text; font.family: Theme.uiFont; font.pixelSize: 13; font.bold: true; font.letterSpacing: 2 }
         Text { anchors { left: title.right; leftMargin: 14; verticalCenter: parent.verticalCenter } text: root.track ? root.track.name : ""; color: Theme.subText; font.family: Theme.uiFont; font.pixelSize: 12 }
         Rectangle {   // what the effect hears and sings
-            visible: root.open === "voxbrew"
+            visible: root.open === "voxbrew" || root.open === "tunebrew"
             anchors { right: parent.right; verticalCenter: parent.verticalCenter }
             height: Math.round(28 * root.u); width: Math.round(330 * Math.min(root.u, 1.1)); radius: 6; color: Theme.lcd; border.width: 1; border.color: Theme.border
-            Text { anchors { fill: parent; leftMargin: 10; rightMargin: 10 } verticalAlignment: Text.AlignVCenter; elide: Text.ElideRight; text: App.effectReadout; color: Theme.lcdText; font.family: Theme.lcdFont; font.pixelSize: Math.round(13 * root.u) }
+            Text { anchors { fill: parent; leftMargin: 10; rightMargin: 10 } verticalAlignment: Text.AlignVCenter; elide: Text.ElideRight; text: root.open === "tunebrew" ? App.tuneReadout : App.effectReadout; color: Theme.lcdText; font.family: Theme.lcdFont; font.pixelSize: Math.round(13 * root.u) }
         }
         Rectangle { anchors.bottom: parent.bottom; width: parent.width; height: 1; color: Theme.border; opacity: 0.6 }
     }
@@ -109,14 +109,14 @@ Rectangle {
         // ---------------- the rack: this track's effects, top to bottom in the order the sound passes ----------------
         Column {
             id: rack
-            width: Math.round(140 * Math.min(root.u, 1.1)); spacing: 5
+            width: Math.round(140 * Math.min(root.u, 1.1)); spacing: 4
             Repeater {
-                model: 3
+                model: 4
                 Rectangle {
                     id: slotBox
                     readonly property var e: root.rackList[index] || ({ type: "", name: "", role: "", present: false, enabled: false })
                     readonly property var tint: root.slotColours[e.type] || ["#555555", "#333333"]
-                    width: rack.width; height: Math.floor((cols.height - 10) / 3); radius: Math.min(Theme.radius, 8)
+                    width: rack.width; height: Math.floor((cols.height - 12) / 4); radius: Math.min(Theme.radius, 8)
                     color: "transparent"
                     border.width: e.present ? (root.open === e.type ? 2 : 1) : 1
                     border.color: e.present && root.open === e.type ? Theme.accent : Theme.border
@@ -131,7 +131,7 @@ Rectangle {
                     Column {
                         visible: slotBox.e.present; x: 9; anchors.verticalCenter: parent.verticalCenter
                         Text { text: slotBox.e.name; color: "#ffffff"; font.family: Theme.uiFont; font.pixelSize: 13; font.bold: true }
-                        Text { text: slotBox.e.role; color: "#e6eef0"; opacity: 0.85; font.family: Theme.uiFont; font.pixelSize: 9 }
+                        Text { visible: slotBox.height >= 40; text: slotBox.e.role; color: "#e6eef0"; opacity: 0.85; font.family: Theme.uiFont; font.pixelSize: 9 }
                     }
                     Rectangle {   // power lamp
                         visible: slotBox.e.present
@@ -199,6 +199,39 @@ Rectangle {
                     anchors.centerIn: parent
                     text: (App.rideDb >= 0.05 ? "+" : "") + App.rideDb.toFixed(1) + "\ndB"; horizontalAlignment: Text.AlignHCenter
                     color: Math.abs(App.rideDb) < 0.05 ? Theme.subText : App.rideDb > 0 ? "#58D68D" : "#E0A72E"; font.family: Theme.lcdFont; font.pixelSize: Math.round(18 * root.u)
+                }
+            }
+        }
+
+        // ---------------- TuneBrew's panel ----------------
+        Row {
+            visible: root.open === "tunebrew"
+            width: cols.width - rack.width - cols.spacing; height: parent.height; spacing: 6
+            opacity: root.slot("tunebrew").enabled ? 1 : 0.45
+            Module {
+                title: "TUNE"; width: tuneRow.width + 20
+                Row { id: tuneRow; spacing: 2; K { fxType: "tunebrew"; k: 0; tint: "#B48CFF" } K { fxType: "tunebrew"; k: 1 } }
+            }
+            Module {
+                title: "KEEP IT HUMAN"; width: humanRow.width + 20
+                Row { id: humanRow; spacing: 2; K { fxType: "tunebrew"; k: 2 } K { fxType: "tunebrew"; k: 3 } K { fxType: "tunebrew"; k: 4 } K { fxType: "tunebrew"; k: 5 } }
+            }
+            Module {
+                title: "STYLE"; width: Math.round(250 * Math.min(root.u, 1.1))
+                Column {
+                    anchors { left: parent.left; right: parent.right; verticalCenter: parent.verticalCenter } spacing: 7
+                    Row {
+                        spacing: 6
+                        readonly property bool natural: (root.slot("tunebrew").knobs[6] || { value: 1 }).value > 0.5
+                        Lamp { text: "Natural"; on: parent.natural; onToggled: App.setRackKnob("tunebrew", 6, 1) }
+                        Lamp { text: "Classic"; on: !parent.natural; onToggled: App.setRackKnob("tunebrew", 6, 0) }
+                    }
+                    Text {
+                        width: parent.width; wrapMode: Text.WordWrap
+                        text: (App.songKey.length > 0 ? "Tunes to the song's key: " + App.songKey + ". K tries the next likely key." : "No song key yet: tunes to the nearest semitone.")
+                              + " Retune at 0 is the hard, robotic sound; turn it up for a natural voice."
+                        color: Theme.subText; font.family: Theme.uiFont; font.pixelSize: 10
+                    }
                 }
             }
         }
@@ -306,7 +339,7 @@ Rectangle {
         Text {
             visible: root.open === ""
             width: cols.width - rack.width - cols.spacing; height: parent.height; verticalAlignment: Text.AlignVCenter; horizontalAlignment: Text.AlignHCenter; wrapMode: Text.WordWrap
-            text: "No effects on this track yet. Add one from the rack on the left.\nThe sound passes through them from top to bottom: LevelBrew evens out the take, VoxBrew adds harmonies, the compressor holds it steady."
+            text: "No effects on this track yet. Add one from the rack on the left.\nThe sound passes through them from top to bottom: LevelBrew evens out the take, TuneBrew tunes it, VoxBrew adds harmonies, the compressor holds it steady."
             color: Theme.subText; font.family: Theme.uiFont; font.pixelSize: 13
         }
     }

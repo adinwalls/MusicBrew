@@ -9,6 +9,7 @@ MusicBrew is meant to stay closed-source-capable, so everything here is permissi
 | SpaceBrew engine (`engines/space-brew/src/core`) | git submodule | Adin Walls | Adin's own; used here under his own terms |
 | VoxBrew engine (`engines/vox-brew/src/dsp`) | git submodule | Adin Walls | Adin's own; used here under his own terms |
 | LevelBrew engine (`engines/level-brew/src/LevelEngine.hpp`) | git submodule | Adin Walls | Adin's own; used here under his own terms |
+| TuneBrew engine (`engines/tune-brew/src/TuneEngine.hpp` and the headers it includes) | git submodule | Adin Walls | Adin's own; used here under his own terms |
 | Big Rusty Drums | `resources/kits/big-rusty/` | Karoryfer Samples | CC0 1.0 |
 | Shaker, cabasa, tambourine (Virtuosity Drums) | `resources/kits/percussion/` | Versilian Studios | CC0 1.0 |
 | Drum grooves (Groove MIDI Dataset) | `resources/drummer/`, `resources/demo/` | Google LLC (Magenta) | CC BY 4.0: credit required |

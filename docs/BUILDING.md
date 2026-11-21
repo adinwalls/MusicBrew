@@ -77,16 +77,24 @@ audio files do not follow the tempo.
 
 ## Effects: the rack
 
-Select an audio track and the **Effects** rack appears under the timeline. It has three slots, and the sound passes
-through them from top to bottom: **LevelBrew** (vocal rider), **VoxBrew** (harmonizer), **Compressor**. Click a
+Select an audio track and the **Effects** rack appears under the timeline. It has four slots, and the sound passes
+through them from top to bottom: **LevelBrew** (vocal rider), **TuneBrew** (pitch correction), **VoxBrew**
+(harmonizer), **Compressor**. Click a
 **+** slot to add that effect; click a slot to show its controls; the lamp switches it off and on; × removes it.
-After pulling this version, run `git submodule update --init --recursive` once (LevelBrew is a new linked repository).
+After pulling this version, run `git submodule update --init --recursive` once (LevelBrew and TuneBrew are linked repositories).
 
 **LevelBrew** reads the whole take before the song plays and rides its level like a hand on the fader: quiet lines
 come up, loud ones come down. The picture shows the take in grey and the ride as a line (above the middle: turned
 up). *Strength* is how much of the unevenness it takes out, *Range* the most it will ever move, *Speed* how quickly
 it follows the singer, *Output* a level trim. NOW shows what it is doing at the playhead. It re-reads the take by
 itself when you record, move or trim a clip. It rides the recorded audio only, not the live input.
+
+**TuneBrew** pulls each sung note to the nearest note of the song's key (the KEY in the display; with no key yet it
+tunes to the nearest semitone). *Retune* is how fast: 0 is the hard, robotic sound, higher is natural. *Amount* is
+how much of the correction is applied. *Flex* leaves alone notes sung far from a scale note, *Humanize* eases off
+on long held notes, *Vibrato* keeps more or less of the singer's own, *Slides* protects the start of each note.
+**Natural** and **Classic** are TuneBrew's two modes. The display shows the note it is pulling to and how far off it
+was sung. Its delay (about 49 ms) is made up automatically. Not in MusicBrew yet: TuneBrew's per-phrase pull.
 
 **Compressor** (Airwindows Pressure4): *Squeeze* is how hard, *Speed* how fast it lets go, *Output* a level trim.
 The loudness is matched before and after, so more Squeeze makes the track denser, not louder. The meter shows the
@@ -215,7 +223,8 @@ src/app/                     main() and AppController, the bridge between the en
 src/ui/*.qml                 the interface; Theme.qml holds every colour and size for both themes
 engines/space-brew/          SpaceBrew (git submodule): the Space reverb
 engines/vox-brew/            VoxBrew (git submodule): the harmonizer effect
-engines/level-brew/          LevelBrew (git submodule): the vocal rider; TrackEffects.* adapts it and the compressor
+engines/level-brew/          LevelBrew (git submodule): the vocal rider; TrackEffects.* adapts it, TuneBrew and the compressor
+engines/tune-brew/           TuneBrew (git submodule): pitch correction
 resources/drummer/rock.txt   the Drummer's grooves: Adin's 218 kept auditions (tools/drummer/export_library.py)
 resources/kits/percussion/   shaker, cabasa and tambourine from Virtuosity Drums (Versilian Studios, CC0), tools/kits/build_percussion.py
 resources/kits/808/          electronic kit, synthesised by tools/kits/build_808.py (MusicBrew's own)

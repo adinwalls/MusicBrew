@@ -7,3 +7,6 @@
 [submodule "engines/level-brew"]
 	path = engines/level-brew
 	url = https://github.com/adinwalls/level-brew
+[submodule "engines/tune-brew"]
+	path = engines/tune-brew
+	url = https://github.com/adinwalls/tune-brew

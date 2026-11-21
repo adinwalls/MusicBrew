@@ -2,6 +2,7 @@
 #include "TrackEffects.hpp"
 #include "Engine.hpp"
 #include "../../engines/level-brew/src/LevelEngine.hpp"
+#include "../../engines/tune-brew/src/TuneEngine.hpp"
 #include "../../engines/space-brew/src/core/Stage.hpp"
 #include <algorithm>
 #include <cmath>
@@ -93,6 +94,50 @@ void LevelInsert::display(int points, double seconds, std::vector<float>& level,
         level[(size_t) p] = top; ride[(size_t) p] = count ? sum / (float) count : 0.0f;
     }
 }
+
+// ---------------- TuneBrew ----------------
+
+const EffectKnob TuneInsert::kKnobs[pCount] = {
+    { "retune", "Retune", 0.0f, 400.0f, 20.0f, "ms" },          // how fast a note is pulled to pitch; 0 is the hard, robotic sound
+    { "amount", "Amount", 0.0f, 100.0f, 100.0f, "%" },
+    { "flex", "Flex", 0.0f, 100.0f, 20.0f, "%" },               // only correct notes sung near the target
+    { "humanize", "Humanize", 0.0f, 100.0f, 30.0f, "%" },       // ease off on long held notes
+    { "vibrato", "Vibrato", 0.0f, 200.0f, 100.0f, "%" },        // how much of the singer's own vibrato is kept
+    { "transition", "Slides", 0.0f, 150.0f, 40.0f, "ms" },      // leave the start of each note and slides alone for this long
+    { "natural", "Natural", 0.0f, 1.0f, 1.0f, "" },             // 1: Natural mode, 0: Classic (plain hard correction)
+    { "key", "Key", 0.0f, 11.0f, 0.0f, "" },
+    { "scale", "Scale", 0.0f, (float) (tunebrew::kScaleCount - 1), 0.0f, "" },   // 0: chromatic, until the song's key is known
+};
+
+TuneInsert::TuneInsert(double sampleRate) : engine(std::make_unique<tunebrew::TuneEngine>())
+{
+    for (int i = 0; i < pCount; ++i) values[i].store(kKnobs[i].def);
+    engine->init(sampleRate, 2);
+    lat = engine->getLatency();
+}
+TuneInsert::~TuneInsert() = default;
+
+void TuneInsert::setParam(int i, float v) noexcept
+{
+    if (i >= 0 && i < pCount) values[i].store(std::clamp(v, kKnobs[i].min, kKnobs[i].max), std::memory_order_relaxed);
+}
+
+void TuneInsert::process(float* l, float* r, int n) noexcept
+{
+    auto v = [this](int i) { return (double) values[i].load(std::memory_order_relaxed); };
+    tunebrew::TuneEngine& e = *engine;
+    e.key = (int) std::lround(v(pKey)); e.scale = (int) std::lround(v(pScale));
+    e.retuneMs = v(pRetune); e.amount = v(pAmount) * 0.01; e.flex = v(pFlex) * 0.01; e.humanize = v(pHumanize) * 0.01;
+    e.vibrato = v(pVibrato) * 0.01; e.transitionMs = v(pTransition); e.mode = v(pNatural) > 0.5 ? 1 : 0;
+    e.setTimeline(false, false, 0.0);
+    const float* in[2] = { l, r };
+    float* out[2] = { l, r };
+    e.process(in, out, (uint32_t) n);
+}
+
+float TuneInsert::sungHz() const noexcept { return engine->meterHz; }
+float TuneInsert::targetNote() const noexcept { return engine->meterTarget; }
+float TuneInsert::cents() const noexcept { return engine->meterCents; }
 
 // ---------------- compressor ----------------
 

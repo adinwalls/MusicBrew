@@ -16,8 +16,8 @@ pkg_check_modules(SAMPLERATE REQUIRED IMPORTED_TARGET samplerate)
 
 qt_standard_project_setup()
 
-# SpaceBrew, VoxBrew and LevelBrew are linked repositories (git submodules). Say so plainly if they are missing or out of date.
-foreach(need engines/space-brew/src/core/SpaceBrew.hpp engines/vox-brew/src/dsp/Harmonizer.cpp engines/level-brew/src/LevelEngine.hpp)
+# SpaceBrew, VoxBrew, LevelBrew and TuneBrew are linked repositories (git submodules). Say so plainly if they are missing or out of date.
+foreach(need engines/space-brew/src/core/SpaceBrew.hpp engines/vox-brew/src/dsp/Harmonizer.cpp engines/level-brew/src/LevelEngine.hpp engines/tune-brew/src/TuneEngine.hpp)
     if(NOT EXISTS ${CMAKE_SOURCE_DIR}/${need})
         message(FATAL_ERROR "\n${need} is missing.\nRun this in the MusicBrew folder, then build again:\n\n    git submodule update --init --recursive\n")
     endif()

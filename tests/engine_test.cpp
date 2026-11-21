@@ -589,6 +589,44 @@ int main()
         check(std::fabs((rms(L, 12.0, 19.0) - rms(L, 2.0, 9.0)) - before) < 0.3, "switched off, it leaves the take alone");
     }
 
+    {   // ---- TuneBrew: a note sung 40 cents flat comes out in tune, and stays in time on a track ----
+        const double flat = 220.0 * std::pow(2.0, -40.0 / 1200.0);
+        const int n = (int) (4 * sr);
+        auto voice = std::make_shared<AudioClip>(); voice->sampleRate = sr; voice->left.resize((size_t) n); voice->right.resize((size_t) n);
+        for (int i = 0; i < n; ++i)
+        {
+            double v = 0.0;
+            for (int h = 1; h <= 8; ++h) v += std::sin(2 * M_PI * flat * h * i / sr) / h;
+            voice->left[(size_t) i] = voice->right[(size_t) i] = (float) (v * 0.2) * (i < 480 ? (float) i / 480.0f : 1.0f);
+        }
+        auto pitchOf = [&](const std::vector<float>& x)
+        {   // the fundamental, from the spacing of upward zero crossings of the low-passed signal over the last two seconds
+            double lp = 0.0, prev = 0.0, first = -1.0, last = -1.0; int count = 0;
+            for (int i = (int) (1.5 * sr); i < (int) (3.5 * sr); ++i)
+            {
+                lp += 0.03 * (x[(size_t) i] - lp);
+                if (prev < 0.0 && lp >= 0.0) { const double at = i - lp / (lp - prev); if (first < 0) first = at; last = at; ++count; }
+                prev = lp;
+            }
+            return count > 1 ? (count - 1) * sr / (last - first) : 0.0;
+        };
+        auto tune = std::make_shared<TuneInsert>(sr);
+        tune->setParam(TuneInsert::pRetune, 0.0f); tune->setParam(TuneInsert::pFlex, 0.0f); tune->setParam(TuneInsert::pHumanize, 0.0f);
+        tune->setParam(TuneInsert::pKey, 9.0f); tune->setParam(TuneInsert::pScale, 2.0f);       // A minor
+        Engine e; e.prepare(sr); e.setMetronome(false); e.setVolume(0.8f);
+        Session s; s.tempo = 120.0;
+        Track t; t.shared->gain.store(0.8f); t.regions.push_back({ voice, 1.0 }); t.tune = tune; s.tracks.push_back(t);   // the note starts on beat 2 = sample 24000
+        e.publish(s.makeSnapshot(sr));
+        e.setPlaying(true);
+        run(e, L, R, n + 24000, 256);
+        const double before = pitchOf(voice->left), after = pitchOf(L);
+        std::printf("   sung %.2f Hz, tuned %.2f Hz (A is 220), latency %d samples\n", before, after, tune->latency());
+        check(std::fabs(1200.0 * std::log2(before / 220.0) + 40.0) < 3.0, "the test note is 40 cents flat");
+        check(std::fabs(1200.0 * std::log2(after / 220.0)) < 8.0, "TuneBrew brings it within 8 cents of A");
+        int onset = 0; while (onset < n && std::fabs(L[(size_t) onset]) < 0.01f) ++onset;
+        check(std::abs(onset - 24000) < (int) (0.01 * sr), "the tuned note still starts on time (its delay is made up, within 10 ms)");
+    }
+
     {   // ---- the compressor: denser, not louder ----
         CompInsert comp(sr);
         comp.setParam(CompInsert::pSqueeze, 70.0f);

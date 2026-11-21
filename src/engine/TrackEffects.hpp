@@ -7,6 +7,7 @@
 
 namespace spacebrew { struct Stage; }
 namespace levelbrew { struct Curve; struct Analysis; }
+namespace tunebrew { class TuneEngine; }
 
 namespace musicbrew
 {
@@ -53,6 +54,32 @@ private:
     int64_t at = 0;
     bool run = false;
     double g = 1.0, rideMix = 0.0;
+};
+
+// TuneBrew, Adin's pitch correction. The engine is TuneBrew's own (engines/tune-brew, header only).
+// MusicBrew shows the controls that shape the sound; the key comes from the song.
+class TuneInsert final : public Insert
+{
+public:
+    enum { pRetune, pAmount, pFlex, pHumanize, pVibrato, pTransition, pNatural, pKey, pScale, pCount, kShown = pNatural };
+    static const EffectKnob kKnobs[pCount];
+    explicit TuneInsert(double sampleRate);
+    ~TuneInsert() override;
+    const char* type() const noexcept override { return "tunebrew"; }
+    int latency() const noexcept override { return lat; }
+    void process(float* l, float* r, int n) noexcept override;
+    int numParams() const noexcept override { return pCount; }
+    float param(int i) const noexcept override { return i >= 0 && i < pCount ? values[i].load(std::memory_order_relaxed) : 0.0f; }
+    void setParam(int i, float v) noexcept override;
+    // For the display: the pitch being sung (Hz, 0: none), the note it is pulled to (MIDI, -1: none), and by how many cents.
+    float sungHz() const noexcept;
+    float targetNote() const noexcept;
+    float cents() const noexcept;
+
+private:
+    std::unique_ptr<tunebrew::TuneEngine> engine;
+    std::atomic<float> values[pCount];
+    int lat = 0;
 };
 
 // The compressor: Airwindows Pressure4 (MIT), with the loudness matched before and after so that

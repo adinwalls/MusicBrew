@@ -396,6 +396,7 @@ Notes made while reviewing the preview are design decisions for the real app. Th
 
 | Date | Decision | Section |
 |---|---|---|
+| 2026-11-21 | TuneBrew built in (Adin): fourth rack slot, order LevelBrew → TuneBrew → VoxBrew → Compressor. Its own engine (linked repository); controls shown: Retune, Amount, Flex, Humanize, Vibrato, Slides, Natural/Classic. Its key follows the song's key (chromatic until one is known). Left out for now: phrase pull, transpose, reference pitch, its own key learning | 7.5 |
 | 2026-11-21 | Copy and paste of clips (Adin): Ctrl+C / Ctrl+X on the clicked clip, Ctrl+V pastes at the playhead onto the selected audio track (or the clip's own track if a Drummer is selected). Covered by undo | 4 |
 | 2026-11-21 | Compression and LevelBrew built in (Adin). The rack has three fixed slots in signal order: LevelBrew (rider) → VoxBrew → Compressor; no reordering. LevelBrew uses its own engine (linked repository) and reads the track's clips offline, re-reading when they change. The compressor is Airwindows Pressure4 with three knobs (Squeeze, Speed, Output), loudness matched like Drive, and a gain-reduction meter | 6, 7.5 |
 | 2026-11-21 | Playhead default (Adin): stopping (Space) puts the playhead back where playback or the take started. Clicking the ruler while playing moves that return point; Return still goes to the start of the song | 4 |

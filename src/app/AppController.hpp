@@ -37,6 +37,7 @@ class AppController : public QObject
     // [{type, name, role, about, present, enabled, knobs: [{name, min, max, def, unit, value}]}]
     Q_PROPERTY(QVariantList rack READ rack NOTIFY effectChanged)
     Q_PROPERTY(QVariantMap levelCurve READ levelCurve NOTIFY effectChanged)   // LevelBrew's picture: {seconds, level[], ride[]}
+    Q_PROPERTY(QString tuneReadout READ tuneReadout NOTIFY tick)              // the note TuneBrew is pulling to, and how far off it was sung
     Q_PROPERTY(double rideDb READ rideDb NOTIFY tick)                         // what LevelBrew is doing right now
     Q_PROPERTY(double compDb READ compDb NOTIFY tick)                         // the compressor's gain reduction            // what is being sung and what the voices sing
     // The mixer's master section.
@@ -111,6 +112,7 @@ public:
     QString effectReadout() const;
     QVariantList rack() const;
     QVariantMap levelCurve() const;
+    QString tuneReadout() const;
     double rideDb() const { return rideNow; }
     double compDb() const { return compNow; }
     int recordState() const { return engine.isCountingIn() ? 1 : (engine.isRecording() || (taking && engine.isRecordArmed())) ? 2 : 0; }
@@ -318,7 +320,8 @@ private:
     musicbrew::Region copied;       // the clip on the clipboard (no clip: nothing copied)
     std::weak_ptr<musicbrew::TrackShared> copiedFrom;
     void remember();
-    void applySongKey();             // every VoxBrew follows the song's key
+    void applySongKey();
+    void tuneToSongKey(int scale);             // every VoxBrew follows the song's key
     QString detectKey(int track);     // sets the key from a track's audio; returns what to tell the user
     std::map<const void*, std::pair<std::weak_ptr<const musicbrew::AudioClip>, QVariantList>> peakCache;
     musicbrew::Track* effectTrack();
