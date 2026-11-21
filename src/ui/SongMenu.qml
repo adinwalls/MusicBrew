@@ -11,7 +11,8 @@ Item {
     z: 100
     property string armed: ""          // which risky action is waiting for a second click
     function open() { nameField.text = App.songName; armed = ""; visible = true; nameField.forceActiveFocus(); nameField.selectAll() }
-    function close() { visible = false; armed = "" }
+    // The name field gives the keyboard back, or Space, X and the other shortcuts would keep typing into it.
+    function close() { nameField.focus = false; visible = false; armed = ""; if (parent) parent.forceActiveFocus() }
     // An action that would lose work asks for a second click instead of a dialog.
     function confirmThen(key, needed, action) { if (!needed || armed === key) { armed = ""; action() } else armed = key }
     function save() {
