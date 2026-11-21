@@ -419,6 +419,41 @@ void AppController::removeRegion(int track, int index)
     say(QStringLiteral("Clip removed. Ctrl+Z brings it back."));
 }
 
+void AppController::copyRegion(int track, int index, bool cut)
+{
+    if (taking || exporting || track < 0 || track >= (int) session.tracks.size()) return;
+    auto& list = session.tracks[(size_t) track].regions;
+    if (index < 0 || index >= (int) list.size()) { say(QStringLiteral("Click a clip first, then copy it.")); return; }
+    copied = list[(size_t) index];
+    copiedFrom = session.tracks[(size_t) track].shared;
+    const QString clipName = QString::fromStdString(copied.clip->name);
+    if (cut)
+    {
+        remember();
+        list.erase(list.begin() + index);
+        sessionChanged();
+    }
+    say(QStringLiteral("%1 “%2”. Click the ruler where it should go, select a track, and press Ctrl+V.").arg(cut ? QStringLiteral("Cut") : QStringLiteral("Copied"), clipName));
+}
+
+// Pastes at the playhead. It goes on the selected track if that is an audio track, otherwise on the track it came from.
+void AppController::pasteRegion()
+{
+    if (taking || exporting) return;
+    if (!copied.clip) { say(QStringLiteral("Nothing to paste. Click a clip and press Ctrl+C first.")); return; }
+    auto audio = [this](int i) { return i >= 0 && i < (int) session.tracks.size() && session.tracks[(size_t) i].groove < 0 && !session.tracks[(size_t) i].kit; };
+    int to = audio(selected) ? selected : -1;
+    if (to < 0) for (int i = 0; i < (int) session.tracks.size(); ++i) if (audio(i) && session.tracks[(size_t) i].shared == copiedFrom.lock()) to = i;
+    if (to < 0) { say(QStringLiteral("Select an audio track to paste onto.")); return; }
+    remember();
+    musicbrew::Region r = copied;
+    r.startBeat = std::max(0.0, returnBeat >= 0.0 && !engine.isPlaying() ? returnBeat : engine.positionBeats());
+    session.tracks[(size_t) to].regions.push_back(r);
+    setSelectedTrack(to);
+    sessionChanged();
+    say(QStringLiteral("Pasted “%1” onto “%2”.").arg(QString::fromStdString(r.clip->name), QString::fromStdString(session.tracks[(size_t) to].name)));
+}
+
 // ---------------- export ----------------
 
 void AppController::exportMix(const QString& file)

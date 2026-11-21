@@ -147,6 +147,8 @@ gain reduction; a few dB on the loud lines is plenty for a vocal.
    right edge to trim it (drag back out to get the audio back; nothing is deleted). Click a clip and press
    **Delete** to remove it. Clips, trims and the playhead snap to the grid (beats, or finer when the song is
    short enough to show them); hold **Shift** to place freely, **G** turns snap on and off.
+   **Ctrl+C** copies the clicked clip, **Ctrl+X** cuts it, **Ctrl+V** pastes at the playhead onto the selected
+   audio track (click the ruler to set where; a trimmed clip pastes trimmed).
    A moved clip goes in whole grid steps from where it was, so it stays in time even if it has silence at its
    front. **Ctrl+Z** undoes the last recording, move, trim, delete or tempo match (up to 50 steps).
 7. **Export:** song menu (the song name) > *Export mix*, or **Ctrl+E**. It writes what you hear as a 24-bit WAV in

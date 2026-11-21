@@ -243,6 +243,8 @@ public:
     Q_INVOKABLE void moveRegion(int track, int index, double startBeat, int toTrack);
     Q_INVOKABLE void trimRegion(int track, int index, double startBeat, double endBeat);
     Q_INVOKABLE void removeRegion(int track, int index);
+    Q_INVOKABLE void copyRegion(int track, int index, bool cut = false);
+    Q_INVOKABLE void pasteRegion();                         // at the playhead, on the selected audio track
     Q_INVOKABLE void undoTake();                            // removes the last recording
     double songBeats() const { return songLength; }
     bool exportNow(const QString& file);
@@ -313,6 +315,8 @@ private:
     bool exporting = false, snapOn = true;
     struct UndoState { std::vector<std::pair<std::shared_ptr<musicbrew::TrackShared>, std::vector<musicbrew::Region>>> regions; double tempo, gridOffset; };
     std::vector<UndoState> undoStack;
+    musicbrew::Region copied;       // the clip on the clipboard (no clip: nothing copied)
+    std::weak_ptr<musicbrew::TrackShared> copiedFrom;
     void remember();
     void applySongKey();             // every VoxBrew follows the song's key
     QString detectKey(int track);     // sets the key from a track's audio; returns what to tell the user

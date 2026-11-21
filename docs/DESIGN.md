@@ -396,6 +396,7 @@ Notes made while reviewing the preview are design decisions for the real app. Th
 
 | Date | Decision | Section |
 |---|---|---|
+| 2026-11-21 | Copy and paste of clips (Adin): Ctrl+C / Ctrl+X on the clicked clip, Ctrl+V pastes at the playhead onto the selected audio track (or the clip's own track if a Drummer is selected). Covered by undo | 4 |
 | 2026-11-21 | Compression and LevelBrew built in (Adin). The rack has three fixed slots in signal order: LevelBrew (rider) → VoxBrew → Compressor; no reordering. LevelBrew uses its own engine (linked repository) and reads the track's clips offline, re-reading when they change. The compressor is Airwindows Pressure4 with three knobs (Squeeze, Speed, Output), loudness matched like Drive, and a gain-reduction meter | 6, 7.5 |
 | 2026-11-21 | Playhead default (Adin): stopping (Space) puts the playhead back where playback or the take started. Clicking the ruler while playing moves that return point; Return still goes to the start of the song | 4 |
 | 2026-11-21 | Key detection (Adin): the first long file dropped also sets the song's key, shown in the display; every VoxBrew follows the song's key. Because the answer is often ambiguous, the four most likely keys are kept and K (or a click on KEY) steps through them by ear; Shift+K listens again; setting the key on VoxBrew by hand sets the song's key | 5, 7 |

@@ -38,6 +38,9 @@ Window {
     Shortcut { sequence: "]"; enabled: !songMenu.visible; onActivated: App.nudgeGrid(1, 0) }
     Shortcut { sequence: "{"; enabled: !songMenu.visible; onActivated: App.nudgeGrid(0, -5) }
     Shortcut { sequence: "}"; enabled: !songMenu.visible; onActivated: App.nudgeGrid(0, 5) }
+    Shortcut { sequences: [StandardKey.Copy]; enabled: !songMenu.visible; onActivated: App.copyRegion(win.selRegionTrack, win.selRegionIndex, false) }
+    Shortcut { sequences: [StandardKey.Cut]; enabled: !songMenu.visible; onActivated: App.copyRegion(win.selRegionTrack, win.selRegionIndex, true) }
+    Shortcut { sequences: [StandardKey.Paste]; enabled: !songMenu.visible; onActivated: App.pasteRegion() }
     Shortcut { sequence: "Ctrl+E"; enabled: !songMenu.visible; onActivated: App.exportMix() }
     Shortcut { sequences: [StandardKey.Undo]; enabled: !songMenu.visible; onActivated: App.undoTake() }
     Shortcut { sequence: StandardKey.Open; onActivated: songMenu.open() }
