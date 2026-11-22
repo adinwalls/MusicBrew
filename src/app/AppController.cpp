@@ -1425,7 +1425,7 @@ void AppController::openSong(const QString& path)
                     else fx = std::make_shared<musicbrew::CompInsert>(engine.sampleRate());
                     const auto* k = rider ? musicbrew::LevelInsert::kKnobs : tuner ? musicbrew::TuneInsert::kKnobs : spacer ? musicbrew::SpaceInsert::kKnobs : musicbrew::CompInsert::kKnobs;
                     const QJsonObject params = e.value("params").toObject();
-                    for (int p = 0; p < fx->numParams(); ++p) if (params.contains(QLatin1String(k[p].symbol))) fx->setParam(p, (float) params.value(QLatin1String(k[p].symbol)).toDouble());
+                    for (int p = fx->numParams() - 1; p >= 0; --p) if (params.contains(QLatin1String(k[p].symbol))) fx->setParam(p, (float) params.value(QLatin1String(k[p].symbol)).toDouble());
                     fx->enabled.store(e.value("enabled").toBool(true));
                     (rider ? t.level : tuner ? t.tune : spacer ? t.space : t.comp) = fx;
                     continue;

@@ -628,6 +628,50 @@ int main()
         check(std::abs(onset - 24000) < (int) (0.01 * sr), "the tuned note still starts on time (its delay is made up, within 10 ms)");
     }
 
+    {   // ---- TuneBrew's Tune knob: one knob moves the others, and more Tune means closer to pitch ----
+        TuneInsert knob(sr);
+        knob.setParam(TuneInsert::pTune, 50.0f);
+        check(knob.param(TuneInsert::pRetune) == 20.0f && knob.param(TuneInsert::pAmount) == 100.0f && knob.param(TuneInsert::pFlex) == 20.0f && knob.param(TuneInsert::pHumanize) == 30.0f
+              && knob.param(TuneInsert::pVibrato) == 100.0f && knob.param(TuneInsert::pTransition) == 40.0f && knob.param(TuneInsert::pPull) == 0.0f, "Tune at half way is TuneBrew's own starting point");
+        bool steady = true;
+        for (int tune = 1; tune <= 100; ++tune)
+            for (int p : { TuneInsert::pRetune, TuneInsert::pFlex, TuneInsert::pHumanize, TuneInsert::pVibrato, TuneInsert::pTransition })
+                steady = steady && TuneInsert::tuneSetting(p, (float) tune) <= TuneInsert::tuneSetting(p, (float) tune - 1) + 1e-4f
+                                && TuneInsert::tuneSetting(TuneInsert::pPull, (float) tune) >= TuneInsert::tuneSetting(TuneInsert::pPull, (float) tune - 1) - 1e-4f
+                                && TuneInsert::tuneSetting(TuneInsert::pAmount, (float) tune) >= TuneInsert::tuneSetting(TuneInsert::pAmount, (float) tune - 1) - 1e-4f;
+        check(steady, "turning Tune up never makes any knob gentler");
+        knob.setParam(TuneInsert::pTune, 100.0f);
+        check(knob.param(TuneInsert::pRetune) == 0.0f && knob.param(TuneInsert::pPull) == 100.0f && knob.param(TuneInsert::pVibrato) == 0.0f, "Tune fully up: Retune 0, Pull 100, vibrato flattened");
+        knob.setParam(TuneInsert::pHumanize, 44.0f);
+        check(knob.param(TuneInsert::pHumanize) == 44.0f && knob.param(TuneInsert::pTune) == 100.0f, "a knob can still be set by hand afterwards");
+
+        // A note 30 cents flat with a 40 cent vibrato: how far from A it wanders at three Tune settings.
+        auto wander = [&](float tune)
+        {
+            TuneInsert t(sr); t.setParam(TuneInsert::pKey, 9.0f); t.setParam(TuneInsert::pScale, 2.0f); t.setParam(TuneInsert::pTune, tune);
+            const int n = (int) (4 * sr); std::vector<float> l((size_t) n), r((size_t) n); double ph = 0.0;
+            for (int i = 0; i < n; ++i)
+            {
+                const double tt = (double) i / sr, cents = -30.0 + 40.0 * std::sin(2 * M_PI * 5.5 * tt) * std::min(1.0, tt / 0.4);
+                ph += 2 * M_PI * 220.0 * std::pow(2.0, cents / 1200.0) / sr;
+                double v = 0.0; for (int h = 1; h <= 8; ++h) v += std::sin(h * ph) / h;
+                l[(size_t) i] = r[(size_t) i] = (float) (0.2 * v);
+            }
+            for (int at = 0; at < n; at += 256) { t.locate(at, true); t.process(l.data() + at, r.data() + at, std::min(256, n - at)); }
+            double lp = 0.0, prev = 0.0, last = -1.0, sum = 0.0; int count = 0;
+            for (int i = t.latency() + (int) sr; i < n; ++i)
+            {
+                lp += 0.05 * (l[(size_t) i] - lp);
+                if (prev < 0.0 && lp >= 0.0) { const double x = i - lp / (lp - prev); if (last > 0.0) { const double off = 1200.0 * std::log2(sr / (x - last) / 220.0); if (std::fabs(off) < 300.0) { sum += off * off; ++count; } } last = x; }
+                prev = lp;
+            }
+            return std::sqrt(sum / std::max(1, count));
+        };
+        const double gentle = wander(0.0f), middle = wander(50.0f), hard = wander(100.0f);
+        std::printf("   Tune 0 / 50 / 100: the note wanders %.1f / %.1f / %.1f cents from A\n", gentle, middle, hard);
+        check(gentle > middle && middle > hard + 10.0 && hard < 3.0, "more Tune holds the note closer to pitch; fully up it is within 3 cents");
+    }
+
     {   // ---- SpaceBrew on a track: dry when turned down, a tail with Reverb up, a repeat with Echo on ----
         const int n = (int) (2 * sr);
         auto render = [&](float mix, bool echo)

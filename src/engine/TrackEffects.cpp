@@ -108,7 +108,31 @@ const EffectKnob TuneInsert::kKnobs[pCount] = {
     { "natural", "Natural", 0.0f, 1.0f, 1.0f, "" },             // 1: Natural mode, 0: Classic (plain hard correction)
     { "key", "Key", 0.0f, 11.0f, 0.0f, "" },
     { "scale", "Scale", 0.0f, (float) (tunebrew::kScaleCount - 1), 0.0f, "" },   // 0: chromatic, until the song's key is known
+    { "pull", "Pull", 0.0f, 100.0f, 0.0f, "%" },                 // TuneBrew's phrase pull, over the whole track: at 100 every note snaps fully
+    { "tune", "Tune", 0.0f, 100.0f, 50.0f, "%" },                // the one knob: turns all the others together, gentle to hard
 };
+
+// The Tune knob. Each of the other knobs follows its own path as Tune goes up, so the tuning gets
+// harder a step at a time: first more of the correction is applied, then it gets quicker and stops
+// sparing far-off notes, long notes and note starts, then the singer's vibrato is flattened, and
+// last of all Pull snaps every note. Half way (50) is TuneBrew's own starting point.
+float TuneInsert::tuneSetting(int param, float tune) noexcept
+{
+    const float x = std::clamp(tune, 0.0f, 100.0f) * 0.01f;
+    // a line through (x0, y0) and (x1, y1), flat outside them
+    auto ramp = [x](float x0, float y0, float x1, float y1) { return y0 + (y1 - y0) * std::clamp((x - x0) / (x1 - x0), 0.0f, 1.0f); };
+    switch (param)
+    {
+        case pAmount:     return ramp(0.0f, 60.0f, 0.3f, 100.0f);
+        case pRetune:     return x < 0.5f ? ramp(0.0f, 120.0f, 0.5f, 20.0f) : ramp(0.5f, 20.0f, 0.85f, 0.0f);
+        case pFlex:       return x < 0.5f ? ramp(0.0f, 60.0f, 0.5f, 20.0f) : ramp(0.5f, 20.0f, 0.8f, 0.0f);
+        case pHumanize:   return x < 0.5f ? ramp(0.0f, 80.0f, 0.5f, 30.0f) : ramp(0.5f, 30.0f, 0.8f, 0.0f);
+        case pTransition: return x < 0.5f ? ramp(0.0f, 100.0f, 0.5f, 40.0f) : ramp(0.5f, 40.0f, 0.9f, 0.0f);
+        case pVibrato:    return ramp(0.6f, 100.0f, 1.0f, 0.0f);
+        case pPull:       return ramp(0.7f, 0.0f, 1.0f, 100.0f);
+        default:          return 0.0f;
+    }
+}
 
 TuneInsert::TuneInsert(double sampleRate) : engine(std::make_unique<tunebrew::TuneEngine>())
 {
@@ -120,7 +144,17 @@ TuneInsert::~TuneInsert() = default;
 
 void TuneInsert::setParam(int i, float v) noexcept
 {
-    if (i >= 0 && i < pCount) values[i].store(std::clamp(v, kKnobs[i].min, kKnobs[i].max), std::memory_order_relaxed);
+    if (i < 0 || i >= pCount) return;
+    v = std::clamp(v, kKnobs[i].min, kKnobs[i].max);
+    values[i].store(v, std::memory_order_relaxed);
+    if (i == pTune)
+        for (int p : { pAmount, pRetune, pFlex, pHumanize, pTransition, pVibrato, pPull }) setParam(p, tuneSetting(p, v));
+    if (i == pPull)      // the engine's phrase pull, with one phrase that covers the whole song
+    {
+        tunebrew::RegionSet all;
+        if (v > 0.0f) { all.n = 1; all.r[0].start = -10.0; all.r[0].end = 1.0e9; all.r[0].pull = v * 0.01f; all.r[0].shift = 0; }
+        engine->setRegions(all);
+    }
 }
 
 void TuneInsert::process(float* l, float* r, int n) noexcept
@@ -130,7 +164,8 @@ void TuneInsert::process(float* l, float* r, int n) noexcept
     e.key = (int) std::lround(v(pKey)); e.scale = (int) std::lround(v(pScale));
     e.retuneMs = v(pRetune); e.amount = v(pAmount) * 0.01; e.flex = v(pFlex) * 0.01; e.humanize = v(pHumanize) * 0.01;
     e.vibrato = v(pVibrato) * 0.01; e.transitionMs = v(pTransition); e.mode = v(pNatural) > 0.5 ? 1 : 0;
-    e.setTimeline(false, false, 0.0);
+    e.setTimeline(true, true, (double) std::max<int64_t>(0, at));      // Pull works from the song position (and while stopped, for monitoring)
+    at += n;
     const float* in[2] = { l, r };
     float* out[2] = { l, r };
     e.process(in, out, (uint32_t) n);

@@ -209,11 +209,19 @@ it follows the singer, *Output* a level trim. NOW shows what it is doing at the 
 itself when you record, move or trim a clip. It rides the recorded audio only, not the live input.
 
 **TuneBrew** pulls each sung note to the nearest note of the song's key (the KEY in the display; with no key yet it
-tunes to the nearest semitone). *Retune* is how fast: 0 is the hard, robotic sound, higher is natural. *Amount* is
-how much of the correction is applied. *Flex* leaves alone notes sung far from a scale note, *Humanize* eases off
-on long held notes, *Vibrato* keeps more or less of the singer's own, *Slides* protects the start of each note.
-**Natural** and **Classic** are TuneBrew's two modes. The display shows the note it is pulling to and how far off it
-was sung. Its delay (about 49 ms) is made up automatically. Not in MusicBrew yet: TuneBrew's per-phrase pull.
+tunes to the nearest semitone). One knob does it: **Tune**, from *Gentle* through *Natural* (half way, where it
+starts) and *Firm* to *Hard*. As you turn it, the other knobs turn with it, so you can see what it is doing:
+
+- first more of the correction is applied (*Amount*) and it gets quicker (*Retune*);
+- then it stops sparing notes sung far off (*Flex*), long held notes (*Humanize*) and the start of each note (*Slides*);
+- past about 60 it starts to flatten the singer's own vibrato (*Vibrato*);
+- past 70 **Pull** comes in: TuneBrew's phrase pull over the whole track. At 100 every note snaps fully.
+
+Every knob can still be set by hand afterwards; Tune stays where it was. On the four *Keep it human* knobs, 0 is
+the hardest tuning and the least natural. **Natural** and **Classic** are TuneBrew's two modes (Tune works in
+Natural). The display shows the note it is pulling to and how far off it was sung. Its delay (about 49 ms) is made
+up automatically. The start of each note is not corrected: the engine needs a moment to find the pitch. Not in
+MusicBrew yet: marking single phrases for Pull.
 
 **Compressor** (Airwindows Pressure4): *Squeeze* is how hard, *Speed* how fast it lets go, *Output* a level trim.
 The loudness is matched before and after, so more Squeeze makes the track denser, not louder. The meter shows the

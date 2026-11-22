@@ -248,16 +248,28 @@ Rectangle {
             visible: root.open === "tunebrew"
             width: cols.width - rack.width - cols.spacing; height: parent.height; spacing: 6
             opacity: root.slot("tunebrew").enabled ? 1 : 0.45
+            Module {   // the one knob: it turns all the others, gentle to hard
+                id: tuneBig
+                title: "TUNE"; width: Math.round(96 * root.u)
+                readonly property var s: root.slot("tunebrew").knobs[10] || ({ value: 50 })
+                Knob {
+                    anchors.centerIn: parent; anchors.verticalCenterOffset: -4
+                    size: Math.round(46 * root.u); label: ""; from: 0; to: 100; value: tuneBig.s.value; defaultValue: 50
+                    valueText: tuneBig.s.value < 20 ? "Gentle" : tuneBig.s.value < 62 ? "Natural" : tuneBig.s.value < 88 ? "Firm" : "Hard"
+                    Accessible.name: "Tune: how strongly the voice is tuned"
+                    onMoved: (v) => App.setRackKnob("tunebrew", 10, v)
+                }
+            }
             Module {
-                title: "TUNE"; width: tuneRow.width + 20
-                Row { id: tuneRow; spacing: 2; K { fxType: "tunebrew"; k: 0; tint: "#B48CFF" } K { fxType: "tunebrew"; k: 1 } }
+                title: "HOW HARD"; width: tuneRow.width + 20
+                Row { id: tuneRow; spacing: 2; K { fxType: "tunebrew"; k: 0; tint: "#B48CFF" } K { fxType: "tunebrew"; k: 1; tint: "#B48CFF" } K { fxType: "tunebrew"; k: 9; tint: "#FF5A4D" } }
             }
             Module {
                 title: "KEEP IT HUMAN"; width: humanRow.width + 20
                 Row { id: humanRow; spacing: 2; K { fxType: "tunebrew"; k: 2 } K { fxType: "tunebrew"; k: 3 } K { fxType: "tunebrew"; k: 4 } K { fxType: "tunebrew"; k: 5 } }
             }
             Module {
-                title: "STYLE"; width: Math.round(250 * Math.min(root.u, 1.1))
+                title: "STYLE"; width: Math.round(230 * Math.min(root.u, 1.1))
                 Column {
                     anchors { left: parent.left; right: parent.right; verticalCenter: parent.verticalCenter } spacing: 7
                     Row {
@@ -269,7 +281,7 @@ Rectangle {
                     Text {
                         width: parent.width; wrapMode: Text.WordWrap
                         text: (App.songKey.length > 0 ? "Tunes to the song's key: " + App.songKey + ". K tries the next likely key." : "No song key yet: tunes to the nearest semitone.")
-                              + " Retune at 0 is the hard, robotic sound; turn it up for a natural voice."
+                              + " Turn Tune and watch the other knobs: each one can still be set by hand."
                         color: Theme.subText; font.family: Theme.uiFont; font.pixelSize: 10
                     }
                 }
