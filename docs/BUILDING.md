@@ -334,6 +334,57 @@ Click the song name under "MusicBrew" (top left), or press Ctrl+S or Ctrl+O:
 To delete a saved song, open the song menu and click the **×** on its row, then click it again to confirm. It goes
 to the system wastebasket. The song that is open cannot be deleted.
 
+## Settings and Dropbox
+
+The gear at the top right (or **Ctrl+,**) opens Settings: Light or Dark, Mouse or Touch, snap, and Dropbox.
+
+### Dropbox: one-time setup (the app key)
+
+Dropbox only lets an app sign people in if the app is registered with them. That gives an *app key*: not a
+password, and not secret. You do this once, for MusicBrew as a whole, not per computer.
+
+1. Go to <https://www.dropbox.com/developers/apps> and press **Create app**.
+2. Choose **Scoped access**.
+3. Choose the access type:
+   - **App folder** (recommended): MusicBrew can only see its own folder, `Apps/<the app's name>`, in your Dropbox.
+   - **Full Dropbox**: lets you pick any existing folder in your Dropbox.
+4. Give it a name (Dropbox wants a unique one, and it may not contain the word "Dropbox"), for example `MusicBrew Adin`.
+5. On the **Permissions** tab tick `account_info.read`, `files.metadata.read`, `files.content.read` and
+   `files.content.write`, then press **Submit** at the bottom.
+6. On the **Settings** tab copy the **App key**. Leave the redirect URIs empty; MusicBrew does not use one.
+7. Give the key to MusicBrew, either way:
+   - paste it into Settings > Dropbox (kept on that computer), or
+   - build it in, so every build has it: `cmake -S . -B build -G Ninja -DMB_DROPBOX_APP_KEY=yourkey` then `cmake --build build`.
+
+A new Dropbox app is in "development" status, which limits how many people can sign in with it. Before MusicBrew
+is released to other people, apply for production status on the same page.
+
+### Dropbox: signing in and syncing
+
+1. Settings > **Sign in to Dropbox**. Your browser opens Dropbox; approve, and Dropbox shows a code.
+2. Paste the code into Settings and press **Connect**.
+3. Choose the folder: step through your folders, make a new one if you like, and press **Sync with this folder**.
+
+From then on:
+
+- A song goes up to Dropbox each time you save it, in the background. Songs that were already here go up too.
+- A song that was changed on another computer comes down the next time MusicBrew starts or syncs.
+- A song that is in Dropbox but not on this computer is listed in the song menu as "In Dropbox"; clicking it
+  downloads and opens it.
+- If the same song was changed on two computers, neither is overwritten: yours stays, and the other one appears
+  beside it as "*name* (from Dropbox *date*)".
+- If the song you have open was changed elsewhere and you have no unsaved changes, it is reloaded and the status
+  line says so.
+- Nothing is ever deleted in Dropbox from MusicBrew. A song you delete here stays in Dropbox and shows as "In Dropbox".
+- **Sync now** in Settings does a pass at once; the line under it says what happened, or what went wrong.
+
+Your sign-in is kept in `~/.config/MusicBrew/MusicBrew/dropbox-login.json`, readable only by your user (not in
+the system keyring). **Sign out** removes it. Songs still live in `~/Music/MusicBrew`; Dropbox holds a copy.
+Exports are not synced.
+
+*Tested against a stand-in for Dropbox (`tests/dropbox_test.sh`), not yet against the real service: try it first
+with a throwaway song in a test folder.*
+
 ## Tests
 
 ```bash

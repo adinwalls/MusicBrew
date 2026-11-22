@@ -18,34 +18,37 @@ Window {
     property bool mixer: false            // the console instead of the timeline
 
     // The transport keys rest while the song menu is open, so they can be typed into the name.
-    Shortcut { sequence: "Space"; enabled: !songMenu.visible; onActivated: App.togglePlay() }
-    Shortcut { sequence: "Return"; enabled: !songMenu.visible; onActivated: App.rewind() }
-    Shortcut { sequence: "R"; enabled: !songMenu.visible; onActivated: App.record() }
-    Shortcut { sequence: "M"; enabled: !songMenu.visible; onActivated: App.metronome = !App.metronome }
-    Shortcut { sequence: "X"; enabled: !songMenu.visible; onActivated: win.mixer = !win.mixer }
+    Shortcut { sequence: "Space"; enabled: !win.menuOpen; onActivated: App.togglePlay() }
+    Shortcut { sequence: "Return"; enabled: !win.menuOpen; onActivated: App.rewind() }
+    Shortcut { sequence: "R"; enabled: !win.menuOpen; onActivated: App.record() }
+    Shortcut { sequence: "M"; enabled: !win.menuOpen; onActivated: App.metronome = !App.metronome }
+    Shortcut { sequence: "X"; enabled: !win.menuOpen; onActivated: win.mixer = !win.mixer }
     Shortcut { sequence: StandardKey.Save; onActivated: App.songName.length > 0 ? App.saveSong() : songMenu.open() }
     property int selRegionTrack: -1
     property int selRegionIndex: -1
     Connections { target: App; function onTracksChanged() { win.selRegionTrack = -1; win.selRegionIndex = -1 } }
-    Shortcut { sequences: ["Delete", "Backspace"]; enabled: !songMenu.visible && win.selRegionTrack >= 0; onActivated: App.removeRegion(win.selRegionTrack, win.selRegionIndex) }
+    Shortcut { sequences: ["Delete", "Backspace"]; enabled: !win.menuOpen && win.selRegionTrack >= 0; onActivated: App.removeRegion(win.selRegionTrack, win.selRegionIndex) }
     readonly property real gridX: App.gridOffset / 4 * barWidth     // where bar 1 starts
     function tempoLabel() { return Math.abs(App.tempo - Math.round(App.tempo)) < 0.005 ? Math.round(App.tempo) : App.tempo.toFixed(2) }
-    Shortcut { sequence: "G"; enabled: !songMenu.visible; onActivated: App.snap = !App.snap }
-    Shortcut { sequence: "K"; enabled: !songMenu.visible; onActivated: App.nextKey() }
-    Shortcut { sequence: "Shift+K"; enabled: !songMenu.visible; onActivated: App.findSongKey(-1) }
-    Shortcut { sequence: "T"; enabled: !songMenu.visible; onActivated: App.matchTempo(-1) }
-    Shortcut { sequence: "["; enabled: !songMenu.visible; onActivated: App.nudgeGrid(-1, 0) }
-    Shortcut { sequence: "]"; enabled: !songMenu.visible; onActivated: App.nudgeGrid(1, 0) }
-    Shortcut { sequence: "{"; enabled: !songMenu.visible; onActivated: App.nudgeGrid(0, -5) }
-    Shortcut { sequence: "}"; enabled: !songMenu.visible; onActivated: App.nudgeGrid(0, 5) }
-    Shortcut { sequences: [StandardKey.Copy]; enabled: !songMenu.visible; onActivated: App.copyRegion(win.selRegionTrack, win.selRegionIndex, false) }
-    Shortcut { sequences: [StandardKey.Cut]; enabled: !songMenu.visible; onActivated: App.copyRegion(win.selRegionTrack, win.selRegionIndex, true) }
-    Shortcut { sequences: [StandardKey.Paste]; enabled: !songMenu.visible; onActivated: App.pasteRegion() }
-    Shortcut { sequence: "Ctrl+E"; enabled: !songMenu.visible; onActivated: App.exportMix() }
-    Shortcut { sequences: [StandardKey.Undo]; enabled: !songMenu.visible; onActivated: App.undoTake() }
+    Shortcut { sequence: "G"; enabled: !win.menuOpen; onActivated: App.snap = !App.snap }
+    Shortcut { sequence: "K"; enabled: !win.menuOpen; onActivated: App.nextKey() }
+    Shortcut { sequence: "Shift+K"; enabled: !win.menuOpen; onActivated: App.findSongKey(-1) }
+    Shortcut { sequence: "T"; enabled: !win.menuOpen; onActivated: App.matchTempo(-1) }
+    Shortcut { sequence: "["; enabled: !win.menuOpen; onActivated: App.nudgeGrid(-1, 0) }
+    Shortcut { sequence: "]"; enabled: !win.menuOpen; onActivated: App.nudgeGrid(1, 0) }
+    Shortcut { sequence: "{"; enabled: !win.menuOpen; onActivated: App.nudgeGrid(0, -5) }
+    Shortcut { sequence: "}"; enabled: !win.menuOpen; onActivated: App.nudgeGrid(0, 5) }
+    Shortcut { sequences: [StandardKey.Copy]; enabled: !win.menuOpen; onActivated: App.copyRegion(win.selRegionTrack, win.selRegionIndex, false) }
+    Shortcut { sequences: [StandardKey.Cut]; enabled: !win.menuOpen; onActivated: App.copyRegion(win.selRegionTrack, win.selRegionIndex, true) }
+    Shortcut { sequences: [StandardKey.Paste]; enabled: !win.menuOpen; onActivated: App.pasteRegion() }
+    Shortcut { sequence: "Ctrl+,"; onActivated: settingsMenu.visible ? settingsMenu.close() : settingsMenu.open() }
+    Shortcut { sequence: "Ctrl+E"; enabled: !win.menuOpen; onActivated: App.exportMix() }
+    Shortcut { sequences: [StandardKey.Undo]; enabled: !win.menuOpen; onActivated: App.undoTake() }
     Shortcut { sequence: StandardKey.Open; onActivated: songMenu.open() }
     Shortcut { sequence: StandardKey.New; onActivated: songMenu.open() }
     SongMenu { id: songMenu }
+    SettingsMenu { id: settingsMenu }
+    readonly property bool menuOpen: songMenu.visible || settingsMenu.visible     // typing in a menu must not trigger the single-key shortcuts
     // Closing with unsaved changes opens the song menu instead; closing again really quits.
     property bool closeWarned: false
     onClosing: (close) => {
@@ -162,6 +165,13 @@ Window {
                 }
                 Segment { anchors.verticalCenter: parent.verticalCenter; labels: ["Light", "Dark"]; current: App.dark ? 1 : 0; onPicked: (i) => App.dark = (i === 1) }
                 Segment { anchors.verticalCenter: parent.verticalCenter; labels: ["Mouse", "Touch"]; current: App.touch ? 1 : 0; onPicked: (i) => App.touch = (i === 1) }
+                Text {      // settings
+                    anchors.verticalCenter: parent.verticalCenter
+                    text: "⚙"; color: gearHover.hovered ? Theme.accent : Theme.text; font.pixelSize: Math.round(22 * Theme.unit)
+                    Accessible.role: Accessible.Button; Accessible.name: "Settings"
+                    HoverHandler { id: gearHover; cursorShape: Qt.PointingHandCursor }
+                    TapHandler { margin: 8; onTapped: settingsMenu.visible ? settingsMenu.close() : settingsMenu.open() }
+                }
             }
         }
 

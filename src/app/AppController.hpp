@@ -4,6 +4,7 @@
 #include "../audio/PipeWireOutput.hpp"
 #include "../engine/Session.hpp"
 #include "../engine/VoxInsert.hpp"
+#include "Dropbox.hpp"
 #include "../engine/TrackEffects.hpp"
 #include <QObject>
 #include <QString>
@@ -73,6 +74,7 @@ class AppController : public QObject
     // Songs are folders named <name>.musicbrew in the user's Music/MusicBrew folder.
     Q_PROPERTY(QString songName READ songName NOTIFY songChanged)       // empty: not saved yet
     Q_PROPERTY(bool modified READ modified NOTIFY songChanged)
+    Q_PROPERTY(QObject* dropbox READ dropbox CONSTANT)                    // sign-in, folder and sync status, for the settings page
     Q_PROPERTY(QVariantList songs READ songs NOTIFY songsChanged)       // [{name, path, when}], newest first
     Q_PROPERTY(QString songsFolder READ songsFolder CONSTANT)
     // The Drummer editor, for the selected track when it is a Drummer track.
@@ -200,6 +202,7 @@ public:
     Q_INVOKABLE bool songExists(const QString& name) const;
     Q_INVOKABLE bool deleteSong(const QString& path);       // moves a saved song to the wastebasket
     Q_INVOKABLE void openSong(const QString& path);
+    QObject* dropbox() const { return cloud; }
     bool saveTo(const QString& folder);    // any folder; used by saveSong() and the tests
     Q_INVOKABLE void setKitVolume(int track, int channel, double v);
     Q_INVOKABLE void setKitMute(int track, int channel, bool on);
@@ -296,6 +299,7 @@ private:
     void withKits(QStringList ids, std::function<void()> then);   // runs `then` once those kits are loaded (now, if they are)
     void markChanged();                                 // marks the song as changed since it was last saved
     void setClean(const QString& songName);
+    Dropbox* cloud = nullptr;
     QString name;
     bool dirty = false;
     QString percussionOf(const musicbrew::Track& t) const;                  // regenerates the track's region from its groove and pad

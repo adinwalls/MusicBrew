@@ -24,6 +24,25 @@
 
 AppController::AppController(bool startAudio, QObject* parent) : QObject(parent)
 {
+    // Dropbox: songs go up when saved and come down when they have changed elsewhere.
+    QDir().mkpath(songsFolder());
+    cloud = new Dropbox(songsFolder(), this);
+    connect(cloud, &Dropbox::songsChanged, this, &AppController::songsChanged);
+    connect(this, &AppController::songChanged, cloud, [this] { cloud->setOpenSong(name, dirty); });
+    connect(cloud, &Dropbox::songFetched, this, [this](const QString& n, bool ok) {
+        if (ok) openSong(QDir(songsFolder()).filePath(n + QStringLiteral(".musicbrew")));
+        else say(QStringLiteral("Could not download “%1”: %2").arg(n, cloud->status()));
+    });
+    connect(cloud, &Dropbox::songUpdated, this, [this](const QString& n) {      // a newer version of the open song arrived
+        if (n.compare(name, Qt::CaseInsensitive) != 0 || dirty || taking) return;
+        openSong(QDir(songsFolder()).filePath(name + QStringLiteral(".musicbrew")));
+        say(QStringLiteral("“%1” was changed on another computer. This is the newer version from Dropbox.").arg(n));
+    });
+    connect(cloud, &Dropbox::conflictKept, this, [this](const QString& n, const QString& copy) {
+        emit songsChanged();
+        say(QStringLiteral("“%1” was changed here and on another computer. Both are kept: the other one is “%2”.").arg(n, copy));
+    });
+    QTimer::singleShot(1500, cloud, &Dropbox::syncNow);
     QSettings s;
     isDark = s.value("theme/dark", true).toBool();
     isTouch = s.value("input/touch", false).toBool();
@@ -1190,6 +1209,9 @@ QVariantList AppController::songs() const
         out.append(QVariantMap { { "name", f.completeBaseName() }, { "path", f.filePath() },
                                  { "when", project.lastModified().toString(QStringLiteral("d MMM yyyy, hh:mm")) } });
     }
+    // Songs that are in Dropbox but not on this computer yet: opening one downloads it.
+    if (cloud) for (const QString& n : cloud->cloudSongs())
+        out.append(QVariantMap { { "name", n }, { "path", QStringLiteral("dropbox:") + n }, { "when", QStringLiteral("In Dropbox · click to download") }, { "cloud", true } });
     return out;
 }
 
@@ -1248,6 +1270,8 @@ bool AppController::saveSong(const QString& asName)
     setClean(n);
     emit songsChanged();
     say(QStringLiteral("Saved “%1”.").arg(n));
+    cloud->setOpenSong(name, dirty);
+    cloud->syncNow();                       // goes up to Dropbox in the background, if signed in
     return true;
 }
 
@@ -1354,6 +1378,12 @@ bool AppController::saveTo(const QString& folder)
 void AppController::openSong(const QString& path)
 {
     if (loading || taking) return;
+    if (path.startsWith(QLatin1String("dropbox:")))      // only in Dropbox so far: fetch it, then open it
+    {
+        say(QStringLiteral("Downloading “%1” from Dropbox…").arg(path.mid(8)));
+        cloud->fetchSong(path.mid(8));
+        return;
+    }
     const QDir dir(path);
     QFile in(dir.filePath(QStringLiteral("project.json")));
     QJsonParseError parse {};
