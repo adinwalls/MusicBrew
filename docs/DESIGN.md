@@ -396,6 +396,7 @@ Notes made while reviewing the preview are design decisions for the real app. Th
 
 | Date | Decision | Section |
 |---|---|---|
+| 2026-11-22 | Faders, knobs and sliders must move with the first pixel of a mouse drag (Adin: the mixer fader felt like it had resistance). Cause: the toolkit's default 10-pixel drag threshold. Now 0 for the mouse profile, 4 pixels in Touch so a resting finger does not nudge a control | 4 |
 | 2026-11-22 | **Guiding line (Adin):** simplicity of use without giving up too much of the professional features. MusicBrew should be the tool beginners gravitate to and professionals love, because it is a fun way to do what a complicated DAW like Ardour or Bitwig does. Use this to settle every "how much control do we show" question | 1 |
 | 2026-11-22 | TuneBrew: the Natural / Classic pair is replaced by one **Robot** lamp, off by default (on = Classic, the stair-step effect). Checked: on a held note Classic and Natural-with-knobs-at-zero tune identically; they differ only in that Classic follows the raw pitch and so steps between notes | 7.5 |
 | 2026-11-22 | TuneBrew in MusicBrew must be easy (Adin): one **Tune** knob that moves all the others along their own curves, harder as it goes up, with the other knobs visibly turning so the user learns what they do; a **Pull** knob (phrase pull over the whole track) that the Tune knob also raises towards the top. The human knobs keep their direction (0 = hardest tuning, least natural): Adin confirmed that reads correctly. Half way on Tune is TuneBrew's own defaults | 7.5 |

@@ -141,6 +141,7 @@ Window {
                         HoverHandler { id: tempoHover; cursorShape: Qt.SizeVerCursor }
                         DragHandler {
                             id: tempoDrag; target: null
+                            dragThreshold: Theme.touch ? 4 : 0
                             property real start: 120
                             onActiveChanged: if (active) start = App.tempo
                             onTranslationChanged: if (active) App.tempo = Math.round(start - translation.y / 3)

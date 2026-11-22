@@ -76,6 +76,7 @@ Rectangle {
             }
             DragHandler {
                 target: null
+                dragThreshold: Theme.touch ? 4 : 0
                 onCentroidChanged: if (active) App.setTrackVolume(root.index, Math.max(0, Math.min(1, centroid.position.x / fader.width)))
             }
             TapHandler {

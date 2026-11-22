@@ -48,6 +48,7 @@ Item {
     Rectangle { x: 3; y: cap.y + cap.height; width: cap.width - 2; height: 4; radius: 2; color: "#000000"; opacity: 0.3; z: -1 }   // shadow
     DragHandler {
         target: null
+        dragThreshold: Theme.touch ? 4 : 0      // no dead zone: the control moves with the first pixel
         property real start: 0
         onActiveChanged: if (active) start = root.value
         onTranslationChanged: if (active) root.moved(Math.max(0, Math.min(1, start - translation.y / root.travel)))

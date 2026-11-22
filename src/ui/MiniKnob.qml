@@ -53,6 +53,7 @@ Item {
     HoverHandler { id: hover }
     DragHandler {
         id: drag; target: null
+        dragThreshold: Theme.touch ? 4 : 0      // no dead zone: the control moves with the first pixel
         property real start: 0
         onActiveChanged: if (active) start = root.norm
         onTranslationChanged: if (active) root.moved(Math.max(0, Math.min(1, start - translation.y / 160)))

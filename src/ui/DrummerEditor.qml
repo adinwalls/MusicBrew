@@ -148,7 +148,7 @@ Rectangle {
                 function set(p) {
                     App.setDrumPad(Math.max(0, Math.min(1, 1 - (p.y - 8) / (pad.height - 16))), Math.max(0, Math.min(1, (p.x - 8) / (pad.width - 16))))
                 }
-                DragHandler { target: null; onCentroidChanged: if (active) pad.set(centroid.position) }
+                DragHandler { target: null; dragThreshold: Theme.touch ? 4 : 0; onCentroidChanged: if (active) pad.set(centroid.position) }
                 TapHandler { onTapped: (pt) => pad.set(pt.position) }
                 activeFocusOnTab: true
                 Keys.onUpPressed: App.setDrumPad(App.drumLoudness + 0.05, App.drumComplexity)
@@ -222,7 +222,7 @@ Rectangle {
                                 width: d; height: d; radius: d / 2; color: Theme.accent; opacity: piece.on ? 1 : 0.5
                             }
                             function set(x) { App.setKitVolume(App.selectedTrack, index, Math.max(0, Math.min(1, (x - 6) / (width - 12)))) }
-                            DragHandler { target: null; onCentroidChanged: if (active) parent.set(centroid.position.x) }
+                            DragHandler { target: null; dragThreshold: Theme.touch ? 4 : 0; onCentroidChanged: if (active) parent.set(centroid.position.x) }
                             TapHandler { onTapped: (pt) => parent.set(pt.position.x); onDoubleTapped: App.setKitVolume(App.selectedTrack, index, 0.8) }
                         }
                         Rectangle {   // the pad: on or off
