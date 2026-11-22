@@ -218,8 +218,9 @@ starts) and *Firm* to *Hard*. As you turn it, the other knobs turn with it, so y
 - past 70 **Pull** comes in: TuneBrew's phrase pull over the whole track. At 100 every note snaps fully.
 
 Every knob can still be set by hand afterwards; Tune stays where it was. On the four *Keep it human* knobs, 0 is
-the hardest tuning and the least natural. **Natural** and **Classic** are TuneBrew's two modes (Tune works in
-Natural). The display shows the note it is pulling to and how far off it was sung. Its delay (about 49 ms) is made
+the hardest tuning and the least natural. The **Robot** lamp (off by default) is TuneBrew's Classic mode: the
+voice follows the raw pitch and steps from note to note on slides and wide vibrato, the stair-step sound; the
+*Keep it human* knobs are bypassed while it is on. The display shows the note it is pulling to and how far off it was sung. Its delay (about 49 ms) is made
 up automatically. The start of each note is not corrected: the engine needs a moment to find the pitch. Not in
 MusicBrew yet: marking single phrases for Pull.
 

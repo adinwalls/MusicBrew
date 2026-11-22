@@ -245,6 +245,8 @@ Rectangle {
 
         // ---------------- TuneBrew's panel ----------------
         Row {
+            id: tunePanel
+            readonly property bool robot: (root.slot("tunebrew").knobs[6] || { value: 1 }).value < 0.5     // TuneBrew's Classic mode
             visible: root.open === "tunebrew"
             width: cols.width - rack.width - cols.spacing; height: parent.height; spacing: 6
             opacity: root.slot("tunebrew").enabled ? 1 : 0.45
@@ -265,23 +267,19 @@ Rectangle {
                 Row { id: tuneRow; spacing: 2; K { fxType: "tunebrew"; k: 0; tint: "#B48CFF" } K { fxType: "tunebrew"; k: 1; tint: "#B48CFF" } K { fxType: "tunebrew"; k: 9; tint: "#FF5A4D" } }
             }
             Module {
-                title: "KEEP IT HUMAN"; width: humanRow.width + 20
+                title: "KEEP IT HUMAN"; width: humanRow.width + 20; opacity: tunePanel.robot ? 0.4 : 1
                 Row { id: humanRow; spacing: 2; K { fxType: "tunebrew"; k: 2 } K { fxType: "tunebrew"; k: 3 } K { fxType: "tunebrew"; k: 4 } K { fxType: "tunebrew"; k: 5 } }
             }
             Module {
-                title: "STYLE"; width: Math.round(230 * Math.min(root.u, 1.1))
+                title: "ROBOT"; width: Math.round(230 * Math.min(root.u, 1.1))
                 Column {
                     anchors { left: parent.left; right: parent.right; verticalCenter: parent.verticalCenter } spacing: 7
-                    Row {
-                        spacing: 6
-                        readonly property bool natural: (root.slot("tunebrew").knobs[6] || { value: 1 }).value > 0.5
-                        Lamp { text: "Natural"; on: parent.natural; onToggled: App.setRackKnob("tunebrew", 6, 1) }
-                        Lamp { text: "Classic"; on: !parent.natural; onToggled: App.setRackKnob("tunebrew", 6, 0) }
-                    }
+                    Lamp { text: "Robot"; on: tunePanel.robot; onToggled: App.setRackKnob("tunebrew", 6, tunePanel.robot ? 1 : 0) }
                     Text {
                         width: parent.width; wrapMode: Text.WordWrap
-                        text: (App.songKey.length > 0 ? "Tunes to the song's key: " + App.songKey + ". K tries the next likely key." : "No song key yet: tunes to the nearest semitone.")
-                              + " Turn Tune and watch the other knobs: each one can still be set by hand."
+                        text: tunePanel.robot ? "On: the voice steps from note to note, the stair-step sound. Tune sets how fast; the Keep it human knobs are bypassed."
+                              : (App.songKey.length > 0 ? "Tunes to the song's key: " + App.songKey + ". K tries the next likely key." : "No song key yet: tunes to the nearest semitone.")
+                                + " Turn Tune and watch the other knobs move."
                         color: Theme.subText; font.family: Theme.uiFont; font.pixelSize: 10
                     }
                 }
