@@ -167,7 +167,10 @@ The same three commands as on Pop!_OS, run inside the container. Then load it as
      played up to a full shuffle. **Fills**: none, short (last two beats), a full bar, or a fill every 4 bars instead of 8.
    - **Kit pieces**: Kick, Snare, Hi-hat, Toms, Cymbals and the drummer's own percussion (Shaker, Tambourine or
      Cabasa), each a button to switch it on or off with its level slider above (double-click resets).
-     The ◀ ▶ chooser beside the heading swaps the kit: **Big Rusty** (big 1980s rock kit), **Virtuosity** (natural jazz kit, sticks), **Swirly** (small kit played with brushes) or **808** (electronic). The
+     The ◀ ▶ chooser beside the heading swaps the kit: **Big Rusty** (big 1980s rock kit), **Virtuosity** (natural jazz kit, sticks), **Swirly** (small kit played with brushes), **Unruly** (rough and
+     lo-fi), **Muldjord** (rock and metal), **DRS** (handmade kit, jazz to rock) or **808** (electronic). All are
+     matched in loudness. *Muldjord and DRS come from DrumGizmo.org under a licence that asks for a credit: if you
+     release music made with either, include "Drum samples provided by DrumGizmo.org" in its credits.* The
      groove stays the same, and the choice is saved with the song.
    - **Now playing** shows the drummer and groove; ◀ ▶ step through the grooves.
    - **Mood** (top right): your audition names as a filter across all drummers; ◀ ▶ then step only through that mood.
@@ -415,6 +418,8 @@ resources/kits/percussion/   shaker, cabasa and tambourine from Virtuosity Drums
 resources/kits/808/          electronic kit, synthesised by tools/kits/build_808.py (MusicBrew's own)
 resources/kits/virtuosity/   Virtuosity Drums (Versilian Studios, CC0), packed by tools/kits/build_virtuosity.py
 resources/kits/swirly/       Swirly Drums (Karoryfer Samples, CC0), packed by tools/kits/build_swirly.py
+resources/kits/unruly/       Unruly Drums (Karoryfer Samples, CC0), packed by tools/kits/build_unruly.py
+resources/kits/muldjord/     MuldjordKit and resources/kits/drs/ DRSKit (drumgizmo.org, CC BY 4.0), packed by tools/kits/build_drumgizmo.py
 resources/kits/big-rusty/    Big Rusty Drums (Karoryfer Samples, CC0), packed by tools/kits/build_kit.py
 resources/demo/              the demo groove (from the Groove MIDI Dataset, CC BY 4.0) and the four drum stems
 tests/engine_test.cpp        headless engine test

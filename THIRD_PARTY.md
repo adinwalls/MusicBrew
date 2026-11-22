@@ -14,6 +14,8 @@ MusicBrew is meant to stay closed-source-capable, so everything here is permissi
 | Big Rusty Drums | `resources/kits/big-rusty/` | Karoryfer Samples | CC0 1.0 |
 | Swirly Drums | `resources/kits/swirly/` (licence file included) | Karoryfer Samples | CC0 1.0 |
 | Unruly Drums | `resources/kits/unruly/` (licence file included) | Karoryfer Samples | CC0 1.0 |
+| MuldjordKit 3.0 | `resources/kits/muldjord/` (its README included) | Lars Muldjord, drumgizmo.org | CC BY 4.0. Credit required: "Drum samples provided by DrumGizmo.org", also on music released with it |
+| DRSKit 2.1 | `resources/kits/drs/` (its README included) | Deva and Lars Muldjord with DRSDrums, drumgizmo.org | CC BY 4.0. Credit required, as above |
 | Shaker, cabasa, tambourine (Virtuosity Drums) | `resources/kits/percussion/` | Versilian Studios | CC0 1.0 |
 | Virtuosity Drums (the kit) | `resources/kits/virtuosity/` (licence file included) | Versilian Studios | CC0 1.0 |
 | Drum grooves (Groove MIDI Dataset) | `resources/drummer/`, `resources/demo/` | Google LLC (Magenta) | CC BY 4.0: credit required |

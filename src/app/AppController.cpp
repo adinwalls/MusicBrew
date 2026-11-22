@@ -1136,9 +1136,9 @@ void AppController::addDrummer(int drummerIndex)
 }
 
 // The kits a Drummer can play, in the order the chooser steps through them (folder under resources/kits, name shown).
-static const char* const kKitIds[] = { "big-rusty", "virtuosity", "swirly", "unruly", "808" };
-static const char* const kKitNames[] = { "Big Rusty", "Virtuosity", "Swirly", "Unruly", "808" };
-static constexpr int kKitCount = 5;
+static const char* const kKitIds[] = { "big-rusty", "virtuosity", "swirly", "unruly", "muldjord", "drs", "808" };
+static const char* const kKitNames[] = { "Big Rusty", "Virtuosity", "Swirly", "Unruly", "Muldjord", "DRS", "808" };
+static constexpr int kKitCount = 7;
 QStringList AppController::kitNames() const { QStringList out; for (const char* n : kKitNames) out << QLatin1String(n); return out; }
 
 void AppController::withKits(QStringList ids, std::function<void()> then)
@@ -1188,7 +1188,10 @@ void AppController::setDrumKit(int index)
         tr.kit = kits[id]; tr.kitId = id.toStdString();
         sessionChanged();
         emit drummerChanged();
-        say(QStringLiteral("Kit: %1.").arg(kitNames().value(drumKit())));
+        // The two DrumGizmo kits are free to use but ask for a credit on anything released with them.
+        const bool credit = id == QLatin1String("muldjord") || id == QLatin1String("drs");
+        say(QStringLiteral("Kit: %1.").arg(kitNames().value(drumKit()))
+            + (credit ? QStringLiteral(" If you release music made with this kit, its licence asks for the credit “Drum samples provided by DrumGizmo.org”.") : QString()));
     });
 }
 
