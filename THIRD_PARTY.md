@@ -12,6 +12,7 @@ MusicBrew is meant to stay closed-source-capable, so everything here is permissi
 | TuneBrew engine (`engines/tune-brew/src/TuneEngine.hpp` and the headers it includes) | git submodule | Adin Walls | Adin's own; used here under his own terms |
 | Signalsmith Stretch and Signalsmith Linear (time-stretching for lining up vocal doubles) | `vendor/signalsmith/`, unmodified, from signalsmith-stretch commit 88061fd and linear 0.6.6 | Geraint Luff / Signalsmith Audio Ltd | MIT (`vendor/signalsmith/LICENSE-stretch.txt`, `LICENSE-linear.txt`) |
 | Big Rusty Drums | `resources/kits/big-rusty/` | Karoryfer Samples | CC0 1.0 |
+| Swirly Drums | `resources/kits/swirly/` (licence file included) | Karoryfer Samples | CC0 1.0 |
 | Shaker, cabasa, tambourine (Virtuosity Drums) | `resources/kits/percussion/` | Versilian Studios | CC0 1.0 |
 | Virtuosity Drums (the kit) | `resources/kits/virtuosity/` (licence file included) | Versilian Studios | CC0 1.0 |
 | Drum grooves (Groove MIDI Dataset) | `resources/drummer/`, `resources/demo/` | Google LLC (Magenta) | CC BY 4.0: credit required |

@@ -178,7 +178,7 @@ public:
     void setDrumPercussion(bool on);
     QString percussionName() const;   // "Shaker", "Cabasa" or "Tambourine" for the selected Drummer track
     QString grooveTitle() const;
-    QStringList kitNames() const { return { QStringLiteral("Big Rusty"), QStringLiteral("Virtuosity"), QStringLiteral("808") }; }
+    QStringList kitNames() const { return { QStringLiteral("Big Rusty"), QStringLiteral("Virtuosity"), QStringLiteral("Swirly"), QStringLiteral("808") }; }
     int drumKit() const;
     void setDrumKit(int index);
     double drumFills() const { auto* t = drummerTrack(); return t ? t->style.fills : 0.5; }
