@@ -216,6 +216,8 @@ public:
     Q_INVOKABLE void addEffect(const QString& type);
     Q_INVOKABLE void removeEffect(const QString& type);
     Q_INVOKABLE void setEffectEnabled(const QString& type, bool on);
+    Q_INVOKABLE void addDouble();                           // a second take under the selected vocal, kept in time with it
+    Q_INVOKABLE void setDoubleSync(int level);              // 0 off, 1 loose, 2 tight, 3 locked
     Q_INVOKABLE void setRackKnob(const QString& type, int knob, double value);   // LevelBrew and the compressor
     Q_INVOKABLE void setEffectParam(int param, double value);
     Q_INVOKABLE void loadEffectPreset(int index);
@@ -325,6 +327,10 @@ private:
     QString detectKey(int track);     // sets the key from a track's audio; returns what to tell the user
     std::map<const void*, std::pair<std::weak_ptr<const musicbrew::AudioClip>, QVariantList>> peakCache;
     musicbrew::Track* effectTrack();
+    void alignDoubles();
+    std::vector<float> trackMono(const musicbrew::Track& t) const;
+    QString leadNameOf(const musicbrew::Track& t) const;
+    QString alignNote;
     void feedRiders();              // gives each LevelBrew its track's audio when that audio has changed
     double rideNow = 0.0, compNow = 0.0;
     const musicbrew::Track* effectTrack() const { return const_cast<AppController*>(this)->effectTrack(); }

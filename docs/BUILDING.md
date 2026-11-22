@@ -179,6 +179,21 @@ The same three commands as on Pop!_OS, run inside the container. Then load it as
 Known limits for now: one style (rock); one Drummer region covering the whole song;
 audio files do not follow the tempo.
 
+## Doubles (a second take kept in time with the lead)
+
+1. Select the vocal track and press **+ Double** (beside the track's name above the effect rack). A sub-track appears
+   under it, marked ↳. If the lead has TuneBrew, the double gets the same tuning.
+2. Record the second take onto the double (select it, **R**), or drag or paste a clip onto it.
+3. It lines itself up: each syllable is moved onto the lead's timing without changing its pitch. The clip is marked
+   "in sync" and the status line says how far out it was and how much of it matched.
+4. **Off / Loose / Tight / Locked** sets how closely it follows: as sung, halfway, most of the way (the default), or
+   fully. The take itself is kept, so you can change this at any time.
+5. **+ Double** again adds another double of the same lead.
+
+Where the double sings something the lead does not (an ad-lib, a missed line), that part is left where it was. It
+lines up again by itself when you move or trim either clip, re-record the lead, or reopen the song (a long take
+takes a few seconds; the pointer shows it is busy). There is no pitch matching to the lead: use TuneBrew on the double.
+
 ## Effects: the rack
 
 Select an audio track and the **Effects** rack appears under the timeline. It has five slots, and the sound passes
@@ -321,6 +336,7 @@ build/engine-test   # timing, regions, loop, faders, mute/solo, drum sampler, th
 ```
 src/engine/Engine.hpp        transport, track mixer, metronome; the real-time code (no allocation, locks or I/O)
 src/engine/Session.hpp       the song as the interface edits it; turned into an immutable snapshot for the audio thread
+src/engine/Align.*           lining a double up with its lead: the comparison and the re-timing (Signalsmith Stretch)
 src/engine/Insert.hpp         an effect on a track; VoxInsert.* is VoxBrew built in (engines/vox-brew)
 src/engine/Analog.*          the analog path: console and tape per channel, the bus, the Space reverb
 src/engine/analog/           the Airwindows effects it is built from (vendor/airwindows/, unmodified)

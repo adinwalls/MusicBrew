@@ -91,7 +91,47 @@ Rectangle {
         x: 16; width: parent.width - 32; height: Math.round(40 * root.u)
         Rectangle { id: dot; anchors.verticalCenter: parent.verticalCenter; width: 8; height: 8; radius: 4; color: Theme.audioRegion }
         Text { id: title; anchors { left: dot.right; leftMargin: 10; verticalCenter: parent.verticalCenter } text: "EFFECTS"; color: Theme.text; font.family: Theme.uiFont; font.pixelSize: 13; font.bold: true; font.letterSpacing: 2 }
-        Text { anchors { left: title.right; leftMargin: 14; verticalCenter: parent.verticalCenter } text: root.track ? root.track.name : ""; color: Theme.subText; font.family: Theme.uiFont; font.pixelSize: 12 }
+        Text { id: trackName; anchors { left: title.right; leftMargin: 14; verticalCenter: parent.verticalCenter } text: root.track ? root.track.name : ""; color: Theme.subText; font.family: Theme.uiFont; font.pixelSize: 12 }
+        // Doubles: a vocal gets a button that adds a second take under it; a double shows how tightly it follows its lead.
+        Rectangle {
+            visible: !!root.track && !root.track.double
+            anchors { left: trackName.right; leftMargin: 18; verticalCenter: parent.verticalCenter }
+            height: Math.round(24 * root.u); width: addDoubleText.width + 22; radius: 6; color: "transparent"; border.width: 1; border.color: Theme.border
+            Accessible.role: Accessible.Button; Accessible.name: "Add a double of this track"
+            Text { id: addDoubleText; anchors.centerIn: parent; text: "+ Double"; color: Theme.text; font.family: Theme.uiFont; font.pixelSize: 11; font.bold: true }
+            TapHandler { onTapped: App.addDouble() }
+        }
+        Row {
+            visible: !!root.track && !!root.track.double
+            anchors { left: trackName.right; leftMargin: 18; verticalCenter: parent.verticalCenter }
+            spacing: 8
+            Text { anchors.verticalCenter: parent.verticalCenter; text: "follows “" + (root.track ? root.track.lead : "") + "”"; color: Theme.subText; font.family: Theme.uiFont; font.pixelSize: 11 }
+            Rectangle {
+                height: Math.round(26 * root.u); width: syncRow.width + 4; radius: 7
+                color: Theme.dark ? "#59000000" : "#24000000"; border.width: 1; border.color: Theme.dark ? "#30000000" : "#18000000"
+                Row {
+                    id: syncRow; x: 2; anchors.verticalCenter: parent.verticalCenter
+                    Repeater {
+                        model: ["Off", "Loose", "Tight", "Locked"]
+                        Rectangle {
+                            readonly property bool on: !!root.track && root.track.sync === index
+                            width: Math.round(54 * root.u); height: Math.round(22 * root.u); radius: 5
+                            color: on ? Theme.accent : "transparent"
+                            Accessible.role: Accessible.RadioButton; Accessible.name: "Sync " + modelData; Accessible.checked: on
+                            Text { anchors.centerIn: parent; text: modelData; color: parent.on ? Theme.accentText : Theme.text; font.family: Theme.uiFont; font.pixelSize: 11; font.bold: parent.on }
+                            TapHandler { onTapped: App.setDoubleSync(index) }
+                        }
+                    }
+                }
+            }
+            Rectangle {
+                anchors.verticalCenter: parent.verticalCenter
+                height: Math.round(24 * root.u); width: moreDoubleText.width + 22; radius: 6; color: "transparent"; border.width: 1; border.color: Theme.border
+                Accessible.role: Accessible.Button; Accessible.name: "Add another double of the same lead"
+                Text { id: moreDoubleText; anchors.centerIn: parent; text: "+ Double"; color: Theme.text; font.family: Theme.uiFont; font.pixelSize: 11; font.bold: true }
+                TapHandler { onTapped: App.addDouble() }
+            }
+        }
         Rectangle {   // what the effect hears and sings
             visible: root.open === "voxbrew" || root.open === "tunebrew"
             anchors { right: parent.right; verticalCenter: parent.verticalCenter }

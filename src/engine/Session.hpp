@@ -16,6 +16,13 @@ struct Region
     int64_t offset = 0;      // samples trimmed off the front of the clip
     int64_t length = 0;      // samples played; 0: to the end of the clip
     int64_t frames() const { const int64_t rest = std::max<int64_t>(0, (int64_t) clip->frames() - offset); return length > 0 ? std::min(length, rest) : rest; }
+    // A double that has been lined up with its lead plays this instead: the same stretch of song, re-timed.
+    // The take itself (clip) is kept, so the lining-up can be redone or switched off.
+    std::shared_ptr<const AudioClip> aligned;
+    uint64_t alignedFor = 0;     // what it was worked out from; when that changes it is worked out again
+    const std::shared_ptr<const AudioClip>& playClip() const { return aligned ? aligned : clip; }
+    int64_t playOffset() const { return aligned ? 0 : offset; }
+    int64_t playFrames() const { return aligned ? std::min<int64_t>(frames(), (int64_t) aligned->frames()) : frames(); }
 };
 
 // A stretch of the timeline that plays a drum pattern, repeating it if the region is longer.
@@ -31,6 +38,10 @@ struct Track
     std::string kind = "audio";               // "audio" or "drums": picks the region colour
     std::shared_ptr<TrackShared> shared = std::make_shared<TrackShared>();
     std::vector<Region> regions;
+    // A double: a second take of another track (its lead), kept in time with it. `sync` is how tightly:
+    // 0 off, 1 loose, 2 tight, 3 locked.
+    std::shared_ptr<TrackShared> guide;
+    int sync = 2;
     // Drum tracks: a kit, its mixer, and pattern regions.
     std::shared_ptr<const DrumKit> kit;
     std::string kitId;                // which kit ("big-rusty", "808"), for saving
@@ -84,10 +95,10 @@ struct Session
             for (const auto& r : t.regions)
             {
                 RegionRT x;
-                x.clip = r.clip;
+                x.clip = r.playClip();
                 x.start = (int64_t) std::llround(r.startBeat * s->samplesPerBeat);
-                x.offset = r.offset;
-                x.length = std::min<int64_t>(r.frames(), s->loopLength - x.start);
+                x.offset = r.playOffset();
+                x.length = std::min<int64_t>(r.playFrames(), s->loopLength - x.start);
                 if (x.length > 0) rt.regions.push_back(std::move(x));
             }
             if (t.kit && t.drums)

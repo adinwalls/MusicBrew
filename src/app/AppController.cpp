@@ -1,6 +1,9 @@
 // MusicBrew - the bridge between the QML interface and the engine.
 #include "../engine/Tempo.hpp"
 #include <QCoreApplication>
+#include <QGuiApplication>
+#include <QCursor>
+#include "../engine/Align.hpp"
 #include <QEventLoop>
 #include "AppController.hpp"
 #include <QDateTime>
@@ -183,10 +186,12 @@ void AppController::finishTake()
     takeL.clear(); takeR.clear();
     remember();
     session.tracks[(size_t) takeTrack].regions.push_back({ clip, (double) start / engine.samplesPerBeat() });
+    alignNote.clear();
     sessionChanged();
     say(peak < 0.003 ? QStringLiteral("Recorded %1 s, but it is silent. Check the input in your system's sound settings.").arg(seconds, 0, 'f', 1)
-                     : QStringLiteral("Recorded %1 s onto “%2”%3. Ctrl+Z undoes it.").arg(seconds, 0, 'f', 1).arg(QString::fromStdString(session.tracks[(size_t) takeTrack].name),
-                                                                         clip->path.empty() ? QStringLiteral(" (could not write the take to disk, so it will not be saved)") : QString()));
+                     : alignNote.isEmpty() ? QStringLiteral("Recorded %1 s onto “%2”%3. Ctrl+Z undoes it.").arg(seconds, 0, 'f', 1).arg(QString::fromStdString(session.tracks[(size_t) takeTrack].name),
+                                                                         clip->path.empty() ? QStringLiteral(" (could not write the take to disk, so it will not be saved)") : QString())
+                                           : QStringLiteral("Recorded %1 s. ").arg(seconds, 0, 'f', 1) + alignNote);
 }
 
 // Remembers where every clip is (and the tempo and bar lines) so the next change can be undone.
@@ -737,6 +742,120 @@ QVariantMap AppController::levelCurve() const
     return { { "seconds", seconds }, { "level", l }, { "ride", r } };
 }
 
+// A track's clips as one mono line from the start of the song (what the track plays, before its effects).
+std::vector<float> AppController::trackMono(const musicbrew::Track& t) const
+{
+    const double spb = engine.sampleRate() * 60.0 / session.tempo;
+    std::vector<float> mono((size_t) std::max<int64_t>(1, (int64_t) std::llround(songLength * spb)), 0.0f);
+    for (const auto& r : t.regions)
+    {
+        const auto& clip = r.playClip();
+        const int64_t start = (int64_t) std::llround(r.startBeat * spb), off = r.playOffset(), n = std::min<int64_t>(r.playFrames(), (int64_t) mono.size() - start);
+        for (int64_t i = 0; i < n; ++i) mono[(size_t) (start + i)] += 0.5f * (clip->left[(size_t) (off + i)] + clip->right[(size_t) (off + i)]);
+    }
+    return mono;
+}
+
+// ---------------- doubles ----------------
+
+QString AppController::leadNameOf(const musicbrew::Track& t) const
+{
+    if (t.guide) for (const auto& other : session.tracks) if (other.shared == t.guide) return QString::fromStdString(other.name);
+    return {};
+}
+
+static double tightnessOf(int sync) { return sync <= 0 ? 0.0 : sync == 1 ? 0.5 : sync == 2 ? 0.85 : 1.0; }
+
+// Lines every double up with its lead. Each clip is only worked out again when it, its lead or the
+// tightness has changed. Runs before the song is handed to the audio engine.
+void AppController::alignDoubles()
+{
+    const double sr = engine.sampleRate(), spb = sr * 60.0 / session.tempo;
+    bool waiting = false;
+    for (auto& t : session.tracks)
+    {
+        if (!t.guide) continue;
+        const musicbrew::Track* lead = nullptr;
+        for (const auto& other : session.tracks) if (other.shared == t.guide && &other != &t) lead = &other;
+        if (!lead) { t.guide.reset(); for (auto& r : t.regions) { r.aligned.reset(); r.alignedFor = 0; } continue; }   // the lead is gone: an ordinary track again
+        if (t.sync <= 0) { for (auto& r : t.regions) { r.aligned.reset(); r.alignedFor = 0; } continue; }
+        uint64_t leadSig = 1469598103934665603ull;
+        auto mix = [](uint64_t& sig, uint64_t v) { sig = (sig ^ v) * 1099511628211ull; };
+        for (const auto& r : lead->regions) { mix(leadSig, (uint64_t) (uintptr_t) r.clip.get()); mix(leadSig, (uint64_t) std::llround(r.startBeat * spb / 48.0)); mix(leadSig, (uint64_t) r.offset); mix(leadSig, (uint64_t) r.frames()); }
+        std::vector<float> leadMono;
+        for (auto& r : t.regions)
+        {
+            uint64_t sig = leadSig;
+            mix(sig, (uint64_t) (uintptr_t) r.clip.get()); mix(sig, (uint64_t) std::llround(r.startBeat * spb / 48.0)); mix(sig, (uint64_t) r.offset); mix(sig, (uint64_t) r.frames()); mix(sig, (uint64_t) t.sync + 7);
+            if (sig == r.alignedFor) continue;
+            if (lead->regions.empty()) { r.aligned.reset(); r.alignedFor = sig; continue; }
+            if (!waiting) { QGuiApplication::setOverrideCursor(Qt::WaitCursor); waiting = true; }
+            if (leadMono.empty()) leadMono = trackMono(*lead);
+            const int64_t start = (int64_t) std::llround(r.startBeat * spb), n = r.frames();
+            // The same stretch of song from both takes, starting together.
+            std::vector<float> leadPart((size_t) n, 0.0f), mine((size_t) n);
+            for (int64_t i = 0; i < n; ++i)
+            {
+                if (start + i >= 0 && start + i < (int64_t) leadMono.size()) leadPart[(size_t) i] = leadMono[(size_t) (start + i)];
+                mine[(size_t) i] = 0.5f * (r.clip->left[(size_t) (r.offset + i)] + r.clip->right[(size_t) (r.offset + i)]);
+            }
+            const musicbrew::TimeMap map = musicbrew::alignTakes(leadPart.data(), (long) n, mine.data(), (long) n, sr);
+            auto out = std::make_shared<musicbrew::AudioClip>();
+            out->sampleRate = sr; out->name = r.clip->name;
+            musicbrew::stretchToMap(r.clip->left.data() + r.offset, r.clip->right.data() + r.offset, (long) n, sr, map, tightnessOf(t.sync), (long) n, out->left, out->right);
+            r.aligned = out; r.alignedFor = sig;
+            double trusted = 0.0;
+            for (float v : map.trust) trusted += v;
+            const int matched = map.trust.empty() ? 0 : (int) std::lround(100.0 * trusted / (double) map.trust.size());
+            alignNote = matched < 20 ? QStringLiteral("“%1” does not seem to be the same performance as “%2”, so it was left as it is.").arg(QString::fromStdString(t.name), QString::fromStdString(lead->name))
+                                     : QStringLiteral("“%1” lined up with “%2”: it was %3 ms out on average, %4% of it matched.").arg(QString::fromStdString(t.name), QString::fromStdString(lead->name)).arg(map.averageShift() * 1000.0, 0, 'f', 0).arg(matched);
+        }
+    }
+    if (waiting) { QGuiApplication::restoreOverrideCursor(); if (!alignNote.isEmpty()) QTimer::singleShot(0, this, [this, note = alignNote] { if (!taking) say(note); }); }
+}
+
+// Adds a double under the selected vocal track: a second take that is kept in time with it.
+void AppController::addDouble()
+{
+    if (taking || exporting || session.tracks.size() >= 32) return;
+    auto* sel = effectTrack();
+    if (!sel) { say(QStringLiteral("Select the vocal track you want to double first.")); return; }
+    int lead = selected;
+    if (sel->guide) for (int i = 0; i < (int) session.tracks.size(); ++i) if (session.tracks[(size_t) i].shared == sel->guide) lead = i;   // from a double: another double of the same lead
+    const musicbrew::Track& from = session.tracks[(size_t) lead];
+    int count = 0, at = lead + 1;
+    for (int i = 0; i < (int) session.tracks.size(); ++i) if (session.tracks[(size_t) i].guide == from.shared) { ++count; at = std::max(at, i + 1); }
+    musicbrew::Track t;
+    t.name = (QString::fromStdString(from.name) + QStringLiteral(" double") + (count > 0 ? QStringLiteral(" %1").arg(count + 1) : QString())).toStdString();
+    t.kind = "audio";
+    t.guide = from.shared;
+    t.shared->send.store(from.shared->send.load());
+    if (from.tune)      // tuned like its lead
+    {
+        t.tune = std::make_shared<musicbrew::TuneInsert>(engine.sampleRate());
+        for (int p = 0; p < from.tune->numParams(); ++p) t.tune->setParam(p, from.tune->param(p));
+    }
+    const QString leadName = QString::fromStdString(from.name);
+    session.tracks.insert(session.tracks.begin() + at, std::move(t));
+    undoStack.clear();          // the tracks have moved; older undo steps no longer line up
+    sessionChanged();
+    setSelectedTrack(at);
+    say(QStringLiteral("Double added under “%1”. Record or drop the second take onto it and it lines itself up with the lead.").arg(leadName));
+}
+
+void AppController::setDoubleSync(int level)
+{
+    auto* t = effectTrack();
+    if (!t || !t->guide || taking || exporting) return;
+    level = std::clamp(level, 0, 3);
+    if (level == t->sync) return;
+    t->sync = level;
+    alignNote.clear();
+    sessionChanged();
+    static const char* names[4] = { "Off: the double plays as it was sung", "Loose: pulled halfway to the lead", "Tight: pulled most of the way to the lead", "Locked: every syllable on the lead" };
+    say(alignNote.isEmpty() || level == 0 ? QString::fromLatin1(names[level]) + QLatin1Char('.') : QString::fromLatin1(names[level]) + QStringLiteral(". ") + alignNote);
+}
+
 // A rider needs to have read its track before the song plays. This renders the track's clips to one mono
 // line and hands it over, but only when the clips have changed since last time.
 void AppController::feedRiders()
@@ -748,16 +867,10 @@ void AppController::feedRiders()
         if (!rider) continue;
         uint64_t sig = 1469598103934665603ull;
         auto mix = [&sig](uint64_t v) { sig = (sig ^ v) * 1099511628211ull; };
-        for (const auto& r : t.regions) { mix((uint64_t) (uintptr_t) r.clip.get()); mix((uint64_t) std::llround(r.startBeat * spb)); mix((uint64_t) r.offset); mix((uint64_t) r.frames()); }
+        for (const auto& r : t.regions) { mix((uint64_t) (uintptr_t) r.playClip().get()); mix((uint64_t) std::llround(r.startBeat * spb)); mix((uint64_t) r.playOffset()); mix((uint64_t) r.playFrames()); }
         mix((uint64_t) t.regions.size() + 1);
         if (sig == rider->signature()) continue;
-        std::vector<float> mono((size_t) std::max<int64_t>(1, (int64_t) std::llround(songLength * spb)), 0.0f);
-        for (const auto& r : t.regions)
-        {
-            const int64_t start = (int64_t) std::llround(r.startBeat * spb), n = std::min<int64_t>(r.frames(), (int64_t) mono.size() - start);
-            for (int64_t i = 0; i < n; ++i) mono[(size_t) (start + i)] += 0.5f * (r.clip->left[(size_t) (r.offset + i)] + r.clip->right[(size_t) (r.offset + i)]);
-        }
-        rider->setAudio(mono, sig);
+        rider->setAudio(trackMono(t), sig);
     }
 }
 
@@ -854,6 +967,7 @@ void AppController::sessionChanged()
     for (auto& t : session.tracks)       // every track gets its analog channel (made here, off the audio thread)
         if (!t.shared->strip) t.shared->strip = musicbrew::makeChannelStrip(engine.sampleRate());
     songLength = session.lengthBeats(engine.sampleRate());
+    alignDoubles();
     feedRiders();
     engine.publish(session.makeSnapshot(engine.sampleRate()));
     trackLevel.resize(session.tracks.size(), 0.0);
@@ -867,26 +981,27 @@ void AppController::sessionChanged()
         {
             const double lengthBeats = (double) r.frames() / spb;
             // The waveform is worked out once per clip: a whole song is millions of samples.
-            auto& cached = peakCache[r.clip.get()];
+            const auto& drawn = r.playClip();       // a lined-up double shows what it plays
+            auto& cached = peakCache[drawn.get()];
             auto& peaks = cached.second;
-            if (peaks.isEmpty() || cached.first.lock() != r.clip)
+            if (peaks.isEmpty() || cached.first.lock() != drawn)
             {
-                peaks.clear(); cached.first = r.clip;
-                const long shown = r.clip->frames();
+                peaks.clear(); cached.first = drawn;
+                const long shown = drawn->frames();
                 const int n = (int) std::clamp<long>(shown / 4800, 8, 1200);   // a peak per tenth of a second
                 for (int i = 0; i < n; ++i)
                 {
                     const long a = shown * i / n, b = std::max(a + 1, shown * (i + 1) / n);
                     float pk = 0.0f;
-                    for (long k = a; k < b; ++k) pk = std::max(pk, std::max(std::fabs(r.clip->left[(size_t) k]), std::fabs(r.clip->right[(size_t) k])));
+                    for (long k = a; k < b; ++k) pk = std::max(pk, std::max(std::fabs(drawn->left[(size_t) k]), std::fabs(drawn->right[(size_t) k])));
                     peaks.append(pk);
                 }
             }
             // A trimmed region shows its part of the waveform.
-            const double total = std::max<double>(1.0, (double) r.clip->frames());
-            const int first = std::clamp((int) std::floor((double) r.offset / total * peaks.size()), 0, (int) peaks.size() - 1);
-            const int count = std::clamp((int) std::ceil((double) r.frames() / total * peaks.size()), 1, (int) peaks.size() - first);
-            regions.append(QVariantMap { { "startBeat", r.startBeat }, { "lengthBeats", lengthBeats }, { "name", QString::fromStdString(r.clip->name) },
+            const double total = std::max<double>(1.0, (double) drawn->frames());
+            const int first = std::clamp((int) std::floor((double) r.playOffset() / total * peaks.size()), 0, (int) peaks.size() - 1);
+            const int count = std::clamp((int) std::ceil((double) r.playFrames() / total * peaks.size()), 1, (int) peaks.size() - first);
+            regions.append(QVariantMap { { "startBeat", r.startBeat }, { "lengthBeats", lengthBeats }, { "name", QString::fromStdString(r.clip->name) + (r.aligned ? QStringLiteral("  ·  in sync") : QString()) },
                                          { "peaks", count == peaks.size() ? peaks : peaks.mid(first, count) }, { "audio", true },
                                          { "beforeBeats", (double) r.offset / spb }, { "afterBeats", (double) ((int64_t) r.clip->frames() - r.offset - r.frames()) / spb } });
         }
@@ -908,6 +1023,7 @@ void AppController::sessionChanged()
         trackList.append(QVariantMap { { "name", QString::fromStdString(t.name) }, { "kind", QString::fromStdString(t.kind) },
                                        { "volume", (double) t.shared->gain.load() }, { "mute", t.shared->mute.load() },
                                        { "solo", t.shared->solo.load() }, { "regions", regions }, { "monitor", t.shared->monitor.load() },
+                                       { "double", t.guide != nullptr }, { "sync", t.sync }, { "lead", leadNameOf(t) },
                                        { "pan", (double) t.shared->pan.load() }, { "send", (double) t.shared->send.load() }, { "tape", (double) t.shared->tape.load() },
                                        { "drive", (double) t.shared->drive.load() }, { "drummer", t.groove >= 0 },
                                        { "effect", t.insert ? QString::fromLatin1(t.insert->type()) : QString() },
@@ -1215,6 +1331,9 @@ bool AppController::saveTo(const QString& folder)
                                          { "fills", t.style.fills }, { "swing", t.style.swing }, { "time", t.style.time },
                                          { "kitLevels", kitLevels }, { "kitMutes", kitMutes } };
         }
+        if (t.guide)
+            for (int i = 0; i < (int) session.tracks.size(); ++i)
+                if (session.tracks[(size_t) i].shared == t.guide) { o["doubleOf"] = i; o["sync"] = t.sync; }
         tracks.append(o);
     }
     QJsonArray savedChoices;
@@ -1257,6 +1376,7 @@ void AppController::openSong(const QString& path)
 
     auto build = [this, root, tracks, dir, path] {
         std::vector<musicbrew::Track> made;
+        std::vector<int> doubleOf;
         std::map<QString, std::shared_ptr<const musicbrew::AudioClip>> clips;
         QStringList problems;
         for (const auto& v : tracks)
@@ -1265,6 +1385,8 @@ void AppController::openSong(const QString& path)
             musicbrew::Track t;
             t.name = o.value("name").toString().toStdString();
             t.kind = o.value("kind").toString("audio").toStdString();
+            doubleOf.push_back(o.contains("doubleOf") ? o.value("doubleOf").toInt(-1) : -1);
+            t.sync = std::clamp(o.value("sync").toInt(2), 0, 3);
             t.shared->gain.store((float) std::clamp(o.value("volume").toDouble(0.8), 0.0, 1.0));
             t.shared->mute.store(o.value("mute").toBool()); t.shared->solo.store(o.value("solo").toBool());
             t.shared->pan.store((float) std::clamp(o.value("pan").toDouble(0.0), -1.0, 1.0));
@@ -1340,6 +1462,8 @@ void AppController::openSong(const QString& path)
             }
             made.push_back(std::move(t));
         }
+        for (size_t i = 0; i < made.size() && i < doubleOf.size(); ++i)      // doubles find their leads again
+            if (doubleOf[i] >= 0 && doubleOf[i] < (int) made.size() && doubleOf[i] != (int) i) made[i].guide = made[(size_t) doubleOf[i]].shared;
         engine.setPlaying(false); engine.rewind();
         session.tracks = std::move(made);
         undoStack.clear();
