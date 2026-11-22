@@ -8,7 +8,10 @@ if(NOT CMAKE_BUILD_TYPE)
     set(CMAKE_BUILD_TYPE Release)
 endif()
 
-find_package(Qt6 6.4 REQUIRED COMPONENTS Core Gui Qml Quick)
+find_package(Qt6 6.4 REQUIRED COMPONENTS Core Gui Qml Quick Network)
+
+# Dropbox sync needs the app key from Dropbox's developer site (see docs/BUILDING.md). Without one it can be typed into Settings.
+set(MB_DROPBOX_APP_KEY "" CACHE STRING "The Dropbox app key for built-in sync")
 find_package(PkgConfig REQUIRED)
 pkg_check_modules(PIPEWIRE REQUIRED IMPORTED_TARGET libpipewire-0.3)
 pkg_check_modules(SNDFILE REQUIRED IMPORTED_TARGET sndfile)
@@ -34,6 +37,7 @@ set_target_properties(mbdsp PROPERTIES AUTOMOC OFF POSITION_INDEPENDENT_CODE ON)
 qt_add_executable(musicbrew
     src/app/main.cpp
     src/app/AppController.cpp src/app/AppController.hpp
+    src/app/Dropbox.cpp src/app/Dropbox.hpp
     src/audio/PipeWireOutput.cpp src/audio/PipeWireOutput.hpp
     src/engine/AudioClip.cpp src/engine/AudioClip.hpp
     src/engine/DrumKit.cpp src/engine/DrumKit.hpp
@@ -69,7 +73,8 @@ qt_add_qml_module(musicbrew
     QML_FILES ${MB_QML_FILES}
     RESOURCES ${MB_FONT_FILES})
 
-target_link_libraries(musicbrew PRIVATE mbdsp Qt6::Core Qt6::Gui Qt6::Qml Qt6::Quick PkgConfig::PIPEWIRE PkgConfig::SNDFILE PkgConfig::SAMPLERATE)
+target_compile_definitions(musicbrew PRIVATE MB_DROPBOX_APP_KEY="${MB_DROPBOX_APP_KEY}")
+target_link_libraries(musicbrew PRIVATE mbdsp Qt6::Core Qt6::Gui Qt6::Qml Qt6::Quick Qt6::Network PkgConfig::PIPEWIRE PkgConfig::SNDFILE PkgConfig::SAMPLERATE)
 target_compile_definitions(musicbrew PRIVATE MB_DEMO_DIR="${CMAKE_SOURCE_DIR}/resources/demo" MB_KITS_DIR="${CMAKE_SOURCE_DIR}/resources/kits" MB_DRUMMER_DIR="${CMAKE_SOURCE_DIR}/resources/drummer")
 
 # Headless engine test (no Qt, no audio device).
@@ -78,3 +83,8 @@ target_compile_definitions(engine-test PRIVATE MB_SOURCE_DIR="${CMAKE_SOURCE_DIR
 target_link_libraries(engine-test PRIVATE mbdsp PkgConfig::SNDFILE PkgConfig::SAMPLERATE pthread)
 enable_testing()
 add_test(NAME engine COMMAND engine-test)
+
+# Dropbox sync, driven from the command line against tests/mock_dropbox.py (see tests/dropbox_test.sh).
+qt_add_executable(dropbox-test tests/dropbox_test.cpp src/app/Dropbox.cpp src/app/Dropbox.hpp)
+set_target_properties(dropbox-test PROPERTIES AUTOMOC ON)
+target_link_libraries(dropbox-test PRIVATE Qt6::Core Qt6::Gui Qt6::Network)
