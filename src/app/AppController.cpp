@@ -1135,8 +1135,11 @@ void AppController::addDrummer(int drummerIndex)
     withKits({ QStringLiteral("big-rusty") }, create);
 }
 
-static const char* const kKitIds[] = { "big-rusty", "virtuosity", "swirly", "808" };
-static constexpr int kKitCount = 4;
+// The kits a Drummer can play, in the order the chooser steps through them (folder under resources/kits, name shown).
+static const char* const kKitIds[] = { "big-rusty", "virtuosity", "swirly", "unruly", "808" };
+static const char* const kKitNames[] = { "Big Rusty", "Virtuosity", "Swirly", "Unruly", "808" };
+static constexpr int kKitCount = 5;
+QStringList AppController::kitNames() const { QStringList out; for (const char* n : kKitNames) out << QLatin1String(n); return out; }
 
 void AppController::withKits(QStringList ids, std::function<void()> then)
 {
