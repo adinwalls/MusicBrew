@@ -1135,7 +1135,8 @@ void AppController::addDrummer(int drummerIndex)
     withKits({ QStringLiteral("big-rusty") }, create);
 }
 
-static const char* const kKitIds[] = { "big-rusty", "808" };
+static const char* const kKitIds[] = { "big-rusty", "virtuosity", "808" };
+static constexpr int kKitCount = 3;
 
 void AppController::withKits(QStringList ids, std::function<void()> then)
 {
@@ -1167,14 +1168,14 @@ void AppController::withKits(QStringList ids, std::function<void()> then)
 int AppController::drumKit() const
 {
     auto* t = drummerTrack();
-    for (int i = 0; t && i < 2; ++i) if (t->kitId == kKitIds[i]) return i;
+    for (int i = 0; t && i < kKitCount; ++i) if (t->kitId == kKitIds[i]) return i;
     return 0;
 }
 
 void AppController::setDrumKit(int index)
 {
     auto* t = drummerTrack();
-    index = ((index % 2) + 2) % 2;
+    index = ((index % kKitCount) + kKitCount) % kKitCount;
     if (!t || index == drumKit()) return;
     const QString id = QLatin1String(kKitIds[index]);
     const int track = selected;
@@ -1401,7 +1402,7 @@ void AppController::openSong(const QString& path)
         if (v.toObject().contains("drummer"))
         {
             const QString id = v.toObject().value("drummer").toObject().value("kit").toString(QStringLiteral("big-rusty"));
-            needed << (id == QLatin1String("808") ? id : QStringLiteral("big-rusty"));
+            needed << (id == QLatin1String("808") || id == QLatin1String("virtuosity") ? id : QStringLiteral("big-rusty"));
         }
 
     auto build = [this, root, tracks, dir, path] {

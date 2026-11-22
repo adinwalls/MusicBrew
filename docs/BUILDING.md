@@ -167,7 +167,7 @@ The same three commands as on Pop!_OS, run inside the container. Then load it as
      played up to a full shuffle. **Fills**: none, short (last two beats), a full bar, or a fill every 4 bars instead of 8.
    - **Kit pieces**: Kick, Snare, Hi-hat, Toms, Cymbals and the drummer's own percussion (Shaker, Tambourine or
      Cabasa), each a button to switch it on or off with its level slider above (double-click resets).
-     The ◀ ▶ chooser beside the heading swaps the kit: **Big Rusty** (acoustic) or **808** (electronic). The
+     The ◀ ▶ chooser beside the heading swaps the kit: **Big Rusty** (big 1980s rock kit), **Virtuosity** (natural jazz kit, sticks) or **808** (electronic). The
      groove stays the same, and the choice is saved with the song.
    - **Now playing** shows the drummer and groove; ◀ ▶ step through the grooves.
    - **Mood** (top right): your audition names as a filter across all drummers; ◀ ▶ then step only through that mood.
@@ -413,6 +413,7 @@ engines/tune-brew/           TuneBrew (git submodule): pitch correction
 resources/drummer/rock.txt   the Drummer's grooves: Adin's 218 kept auditions (tools/drummer/export_library.py)
 resources/kits/percussion/   shaker, cabasa and tambourine from Virtuosity Drums (Versilian Studios, CC0), tools/kits/build_percussion.py
 resources/kits/808/          electronic kit, synthesised by tools/kits/build_808.py (MusicBrew's own)
+resources/kits/virtuosity/   Virtuosity Drums (Versilian Studios, CC0), packed by tools/kits/build_virtuosity.py
 resources/kits/big-rusty/    Big Rusty Drums (Karoryfer Samples, CC0), packed by tools/kits/build_kit.py
 resources/demo/              the demo groove (from the Groove MIDI Dataset, CC BY 4.0) and the four drum stems
 tests/engine_test.cpp        headless engine test

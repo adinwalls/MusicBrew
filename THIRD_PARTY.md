@@ -13,6 +13,7 @@ MusicBrew is meant to stay closed-source-capable, so everything here is permissi
 | Signalsmith Stretch and Signalsmith Linear (time-stretching for lining up vocal doubles) | `vendor/signalsmith/`, unmodified, from signalsmith-stretch commit 88061fd and linear 0.6.6 | Geraint Luff / Signalsmith Audio Ltd | MIT (`vendor/signalsmith/LICENSE-stretch.txt`, `LICENSE-linear.txt`) |
 | Big Rusty Drums | `resources/kits/big-rusty/` | Karoryfer Samples | CC0 1.0 |
 | Shaker, cabasa, tambourine (Virtuosity Drums) | `resources/kits/percussion/` | Versilian Studios | CC0 1.0 |
+| Virtuosity Drums (the kit) | `resources/kits/virtuosity/` (licence file included) | Versilian Studios | CC0 1.0 |
 | Drum grooves (Groove MIDI Dataset) | `resources/drummer/`, `resources/demo/` | Google LLC (Magenta) | CC BY 4.0: credit required |
 | Red Hat Display, Share Tech Mono | `resources/fonts/` | The Red Hat Project Authors; Carrois Type Design | SIL Open Font License 1.1 |
 | Ash Veneer (photograph, the Studio White side strips) | `resources/textures/source/`, cut by `tools/textures/make_ash.py` | Poly Haven (polyhaven.com/a/ash_veneer) | CC0 1.0 |
