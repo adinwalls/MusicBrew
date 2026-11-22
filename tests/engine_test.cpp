@@ -4,6 +4,7 @@
 #include "../src/engine/VoxInsert.hpp"
 #include "../src/engine/Tempo.hpp"
 #include "../src/engine/TrackEffects.hpp"
+#include "../src/engine/Align.hpp"
 #include <sndfile.h>
 #include <cstdio>
 #include <map>
@@ -644,6 +645,84 @@ int main()
         check(energy(dry, 0.02, 2.0) < 1e-9, "SpaceBrew with Reverb at zero and Echo off adds nothing");
         check(energy(wet, 0.05, 1.0) > 1e-4, "with Reverb up, the blip rings on");
         check(energy(echoed, 0.49, 0.53) > 1e-3 && energy(echoed, 0.2, 0.45) < 1e-6, "with Echo on at 500 ms, the repeat comes half a second later");
+    }
+
+    {   // ---- doubles: a second take sung up to 90 ms early or late is pulled onto the lead ----
+        struct Syl { double t, d, f0, formant; };
+        auto sing = [&](const std::vector<Syl>& syl, double seconds, unsigned seed)
+        {
+            std::vector<float> x((size_t) (seconds * sr));
+            for (auto& v : x) { seed = seed * 1664525u + 1013904223u; v = ((float) (seed >> 8) / 16777216.0f - 0.5f) * 0.004f; }
+            for (const auto& y : syl)
+                for (long i = 0; i < (long) (y.d * sr); ++i)
+                {
+                    const long at = (long) (y.t * sr) + i; if (at < 0 || at >= (long) x.size()) continue;
+                    const double tt = (double) i / sr, env = std::min(1.0, std::min(tt / 0.012, (y.d - tt) / 0.04));
+                    double v = 0.0;
+                    for (int h = 1; h * y.f0 < 6000; ++h) { const double f = h * y.f0; v += (std::exp(-std::pow((f - y.formant) / 500.0, 2)) + 0.05) * std::sin(2 * M_PI * f * tt + h); }
+                    x[(size_t) at] += (float) (0.12 * env * v);
+                }
+            return x;
+        };
+        std::vector<Syl> lead, dbl; unsigned seed = 5; double at = 0.4, drift = 0.0;
+        auto rnd = [&seed] { seed = seed * 1664525u + 1013904223u; return (double) (seed >> 8) / 16777216.0; };
+        while (at < 10.5)
+        {
+            const Syl sy { at, 0.15 + 0.25 * rnd(), 150 + 120 * rnd(), 500 + 1500 * rnd() };
+            lead.push_back(sy);
+            drift = std::clamp(drift * 0.6 + (rnd() - 0.5) * 0.14, -0.09, 0.09);
+            Syl d = sy; d.t += drift; d.d *= 0.9 + 0.2 * rnd(); d.f0 *= 0.99 + 0.02 * rnd(); dbl.push_back(d);
+            at += sy.d + (rnd() < 0.25 ? 0.6 : 0.08 + 0.1 * rnd());
+        }
+        std::vector<Syl> sung;                                   // the double misses syllables 8 to 10
+        for (size_t k = 0; k < dbl.size(); ++k) if (k < 8 || k > 10) sung.push_back(dbl[k]);
+        const auto a = sing(lead, 12.0, 1), b = sing(sung, 12.0, 2);
+        const TimeMap map = alignTakes(a.data(), (long) a.size(), b.data(), (long) b.size(), sr);
+        double before = 0.0, after = 0.0, worst = 0.0; int count = 0;
+        for (size_t k = 0; k < lead.size(); ++k)
+        {
+            if (k >= 8 && k <= 10) continue;
+            before += std::fabs(dbl[k].t - lead[k].t); after += std::fabs(dbl[k].t - map.at(lead[k].t)); worst = std::max(worst, std::fabs(dbl[k].t - map.at(lead[k].t))); ++count;
+        }
+        std::printf("   %d syllables: %.1f ms apart before, %.1f ms after (worst %.1f ms)\n", count, 1000 * before / count, 1000 * after / count, 1000 * worst);
+        check(before / count > 0.025, "the test double starts out more than 25 ms off on average");
+        check(after / count < 0.006 && worst < 0.02, "the map puts every syllable within 20 ms of the lead, 6 ms on average");
+        double moved = 0.0;
+        for (double tt = lead[8].t + 0.1; tt < lead[10].t; tt += 0.01) moved = std::max(moved, std::fabs(map.at(tt) - tt));
+        check(moved < 0.02, "where the double missed a line, it is left where it was");
+
+        std::vector<float> oL, oR;
+        stretchToMap(b.data(), b.data(), (long) b.size(), sr, map, 1.0, (long) a.size(), oL, oR);
+        auto starts = [&](const std::vector<float>& x, double near)        // where the sound starts near a time
+        {
+            const int w = (int) (0.004 * sr);
+            for (long i = (long) ((near - 0.15) * sr); i < (long) ((near + 0.15) * sr); i += w / 4)
+            {
+                if (i < 0 || i + w >= (long) x.size()) continue;
+                double e = 0.0; for (int k = 0; k < w; ++k) e += (double) x[(size_t) (i + k)] * x[(size_t) (i + k)];
+                if (std::sqrt(e / w) > 0.03) return (double) (i + w / 2) / sr;
+            }
+            return -1.0;
+        };
+        double audioOff = 0.0, audioWorst = 0.0; int heard = 0;
+        for (size_t k = 0; k < lead.size(); ++k)
+        {
+            if ((k >= 8 && k <= 10) || (k > 0 && lead[k].t - lead[k - 1].t - lead[k - 1].d < 0.15)) continue;   // onsets after a clear gap
+            const double x = starts(a, lead[k].t), y = starts(oL, lead[k].t);
+            if (x < 0 || y < 0) continue;
+            audioOff += std::fabs(y - x); audioWorst = std::max(audioWorst, std::fabs(y - x)); ++heard;
+        }
+        std::printf("   re-timed audio: %d clear onsets, %.1f ms off on average (worst %.1f ms)\n", heard, heard ? 1000 * audioOff / heard : -1.0, 1000 * audioWorst);
+        check(heard >= 3 && audioOff / heard < 0.008 && audioWorst < 0.02, "the re-timed audio starts each phrase within 20 ms of the lead");
+
+        // Pitch: a held note stretched to 80% of its length keeps its pitch.
+        std::vector<float> tone((size_t) (3 * sr));
+        for (size_t i = 0; i < tone.size(); ++i) tone[i] = (float) (0.3 * std::sin(2 * M_PI * 220.0 * i / sr));
+        TimeMap fast; fast.source.resize(240); for (size_t i = 0; i < 240; ++i) fast.source[i] = (double) i * fast.hop * 1.25;
+        stretchToMap(tone.data(), tone.data(), (long) tone.size(), sr, fast, 1.0, (long) (2.4 * sr), oL, oR);
+        int crossings = 0;
+        for (long i = (long) (0.5 * sr); i < (long) (1.5 * sr); ++i) if (oL[(size_t) i - 1] < 0.0f && oL[(size_t) i] >= 0.0f) ++crossings;
+        check(std::abs(crossings - 220) <= 1, "stretching does not change the pitch (220 Hz stays 220 Hz)");
     }
 
     {   // ---- the compressor: denser, not louder ----
