@@ -340,6 +340,9 @@ to the system wastebasket. The song that is open cannot be deleted.
 ## Settings and Dropbox
 
 The gear at the top right (or **Ctrl+,**) opens Settings: Light or Dark, Mouse or Touch, snap, and Dropbox.
+**About and credits** at the bottom of Settings lists everyone whose work is inside MusicBrew, and the one credit
+that is yours to give: music released with the Muldjord or DRS kit must include "Drum samples provided by
+DrumGizmo.org" in its credits.
 
 ### Dropbox: one-time setup (the app key)
 

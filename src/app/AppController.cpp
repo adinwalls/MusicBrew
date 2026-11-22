@@ -1191,7 +1191,7 @@ void AppController::setDrumKit(int index)
         // The two DrumGizmo kits are free to use but ask for a credit on anything released with them.
         const bool credit = id == QLatin1String("muldjord") || id == QLatin1String("drs");
         say(QStringLiteral("Kit: %1.").arg(kitNames().value(drumKit()))
-            + (credit ? QStringLiteral(" If you release music made with this kit, its licence asks for the credit “Drum samples provided by DrumGizmo.org”.") : QString()));
+            + (credit ? QStringLiteral(" If you release music made with this kit, its licence asks for the credit “Drum samples provided by DrumGizmo.org” (see Settings > About).") : QString()));
     });
 }
 

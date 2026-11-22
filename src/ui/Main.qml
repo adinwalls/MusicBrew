@@ -47,8 +47,9 @@ Window {
     Shortcut { sequence: StandardKey.Open; onActivated: songMenu.open() }
     Shortcut { sequence: StandardKey.New; onActivated: songMenu.open() }
     SongMenu { id: songMenu }
-    SettingsMenu { id: settingsMenu }
-    readonly property bool menuOpen: songMenu.visible || settingsMenu.visible     // typing in a menu must not trigger the single-key shortcuts
+    SettingsMenu { id: settingsMenu; onAboutAsked: { settingsMenu.close(); aboutScreen.open() } }
+    AboutScreen { id: aboutScreen }
+    readonly property bool menuOpen: songMenu.visible || settingsMenu.visible || aboutScreen.visible     // typing in a menu must not trigger the single-key shortcuts
     // Closing with unsaved changes opens the song menu instead; closing again really quits.
     property bool closeWarned: false
     onClosing: (close) => {

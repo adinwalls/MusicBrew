@@ -9,6 +9,7 @@ Item {
     visible: false
     z: 100
     readonly property var box: App.dropbox
+    signal aboutAsked()
     property bool codeAsked: false         // the browser has been sent to Dropbox; waiting for the code
     function open() { visible = true }
     function close() { codeField.focus = false; keyField.focus = false; folderField.focus = false; visible = false; if (parent) parent.forceActiveFocus() }
@@ -140,6 +141,8 @@ Item {
                     width: parent.width; wrapMode: Text.WrapAnywhere; visible: text.length > 0
                     text: root.box.status; color: root.box.problem ? "#FF6B5A" : Theme.accent; font.family: Theme.uiFont; font.pixelSize: 11
                 }
+                Rectangle { width: parent.width; height: 1; color: Theme.border }
+                Row2 { label: "MusicBrew " + App.version; PillButton { text: "About and credits"; onClicked: root.aboutAsked() } }
             }
         }
     }

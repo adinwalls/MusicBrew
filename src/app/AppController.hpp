@@ -74,6 +74,7 @@ class AppController : public QObject
     // Songs are folders named <name>.musicbrew in the user's Music/MusicBrew folder.
     Q_PROPERTY(QString songName READ songName NOTIFY songChanged)       // empty: not saved yet
     Q_PROPERTY(bool modified READ modified NOTIFY songChanged)
+    Q_PROPERTY(QString version READ version CONSTANT)
     Q_PROPERTY(QObject* dropbox READ dropbox CONSTANT)                    // sign-in, folder and sync status, for the settings page
     Q_PROPERTY(QVariantList songs READ songs NOTIFY songsChanged)       // [{name, path, when}], newest first
     Q_PROPERTY(QString songsFolder READ songsFolder CONSTANT)
@@ -203,6 +204,7 @@ public:
     Q_INVOKABLE bool deleteSong(const QString& path);       // moves a saved song to the wastebasket
     Q_INVOKABLE void openSong(const QString& path);
     QObject* dropbox() const { return cloud; }
+    QString version() const { return QStringLiteral(MB_VERSION); }
     bool saveTo(const QString& folder);    // any folder; used by saveSong() and the tests
     Q_INVOKABLE void setKitVolume(int track, int channel, double v);
     Q_INVOKABLE void setKitMute(int track, int channel, bool on);
