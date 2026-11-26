@@ -199,9 +199,9 @@ takes a few seconds; the pointer shows it is busy). There is no pitch matching t
 
 ## Effects: the rack
 
-Select an audio track and the **Effects** rack appears under the timeline. It has five slots, and the sound passes
+Select an audio track and the **Effects** rack appears under the timeline. It has six slots, and the sound passes
 through them from top to bottom: **LevelBrew** (vocal rider), **TuneBrew** (pitch correction), **VoxBrew**
-(harmonizer), **Compressor**, **SpaceBrew** (reverb and echo). Click a
+(harmonizer), **EQ**, **Compressor**, **SpaceBrew** (reverb and echo). Click a
 **+** slot to add that effect; click a slot to show its controls; the lamp switches it off and on; × removes it.
 After pulling this version, run `git submodule update --init --recursive` once (LevelBrew and TuneBrew are linked repositories).
 
@@ -226,6 +226,10 @@ voice follows the raw pitch and steps from note to note on slides and wide vibra
 *Keep it human* knobs are bypassed while it is on. The display shows the note it is pulling to and how far off it was sung. Its delay (about 49 ms) is made
 up automatically. The start of each note is not corrected: the engine needs a moment to find the pitch. Not in
 MusicBrew yet: marking single phrases for Pull.
+
+**EQ** (Airwindows EQ): *Low cut* rolls off everything below the frequency shown (Off at the bottom of its
+travel; for a voice try 80 to 100 Hz). *Low* is below about 200 Hz, *Mid* the body of the sound, *High* above about
+4 kHz, each up to 12 dB either way. *Output* is a level trim. With everything centred it changes nothing.
 
 **Compressor** (Airwindows Pressure4): *Squeeze* is how hard, *Speed* how fast it lets go, *Output* a level trim.
 The loudness is matched before and after, so more Squeeze makes the track denser, not louder. The meter shows the
@@ -291,11 +295,17 @@ the track to the one reverb every track shares; use either or both. Each SpaceBr
    right edge to trim it (drag back out to get the audio back; nothing is deleted). Click a clip and press
    **Delete** to remove it. Clips, trims and the playhead snap to the grid (beats, or finer when the song is
    short enough to show them); hold **Shift** to place freely, **G** turns snap on and off.
+   **S** (or Ctrl+T) splits the clip under the playhead in two. Drag the small square at a clip's top corner
+   inwards for a **fade** in or out (double-click it to remove the fade); a trimmed or split edge always gets a
+   tiny fade of its own so it cannot click. **+** and **-** (keys, or the buttons at the bottom right of the
+   timeline) or Ctrl+wheel **zoom**; **0** shows the whole song again; the view follows the playhead as it plays.
    **Ctrl+C** copies the clicked clip, **Ctrl+X** cuts it, **Ctrl+V** pastes at the playhead onto the selected
    audio track (click the ruler to set where; a trimmed clip pastes trimmed).
    A moved clip goes in whole grid steps from where it was, so it stays in time even if it has silence at its
    front. **Ctrl+Z** undoes the last recording, move, trim, delete or tempo match (up to 50 steps).
-7. **Export:** song menu (the song name) > *Export mix*, or **Ctrl+E**. It writes what you hear as a 24-bit WAV in
+7. **Export:** song menu (the song name) > *Export mix*, or **Ctrl+E**. *Export tracks* (**Ctrl+Shift+E**) writes
+   every track as its own file in one folder, all starting at the song's start: the way to hand a session to
+   someone else. Muted and empty tracks are left out. It writes what you hear as a 24-bit WAV in
    `~/Music/MusicBrew/Exports`. Solo the vocal tracks first to export only the vocals, starting at the song's
    start so they line up with the file your collaborator has.
 

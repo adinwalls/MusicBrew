@@ -65,6 +65,7 @@ Window {
     Shortcut { sequences: [StandardKey.Cut]; enabled: !win.menuOpen; onActivated: App.copyRegion(win.selRegionTrack, win.selRegionIndex, true) }
     Shortcut { sequences: [StandardKey.Paste]; enabled: !win.menuOpen; onActivated: App.pasteRegion() }
     Shortcut { sequence: "Ctrl+,"; onActivated: settingsMenu.visible ? settingsMenu.close() : settingsMenu.open() }
+    Shortcut { sequence: "Ctrl+Shift+E"; enabled: !win.menuOpen; onActivated: App.exportStems() }
     Shortcut { sequence: "Ctrl+E"; enabled: !win.menuOpen; onActivated: App.exportMix() }
     Shortcut { sequences: [StandardKey.Undo]; enabled: !win.menuOpen; onActivated: App.undoTake() }
     Shortcut { sequence: StandardKey.Open; onActivated: songMenu.open() }

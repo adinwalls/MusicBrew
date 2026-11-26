@@ -259,6 +259,8 @@ public:
     Q_INVOKABLE void undoTake();                            // removes the last recording
     double songBeats() const { return songLength; }
     bool exportNow(const QString& file);
+    Q_INVOKABLE void exportStems(const QString& folder = QString());   // every track as its own WAV file
+    bool exportStemsNow(const QString& folder);
     Q_INVOKABLE void rewind() { returnBeat = 0.0; engine.rewind(); }
     Q_INVOKABLE void togglePlay() { setPlaying(!playing()); }
 
@@ -324,7 +326,8 @@ private:
     void finishTake();
     void updateInput();
     double songLength = 64.0;
-    bool exporting = false, snapOn = true;
+    bool exporting = false, snapOn = true, stemsMode = false;
+    QString stemLabel;
     struct UndoState { std::vector<std::pair<std::shared_ptr<musicbrew::TrackShared>, std::vector<musicbrew::Region>>> regions; double tempo, gridOffset; };
     std::vector<UndoState> undoStack;
     musicbrew::Region copied;       // the clip on the clipboard (no clip: nothing copied)

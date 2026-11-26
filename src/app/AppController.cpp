@@ -548,6 +548,55 @@ void AppController::exportMix(const QString& file)
     QTimer::singleShot(80, this, [this, file] { exportNow(file); exporting = false; });
 }
 
+// Stems: every track written as its own file, each starting at the start of the song so they line up
+// when dropped into another program. Each is what that track sounds like in the mix (its effects, the
+// console and tape, and its share of the Space reverb).
+void AppController::exportStems(const QString& folder)
+{
+    if (taking || exporting || session.tracks.empty()) return;
+    setPlaying(false);
+    exporting = true;
+    say(QStringLiteral("Exporting the tracks…"));
+    QTimer::singleShot(80, this, [this, folder] { exportStemsNow(folder); exporting = false; });
+}
+
+static QString cleanName(QString n);
+
+bool AppController::exportStemsNow(const QString& toFolder)
+{
+    QString folder = toFolder;
+    if (folder.isEmpty())
+        folder = QStandardPaths::writableLocation(QStandardPaths::MusicLocation) + QStringLiteral("/MusicBrew/Exports/%1 tracks %2")
+                     .arg(name.isEmpty() ? QStringLiteral("Untitled") : name, QDateTime::currentDateTime().toString(QStringLiteral("yyyy-MM-dd HH.mm.ss")));
+    if (!QDir().mkpath(folder)) { say(QStringLiteral("Could not make the folder %1.").arg(folder)); return false; }
+    const bool wasRunning = output.running();
+    if (wasRunning) output.stop();
+    stemsMode = true;
+    std::vector<bool> solos;
+    for (auto& t : session.tracks) { solos.push_back(t.shared->solo.load()); t.shared->solo.store(false); }
+    int written = 0, number = 0;
+    QStringList quiet;
+    for (auto& t : session.tracks)
+    {
+        ++number;
+        if (t.shared->mute.load() || (t.regions.empty() && !t.drums)) continue;      // muted and empty tracks are left out
+        t.shared->solo.store(true);
+        stemLabel = QStringLiteral("%1 (%2 of %3)").arg(QString::fromStdString(t.name)).arg(number).arg(session.tracks.size());
+        QString file = cleanName(QString::fromStdString(t.name));
+        if (file.isEmpty()) file = QStringLiteral("Track");
+        if (exportNow(QDir(folder).filePath(QStringLiteral("%1 %2.wav").arg(number, 2, 10, QLatin1Char('0')).arg(file)))) ++written;
+        else quiet << QString::fromStdString(t.name);
+        t.shared->solo.store(false);
+    }
+    for (size_t i = 0; i < session.tracks.size() && i < solos.size(); ++i) session.tracks[i].shared->solo.store(solos[i]);
+    stemsMode = false; stemLabel.clear();
+    if (wasRunning) { output.start(48000, 256); updateInput(); }
+    say(written == 0 ? QStringLiteral("No tracks to export: they are all empty, muted or silent.")
+                     : QStringLiteral("Exported %1 track%2 to %3%4").arg(written).arg(written == 1 ? "" : "s").arg(folder,
+                           quiet.isEmpty() ? QString() : QStringLiteral(" (left out as silent: %1)").arg(quiet.join(QStringLiteral(", ")))));
+    return written > 0;
+}
+
 bool AppController::exportNow(const QString& toFile)
 {
     QString file = toFile;
@@ -558,7 +607,7 @@ bool AppController::exportNow(const QString& toFile)
         file = QDir(dir).filePath(QStringLiteral("%1 %2.wav").arg(name.isEmpty() ? QStringLiteral("Untitled") : name, QDateTime::currentDateTime().toString(QStringLiteral("yyyy-MM-dd HH.mm.ss"))));
     }
     // The live audio stops while the engine renders the song as fast as it can.
-    const bool wasRunning = output.running();
+    const bool wasRunning = !stemsMode && output.running();       // exporting stems stops and starts the audio once, around all of them
     if (wasRunning) output.stop();
     const bool click = engine.getMetronome(), monitor = engine.monitorOn.exchange(false);
     engine.setMetronome(false);
@@ -583,7 +632,7 @@ bool AppController::exportNow(const QString& toFile)
         if (!engine.isPlaying()) tail += 512;       // the reverb and echoes ring out
         if (done % (512 * 400) == 0)                // keep the window alive and show how far it is
         {
-            say(QStringLiteral("Exporting the mix… %1%").arg((int) std::min<int64_t>(99, done * 100 / std::max<int64_t>(1, most - (int64_t) (12.0 * sr)))));
+            say((stemsMode ? QStringLiteral("Exporting %1… ").arg(stemLabel) : QStringLiteral("Exporting the mix… ")) + QStringLiteral("%1%").arg((int) std::min<int64_t>(99, done * 100 / std::max<int64_t>(1, most - (int64_t) (12.0 * sr)))));
             QCoreApplication::processEvents(QEventLoop::ExcludeUserInputEvents);
         }
     }
