@@ -24,7 +24,7 @@ Rectangle {
         for (var i = 0; i < rackList.length; ++i) if (rackList[i].present) return rackList[i].type;
         return "";
     }
-    readonly property var slotColours: ({ levelbrew: ["#2f8f6a", "#1c5a43"], tunebrew: ["#8a5fd0", "#5a3a96"], spacebrew: ["#2f9aa8", "#1b616b"], voxbrew: ["#3F7FD6", "#2c5fa8"], compressor: ["#c9772f", "#8a4a16"] })
+    readonly property var slotColours: ({ levelbrew: ["#2f8f6a", "#1c5a43"], tunebrew: ["#8a5fd0", "#5a3a96"], spacebrew: ["#2f9aa8", "#1b616b"], eq: ["#b8a23a", "#7a6a1e"], voxbrew: ["#3F7FD6", "#2c5fa8"], compressor: ["#c9772f", "#8a4a16"] })
     Rectangle { width: parent.width; height: 1; color: Theme.border }
     Rectangle { y: 1; width: parent.width; height: 1; color: Theme.dark ? "#14ffffff" : "#90ffffff" }
 
@@ -61,7 +61,7 @@ Rectangle {
         width: Math.round(58 * Math.min(root.u, 1.15)); labelSize: 10
         label: s.name; defaultValue: (s.def - s.min) / (s.max - s.min)
         value: (s.value - s.min) / (s.max - s.min)
-        valueText: (s.unit === "dB" && s.value > 0 ? "+" : "") + (s.unit === "s" ? s.value.toFixed(2) : s.unit === "dB" ? s.value.toFixed(1) : Math.round(s.value)) + " " + s.unit
+        valueText: s.unit === "Hz" && s.value <= s.min + 1 ? "Off" : (s.unit === "dB" && s.value > 0 ? "+" : "") + (s.unit === "s" ? s.value.toFixed(2) : s.unit === "dB" ? s.value.toFixed(1) : Math.round(s.value)) + " " + s.unit
         onMoved: (n) => App.setRackKnob(fxType, k, s.min + n * (s.max - s.min))
     }
     component Lamp: Rectangle {   // a small lit push button
@@ -149,14 +149,14 @@ Rectangle {
         // ---------------- the rack: this track's effects, top to bottom in the order the sound passes ----------------
         Column {
             id: rack
-            width: Math.round(140 * Math.min(root.u, 1.1)); spacing: 3
+            width: Math.round(140 * Math.min(root.u, 1.1)); spacing: 2
             Repeater {
-                model: 5
+                model: 6
                 Rectangle {
                     id: slotBox
                     readonly property var e: root.rackList[index] || ({ type: "", name: "", role: "", present: false, enabled: false })
                     readonly property var tint: root.slotColours[e.type] || ["#555555", "#333333"]
-                    width: rack.width; height: Math.floor((cols.height - 12) / 5); radius: Math.min(Theme.radius, 8)
+                    width: rack.width; height: Math.floor((cols.height - 13) / 6); radius: Math.min(Theme.radius, 8)
                     color: "transparent"
                     border.width: e.present ? (root.open === e.type ? 2 : 1) : 1
                     border.color: e.present && root.open === e.type ? Theme.accent : Theme.border
@@ -170,7 +170,7 @@ Rectangle {
                     Text { visible: !slotBox.e.present; anchors.centerIn: parent; text: "+ " + slotBox.e.name; color: Theme.text; font.family: Theme.uiFont; font.pixelSize: 12; font.bold: true }
                     Column {
                         visible: slotBox.e.present; x: 9; anchors.verticalCenter: parent.verticalCenter
-                        Text { text: slotBox.e.name; color: "#ffffff"; font.family: Theme.uiFont; font.pixelSize: slotBox.height >= 40 ? 13 : 12; font.bold: true }
+                        Text { text: slotBox.e.name; color: "#ffffff"; font.family: Theme.uiFont; font.pixelSize: slotBox.height >= 40 ? 13 : slotBox.height >= 25 ? 12 : 11; font.bold: true }
                         Text { visible: slotBox.height >= 40; text: slotBox.e.role; color: "#e6eef0"; opacity: 0.85; font.family: Theme.uiFont; font.pixelSize: 9 }
                     }
                     Rectangle {   // power lamp
@@ -337,6 +337,33 @@ Rectangle {
             }
         }
 
+        // ---------------- the EQ's panel ----------------
+        Row {
+            visible: root.open === "eq"
+            width: cols.width - rack.width - cols.spacing; height: parent.height; spacing: 6
+            opacity: root.slot("eq").enabled ? 1 : 0.45
+            Module {
+                title: "CLEAN UP"; width: Math.round(84 * root.u)
+                K { anchors.horizontalCenter: parent.horizontalCenter; fxType: "eq"; k: 0; tint: "#FF8A3D" }
+            }
+            Module {
+                title: "TONE"; width: toneRow.width + 20
+                Row { id: toneRow; spacing: 2; K { fxType: "eq"; k: 1 } K { fxType: "eq"; k: 2 } K { fxType: "eq"; k: 3 } }
+            }
+            Module {
+                title: "LEVEL"; width: Math.round(84 * root.u)
+                K { anchors.horizontalCenter: parent.horizontalCenter; fxType: "eq"; k: 4; tint: "#3FA9D6" }
+            }
+            Module {
+                title: "WHAT THEY DO"; width: Math.round(300 * Math.min(root.u, 1.1))
+                Text {
+                    anchors { left: parent.left; right: parent.right; verticalCenter: parent.verticalCenter } wrapMode: Text.WordWrap
+                    text: "Low cut rolls off everything below the frequency shown: rumble, mic handling, the thump of a pop. Low is below about 200 Hz (weight), Mid is the body, High is above about 4 kHz (air). Double-click a knob to put it back."
+                    color: Theme.subText; font.family: Theme.uiFont; font.pixelSize: 10
+                }
+            }
+        }
+
         // ---------------- the compressor's panel ----------------
         Row {
             visible: root.open === "compressor"
@@ -440,7 +467,7 @@ Rectangle {
         Text {
             visible: root.open === ""
             width: cols.width - rack.width - cols.spacing; height: parent.height; verticalAlignment: Text.AlignVCenter; horizontalAlignment: Text.AlignHCenter; wrapMode: Text.WordWrap
-            text: "No effects on this track yet. Add one from the rack on the left.\nThe sound passes through them from top to bottom: LevelBrew evens out the take, TuneBrew tunes it, VoxBrew adds harmonies, the compressor holds it steady, SpaceBrew adds its own reverb and echo."
+            text: "No effects on this track yet. Add one from the rack on the left.\nThe sound passes through them from top to bottom: LevelBrew evens out the take, TuneBrew tunes it, VoxBrew adds harmonies, the EQ shapes its tone, the compressor holds it steady, SpaceBrew adds its own reverb and echo."
             color: Theme.subText; font.family: Theme.uiFont; font.pixelSize: 13
         }
     }

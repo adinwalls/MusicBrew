@@ -794,6 +794,27 @@ int main()
         check(std::abs(crossings - 220) <= 1, "stretching does not change the pitch (220 Hz stays 220 Hz)");
     }
 
+    {   // ---- the EQ: flat when centred; the knobs move the bands they name ----
+        auto level = [&](double hz, int knob, float value)
+        {
+            EqInsert eq(sr);
+            if (knob >= 0) eq.setParam(knob, value);
+            const int n = (int) sr;
+            std::vector<float> l((size_t) n), r((size_t) n);
+            for (int i = 0; i < n; ++i) l[(size_t) i] = r[(size_t) i] = (float) (0.25 * std::sin(2 * M_PI * hz * i / sr));
+            for (int at = 0; at < n; at += 256) eq.process(l.data() + at, r.data() + at, std::min(256, n - at));
+            double e = 0.0; for (int i = n / 2; i < n; ++i) e += (double) l[(size_t) i] * l[(size_t) i];
+            return 10.0 * std::log10(e / (n / 2) / (0.25 * 0.25 / 2.0));       // dB against the tone as it went in
+        };
+        std::printf("   EQ flat: 80 Hz %.2f, 1 kHz %.2f, 10 kHz %.2f dB.  High +6 at 10 kHz: %.1f.  Low -6 at 80 Hz: %.1f.  Mid +6 at 1 kHz: %.1f.  Low cut 300 at 80 Hz: %.1f\n",
+                    level(80, -1, 0), level(1000, -1, 0), level(10000, -1, 0), level(10000, EqInsert::pHigh, 6), level(80, EqInsert::pLow, -6), level(1000, EqInsert::pMid, 6), level(80, EqInsert::pLowCut, 300));
+        check(std::fabs(level(80, -1, 0)) < 0.5 && std::fabs(level(1000, -1, 0)) < 0.5 && std::fabs(level(10000, -1, 0)) < 0.5, "the EQ with its knobs centred changes nothing (within half a dB)");
+        check(level(10000, EqInsert::pHigh, 6) > 3.0 && std::fabs(level(80, EqInsert::pHigh, 6)) < 1.0, "High up lifts the top and leaves the bottom alone");
+        check(level(80, EqInsert::pLow, -6) < -3.0 && std::fabs(level(10000, EqInsert::pLow, -6)) < 1.0, "Low down takes out the bottom and leaves the top alone");
+        check(level(1000, EqInsert::pMid, 6) > 3.0, "Mid up lifts the middle");
+        check(level(80, EqInsert::pLowCut, 300) < -6.0 && std::fabs(level(3000, EqInsert::pLowCut, 300)) < 1.0, "Low cut at 300 Hz removes an 80 Hz rumble and leaves 3 kHz alone");
+    }
+
     {   // ---- the compressor: denser, not louder ----
         CompInsert comp(sr);
         comp.setParam(CompInsert::pSqueeze, 70.0f);

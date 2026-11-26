@@ -11,6 +11,7 @@
 namespace musicbrew
 {
 std::unique_ptr<spacebrew::Stage> makeStage_Pressure4();
+std::unique_ptr<spacebrew::Stage> makeStage_EQ();
 
 // ---------------- LevelBrew ----------------
 
@@ -217,6 +218,51 @@ void SpaceInsert::process(float* l, float* r, int n) noexcept
     }
     float* io[2] = { l, r };
     engine->process(io, std::min(n, Engine::kMaxBlock));
+}
+
+// ---------------- EQ ----------------
+
+const EffectKnob EqInsert::kKnobs[pCount] = {
+    { "lowCut", "Low cut", 30.0f, 400.0f, 30.0f, "Hz" },       // everything below this is rolled off; 30 is as good as off
+    { "low", "Low", -12.0f, 12.0f, 0.0f, "dB" },                // below about 200 Hz: weight and warmth
+    { "mid", "Mid", -12.0f, 12.0f, 0.0f, "dB" },                // the body of the sound
+    { "high", "High", -12.0f, 12.0f, 0.0f, "dB" },              // above about 4 kHz: air and bite
+    { "output", "Output", -18.0f, 18.0f, 0.0f, "dB" },
+};
+// Airwindows EQ's own controls, 0..1: Treble, Mid, Bass, Lowpass, TrebFrq, BassFrq, Hipass, OutGain.
+enum { kEqTreble, kEqMid, kEqBass, kEqLowpass, kEqTrebFrq, kEqBassFrq, kEqHipass, kEqOut };
+
+EqInsert::EqInsert(double sampleRate) : stage(makeStage_EQ())
+{
+    for (int i = 0; i < pCount; ++i) values[i].store(kKnobs[i].def);
+    stage->prepare(sampleRate);
+    stage->set(kEqLowpass, 1.0f);                                        // no top cut
+    // Where the bands sit was measured, not taken from the plugin's own labels (which read higher than it acts at 48 kHz).
+    stage->set(kEqTrebFrq, 0.75f);                                       // High turns over at about 4 kHz
+    stage->set(kEqBassFrq, 0.8f);                                        // Low turns over at about 200 Hz
+}
+EqInsert::~EqInsert() = default;
+
+void EqInsert::setParam(int i, float v) noexcept
+{
+    if (i < 0 || i >= pCount) return;
+    values[i].store(std::clamp(v, kKnobs[i].min, kKnobs[i].max), std::memory_order_relaxed);
+    dirty.store(true, std::memory_order_release);
+}
+
+void EqInsert::process(float* l, float* r, int n) noexcept
+{
+    if (dirty.exchange(false, std::memory_order_acquire))
+    {
+        auto v = [this](int i) { return values[i].load(std::memory_order_relaxed); };
+        stage->set(kEqHipass, v(pLowCut) <= 31.0f ? 0.0f : std::min(1.0f, std::sqrt(v(pLowCut) / 600.0f)));   // measured: 3 dB down at 600 x setting squared
+        stage->set(kEqBass, (v(pLow) + 12.0f) / 24.0f);
+        stage->set(kEqMid, (v(pMid) + 12.0f) / 24.0f);
+        stage->set(kEqTreble, (v(pHigh) + 12.0f) / 24.0f);
+        stage->set(kEqOut, (v(pOutput) + 18.0f) / 36.0f);
+    }
+    float* io[2] = { l, r };
+    stage->process(io, io, n);
 }
 
 // ---------------- compressor ----------------
