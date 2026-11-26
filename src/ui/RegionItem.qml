@@ -21,7 +21,7 @@ Rectangle {
     property real moveY: 0
     property real cutL: 0
     property real cutR: 0
-    readonly property bool busy: mover.active || leftCut.active || rightCut.active
+    readonly property bool busy: mover.active || leftCut.active || rightCut.active || fadeInDrag.active || fadeOutDrag.active
     z: busy ? 5 : 0
     opacity: mover.active ? 0.8 : 1
     readonly property color base: kind === "drums" ? Theme.drumRegion : Theme.audioRegion
@@ -89,7 +89,7 @@ Rectangle {
         }
     }
     Item {   // left edge: trim the start
-        visible: root.editable; width: Math.min(9, root.width / 3); height: parent.height
+        visible: root.editable; width: Math.min(9, root.width / 3); y: 32; height: parent.height - 32      /* below the fade handle */
         HoverHandler { cursorShape: Qt.SizeHorCursor }
         DragHandler {
             id: leftCut
@@ -107,7 +107,7 @@ Rectangle {
         }
     }
     Item {   // right edge: trim the end
-        visible: root.editable; width: Math.min(9, root.width / 3); height: parent.height; anchors.right: parent.right
+        visible: root.editable; width: Math.min(9, root.width / 3); y: 32; height: parent.height - 32      /* below the fade handle */; anchors.right: parent.right
         HoverHandler { cursorShape: Qt.SizeHorCursor }
         DragHandler {
             id: rightCut
@@ -123,5 +123,65 @@ Rectangle {
                 if (changed) Qt.callLater(App.trimRegion, root.trackIndex, root.regionIndex, root.start, b);
             }
         }
+    }
+
+    // ---- fades: drag a top corner inwards ----
+    readonly property real fadeInW: fadeInDrag.active ? fadeInDrag.live : (region.fadeInBeats || 0) * beatW
+    readonly property real fadeOutW: fadeOutDrag.active ? fadeOutDrag.live : (region.fadeOutBeats || 0) * beatW
+    Canvas {      // the fades drawn as shaded corners
+        id: fadeView
+        visible: root.editable && (root.fadeInW > 0.5 || root.fadeOutW > 0.5)
+        y: 17; width: parent.width; height: parent.height - 19
+        property real a: root.fadeInW
+        property real b: root.fadeOutW
+        onAChanged: requestPaint()
+        onBChanged: requestPaint()
+        onWidthChanged: requestPaint()
+        onPaint: {
+            var c = getContext("2d"); c.clearRect(0, 0, width, height);
+            c.fillStyle = "rgba(0,0,0,0.45)"; c.strokeStyle = "rgba(255,255,255,0.8)"; c.lineWidth = 1;
+            if (a > 0.5) { c.beginPath(); c.moveTo(0, 0); c.lineTo(a, 0); c.lineTo(0, height); c.closePath(); c.fill(); c.beginPath(); c.moveTo(0, height); c.lineTo(a, 0); c.stroke(); }
+            if (b > 0.5) { c.beginPath(); c.moveTo(width, 0); c.lineTo(width - b, 0); c.lineTo(width, height); c.closePath(); c.fill(); c.beginPath(); c.moveTo(width, height); c.lineTo(width - b, 0); c.stroke(); }
+        }
+    }
+    component FadeHandle: Rectangle {
+        width: 11; height: 11; radius: 2; y: 18
+        color: "#ffffff"; opacity: handleHover.hovered || parent.busy ? 0.95 : 0.55; border.width: 1; border.color: "#60000000"
+        visible: root.editable && root.width > 40
+        HoverHandler { id: handleHover; cursorShape: Qt.SizeHorCursor }
+    }
+    FadeHandle {
+        x: Math.min(root.width - 24, root.fadeInW)
+        Accessible.role: Accessible.Slider; Accessible.name: "Fade in"
+        DragHandler {
+            id: fadeInDrag
+            target: null; dragThreshold: 0
+            grabPermissions: PointerHandler.CanTakeOverFromAnything      // the clip's own drag must not take this over
+            property real start: 0
+            property real live: 0
+            onActiveChanged: {
+                if (active) { start = (root.region.fadeInBeats || 0) * root.beatW; live = start; root.picked(); return; }
+                Qt.callLater(App.setRegionFade, root.trackIndex, root.regionIndex, live / root.beatW, root.region.fadeOutBeats || 0);
+            }
+            onTranslationChanged: if (active) live = Math.max(0, Math.min(root.width - root.fadeOutW - 4, start + translation.x))
+        }
+        TapHandler { onDoubleTapped: App.setRegionFade(root.trackIndex, root.regionIndex, 0, root.region.fadeOutBeats || 0) }
+    }
+    FadeHandle {
+        x: Math.max(13, root.width - 11 - root.fadeOutW)
+        Accessible.role: Accessible.Slider; Accessible.name: "Fade out"
+        DragHandler {
+            id: fadeOutDrag
+            target: null; dragThreshold: 0
+            grabPermissions: PointerHandler.CanTakeOverFromAnything      // the clip's own drag must not take this over
+            property real start: 0
+            property real live: 0
+            onActiveChanged: {
+                if (active) { start = (root.region.fadeOutBeats || 0) * root.beatW; live = start; root.picked(); return; }
+                Qt.callLater(App.setRegionFade, root.trackIndex, root.regionIndex, root.region.fadeInBeats || 0, live / root.beatW);
+            }
+            onTranslationChanged: if (active) live = Math.max(0, Math.min(root.width - root.fadeInW - 4, start - translation.x))
+        }
+        TapHandler { onDoubleTapped: App.setRegionFade(root.trackIndex, root.regionIndex, root.region.fadeInBeats || 0, 0) }
     }
 }

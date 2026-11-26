@@ -513,6 +513,31 @@ int main()
         check(nz.size() == 2 && nz[0] == 24100 && nz[1] == 24400, "a trimmed region plays only what is inside it, on the right samples");
     }
 
+    {   // ---- fades: a clip fades in and out over the lengths asked for, and a cut edge never clicks ----
+        Engine e; e.prepare(sr); e.setMetronome(false); e.setVolume(0.8f);
+        Session s; s.tempo = 120.0;
+        auto flat = std::make_shared<AudioClip>(); flat->sampleRate = sr; flat->left.assign(48000, 0.5f); flat->right.assign(48000, 0.5f);
+        Track t; t.shared->gain.store(0.8f);
+        Region r { flat, 1.0 }; r.fadeIn = 0.1; r.fadeOut = 0.2;                 // starts at sample 24000; one second long
+        t.regions.push_back(r); s.tracks.push_back(t);
+        e.publish(s.makeSnapshot(sr));
+        e.setPlaying(true);
+        for (int i = 0; i < 3000; ++i) { float a[64], b[64]; e.process(a, b, 64); }
+        e.rewind();
+        run(e, L, R, 80000, 333);
+        const float full = L[24000 + 24000];
+        check(std::fabs(L[24000 + 2400] / full - 0.5f) < 0.01f && std::fabs(L[24000 + 4800] / full - 1.0f) < 0.01f, "a 100 ms fade in is half way up after 50 ms and done at 100 ms");
+        check(std::fabs(L[72000 - 4800] / full - 0.5f) < 0.01f && L[72000 - 9700] == full && std::fabs(L[72000 - 1]) < 0.001f, "a 200 ms fade out starts 200 ms before the end and reaches silence");
+        Session cutS; cutS.tempo = 120.0;
+        Track ct; ct.shared->gain.store(0.8f);
+        Region whole { flat, 1.0 }, trimmed { flat, 1.0 }; trimmed.offset = 1000; trimmed.length = 20000;
+        ct.regions.push_back(trimmed); cutS.tracks.push_back(ct);
+        e.publish(cutS.makeSnapshot(sr)); e.rewind();
+        run(e, L, R, 60000, 256);
+        float step = 0.0f; for (size_t i = 23990; i < 44100; ++i) step = std::max(step, std::fabs(L[i] - L[i - 1]));
+        check(step < full * 0.02f, "the cut edges of a trimmed clip are faded (no step bigger than 2% of the level)");
+    }
+
     {   // ---- tempo finding: a click track at a known tempo and start ----
         const double bpm = 93.5, off = 0.371;
         std::vector<float> x((size_t) (60 * sr), 0.0f);

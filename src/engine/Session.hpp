@@ -15,6 +15,7 @@ struct Region
     double startBeat = 0.0;
     int64_t offset = 0;      // samples trimmed off the front of the clip
     int64_t length = 0;      // samples played; 0: to the end of the clip
+    double fadeIn = 0.0, fadeOut = 0.0;   // seconds, set by the user (a trimmed or split edge always gets a few milliseconds)
     int64_t frames() const { const int64_t rest = std::max<int64_t>(0, (int64_t) clip->frames() - offset); return length > 0 ? std::min(length, rest) : rest; }
     // A double that has been lined up with its lead plays this instead: the same stretch of song, re-timed.
     // The take itself (clip) is kept, so the lining-up can be redone or switched off.
@@ -99,6 +100,11 @@ struct Session
                 x.start = (int64_t) std::llround(r.startBeat * s->samplesPerBeat);
                 x.offset = r.playOffset();
                 x.length = std::min<int64_t>(r.playFrames(), s->loopLength - x.start);
+                // A cut edge would click, so it always fades over 3 ms; the user's own fades can be longer.
+                const double cut = 0.003;
+                x.fadeIn = (int64_t) std::llround(std::max(r.fadeIn, r.offset > 0 ? cut : 0.0) * sampleRate);
+                x.fadeOut = (int64_t) std::llround(std::max(r.fadeOut, r.length > 0 ? cut : 0.0) * sampleRate);
+                if (x.fadeIn + x.fadeOut > x.length) { const double k = (double) x.length / (double) (x.fadeIn + x.fadeOut); x.fadeIn = (int64_t) (x.fadeIn * k); x.fadeOut = (int64_t) (x.fadeOut * k); }
                 if (x.length > 0) rt.regions.push_back(std::move(x));
             }
             if (t.kit && t.drums)

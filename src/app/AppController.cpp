@@ -446,6 +446,51 @@ void AppController::trimRegion(int track, int index, double startBeat, double en
     sessionChanged();
 }
 
+// Cuts in two whichever clips on the selected track lie under the playhead (or just the picked clip).
+void AppController::splitAtPlayhead(int track, int index)
+{
+    if (taking || exporting) return;
+    if (track < 0) track = selected;
+    if (track < 0 || track >= (int) session.tracks.size()) return;
+    auto& list = session.tracks[(size_t) track].regions;
+    const double spb = engine.sampleRate() * 60.0 / session.tempo;
+    const double beat = returnBeat >= 0.0 && !engine.isPlaying() ? returnBeat : engine.positionBeats();
+    const int64_t cut = (int64_t) std::llround(beat * spb), least = (int64_t) (0.02 * engine.sampleRate());
+    std::vector<musicbrew::Region> made;
+    bool any = false;
+    for (int i = 0; i < (int) list.size(); ++i)
+    {
+        const musicbrew::Region& r = list[(size_t) i];
+        const int64_t start = (int64_t) std::llround(r.startBeat * spb), into = cut - start;
+        if ((index >= 0 && i != index) || into < least || into > r.frames() - least) { made.push_back(r); continue; }
+        if (!any) { remember(); any = true; }
+        musicbrew::Region left = r, right = r;
+        left.length = into; left.fadeOut = 0.0;
+        right.offset = r.offset + into; right.length = r.length > 0 ? r.length - into : 0; right.fadeIn = 0.0;
+        right.startBeat = r.startBeat + (double) into / spb;
+        left.aligned.reset(); left.alignedFor = 0; right.aligned.reset(); right.alignedFor = 0;     // a double is lined up again, piece by piece
+        made.push_back(left); made.push_back(right);
+    }
+    if (!any) { say(QStringLiteral("Put the playhead on a clip (click the ruler), select its track, then split.")); return; }
+    list = std::move(made);
+    sessionChanged();
+    say(QStringLiteral("Split at the playhead. Ctrl+Z joins it again."));
+}
+
+// The fades at a clip's ends, in beats as the timeline shows them.
+void AppController::setRegionFade(int track, int index, double inBeats, double outBeats)
+{
+    if (taking || exporting || track < 0 || track >= (int) session.tracks.size()) return;
+    auto& list = session.tracks[(size_t) track].regions;
+    if (index < 0 || index >= (int) list.size()) return;
+    remember();
+    auto& r = list[(size_t) index];
+    const double seconds = (double) r.frames() / engine.sampleRate(), beat = 60.0 / session.tempo;
+    r.fadeIn = std::clamp(inBeats * beat, 0.0, seconds);
+    r.fadeOut = std::clamp(outBeats * beat, 0.0, seconds - r.fadeIn);
+    sessionChanged();
+}
+
 void AppController::removeRegion(int track, int index)
 {
     if (taking || exporting || track < 0 || track >= (int) session.tracks.size()) return;
@@ -1022,6 +1067,7 @@ void AppController::sessionChanged()
             const int count = std::clamp((int) std::ceil((double) r.playFrames() / total * peaks.size()), 1, (int) peaks.size() - first);
             regions.append(QVariantMap { { "startBeat", r.startBeat }, { "lengthBeats", lengthBeats }, { "name", QString::fromStdString(r.clip->name) + (r.aligned ? QStringLiteral("  ·  in sync") : QString()) },
                                          { "peaks", count == peaks.size() ? peaks : peaks.mid(first, count) }, { "audio", true },
+                                         { "fadeInBeats", r.fadeIn * session.tempo / 60.0 }, { "fadeOutBeats", r.fadeOut * session.tempo / 60.0 },
                                          { "beforeBeats", (double) r.offset / spb }, { "afterBeats", (double) ((int64_t) r.clip->frames() - r.offset - r.frames()) / spb } });
         }
         QVariantList kit;
@@ -1327,6 +1373,8 @@ bool AppController::saveTo(const QString& folder)
             QJsonObject ro { { "file", file }, { "startBeat", r.startBeat } };
             if (r.offset > 0) ro["offsetSeconds"] = (double) r.offset / engine.sampleRate();
             if (r.length > 0) ro["lengthSeconds"] = (double) r.length / engine.sampleRate();
+            if (r.fadeIn > 0.0) ro["fadeInSeconds"] = r.fadeIn;
+            if (r.fadeOut > 0.0) ro["fadeOutSeconds"] = r.fadeOut;
             regions.append(ro);
         }
         if (!regions.isEmpty()) o["regions"] = regions;
@@ -1447,6 +1495,7 @@ void AppController::openSong(const QString& path)
                     musicbrew::Region reg { clips[file], std::max(0.0, r.value("startBeat").toDouble()) };
                     reg.offset = std::clamp<int64_t>((int64_t) std::llround(r.value("offsetSeconds").toDouble(0.0) * engine.sampleRate()), 0, std::max<int64_t>(0, (int64_t) clips[file]->frames() - 1));
                     reg.length = std::max<int64_t>(0, (int64_t) std::llround(r.value("lengthSeconds").toDouble(0.0) * engine.sampleRate()));
+                    reg.fadeIn = std::max(0.0, r.value("fadeInSeconds").toDouble(0.0)); reg.fadeOut = std::max(0.0, r.value("fadeOutSeconds").toDouble(0.0));
                     t.regions.push_back(reg);
                 }
             }

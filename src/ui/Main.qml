@@ -38,6 +38,7 @@ Window {
     Shortcut { sequence: "]"; enabled: !win.menuOpen; onActivated: App.nudgeGrid(1, 0) }
     Shortcut { sequence: "{"; enabled: !win.menuOpen; onActivated: App.nudgeGrid(0, -5) }
     Shortcut { sequence: "}"; enabled: !win.menuOpen; onActivated: App.nudgeGrid(0, 5) }
+    Shortcut { sequences: ["S", "Ctrl+T"]; enabled: !win.menuOpen; onActivated: App.splitAtPlayhead(win.selRegionTrack >= 0 ? win.selRegionTrack : -1, win.selRegionIndex) }
     Shortcut { sequences: [StandardKey.Copy]; enabled: !win.menuOpen; onActivated: App.copyRegion(win.selRegionTrack, win.selRegionIndex, false) }
     Shortcut { sequences: [StandardKey.Cut]; enabled: !win.menuOpen; onActivated: App.copyRegion(win.selRegionTrack, win.selRegionIndex, true) }
     Shortcut { sequences: [StandardKey.Paste]; enabled: !win.menuOpen; onActivated: App.pasteRegion() }

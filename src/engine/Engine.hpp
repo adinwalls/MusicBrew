@@ -87,6 +87,7 @@ struct RegionRT
     std::shared_ptr<const AudioClip> clip;   // keeps the samples alive while the audio thread uses them
     int64_t start = 0, length = 0;           // in engine samples from the start of the song
     int64_t offset = 0;                      // where in the clip the region starts
+    int64_t fadeIn = 0, fadeOut = 0;         // samples of fade at each end
 };
 
 struct TrackRT
@@ -398,7 +399,17 @@ private:
                 const float* cl = r.clip->left.data() + r.offset + (a - r.start);
                 const float* cr = r.clip->right.data() + r.offset + (a - r.start);
                 float* dl = scratchL + (a - from); float* dr = scratchR + (a - from);
-                for (int64_t i = 0; i < b - a; ++i) { dl[i] += cl[i]; dr[i] += cr[i]; }
+                const int64_t at = a - r.start;       // where in the region this block starts
+                if (at >= r.fadeIn && at + (b - a) <= r.length - r.fadeOut)
+                    for (int64_t i = 0; i < b - a; ++i) { dl[i] += cl[i]; dr[i] += cr[i]; }
+                else for (int64_t i = 0; i < b - a; ++i)      // inside a fade
+                {
+                    const int64_t p = at + i;
+                    float g = 1.0f;
+                    if (p < r.fadeIn) g = (float) p / (float) r.fadeIn;
+                    if (r.length - p <= r.fadeOut) g = std::min(g, (float) (r.length - p) / (float) r.fadeOut);
+                    dl[i] += cl[i] * g; dr[i] += cr[i] * g;
+                }
             }
             if (live) for (int i = 0; i < n; ++i) { scratchL[i] += monInL[offset + i]; scratchR[i] += monInR[offset + i]; }
             int64_t fxAt = from;                       // each effect is told where its block sits in the song

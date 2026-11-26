@@ -252,6 +252,8 @@ public:
     Q_INVOKABLE void moveRegion(int track, int index, double startBeat, int toTrack);
     Q_INVOKABLE void trimRegion(int track, int index, double startBeat, double endBeat);
     Q_INVOKABLE void removeRegion(int track, int index);
+    Q_INVOKABLE void splitAtPlayhead(int track = -1, int index = -1);
+    Q_INVOKABLE void setRegionFade(int track, int index, double inBeats, double outBeats);
     Q_INVOKABLE void copyRegion(int track, int index, bool cut = false);
     Q_INVOKABLE void pasteRegion();                         // at the playhead, on the selected audio track
     Q_INVOKABLE void undoTake();                            // removes the last recording
