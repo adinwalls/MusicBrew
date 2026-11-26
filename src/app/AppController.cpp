@@ -1052,7 +1052,7 @@ void AppController::sessionChanged()
             {
                 peaks.clear(); cached.first = drawn;
                 const long shown = drawn->frames();
-                const int n = (int) std::clamp<long>(shown / 4800, 8, 1200);   // a peak per tenth of a second
+                const int n = (int) std::clamp<long>(shown / 960, 8, 6000);    // a peak per 20 ms, so the waveform holds up when zoomed in
                 for (int i = 0; i < n; ++i)
                 {
                     const long a = shown * i / n, b = std::max(a + 1, shown * (i + 1) / n);

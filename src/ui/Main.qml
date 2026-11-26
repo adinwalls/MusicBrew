@@ -13,7 +13,26 @@ Window {
     color: Theme.window
 
     readonly property real songBars: App.songBeats / 4
-    readonly property real barWidth: Math.min(60, Math.max(2, (timeline.width - 6) / songBars))   // pixels per bar: the whole song always fits
+    // Zoom: 1 shows the whole song; turning it up widens the bars and the timeline scrolls sideways.
+    property real zoom: 1
+    readonly property real fitBarWidth: Math.min(60, Math.max(2, (timeline.width - 6) / songBars))
+    readonly property real maxZoom: Math.max(1, Math.min(12000 / Math.max(1, songBars * fitBarWidth), 256 / fitBarWidth))   // never wider than 12000 pixels, nor 64 to a beat
+    readonly property real barWidth: fitBarWidth * Math.max(1, Math.min(maxZoom, zoom))   // pixels per bar
+    readonly property real scrollX: lanes.contentX
+    // Zooms about a point of the visible timeline (its x in pixels), keeping what is under it where it is.
+    function zoomBy(factor, aroundX) {
+        var z = Math.max(1, Math.min(maxZoom, zoom * factor));
+        if (z === zoom) return;
+        var beatUnder = (lanes.contentX + aroundX) / barWidth;
+        zoom = z;
+        lanes.contentX = Math.max(0, Math.min(Math.max(0, lanes.contentWidth - lanes.width), beatUnder * barWidth - aroundX));
+    }
+    function showPlayhead() {     // while playing, turn the page when the playhead leaves the view
+        var x = App.positionBeats / 4 * barWidth;
+        if (zoom > 1 && (x < lanes.contentX || x > lanes.contentX + lanes.width - 30))
+            lanes.contentX = Math.max(0, Math.min(Math.max(0, lanes.contentWidth - lanes.width), x - 60));
+    }
+    Connections { target: App; function onTick() { if (App.playing) win.showPlayhead() } }
     readonly property int barStep: Math.max(1, Math.pow(2, Math.ceil(Math.log(30 / barWidth) / Math.LN2)))   // number every bar, or every 2nd, 4th, 8th…
     property bool mixer: false            // the console instead of the timeline
 
@@ -38,6 +57,9 @@ Window {
     Shortcut { sequence: "]"; enabled: !win.menuOpen; onActivated: App.nudgeGrid(1, 0) }
     Shortcut { sequence: "{"; enabled: !win.menuOpen; onActivated: App.nudgeGrid(0, -5) }
     Shortcut { sequence: "}"; enabled: !win.menuOpen; onActivated: App.nudgeGrid(0, 5) }
+    Shortcut { sequences: ["=", "+"]; enabled: !win.menuOpen; onActivated: win.zoomBy(1.5, timeline.width / 2) }
+    Shortcut { sequence: "-"; enabled: !win.menuOpen; onActivated: win.zoomBy(1 / 1.5, timeline.width / 2) }
+    Shortcut { sequence: "0"; enabled: !win.menuOpen; onActivated: { win.zoom = 1; lanes.contentX = 0 } }
     Shortcut { sequences: ["S", "Ctrl+T"]; enabled: !win.menuOpen; onActivated: App.splitAtPlayhead(win.selRegionTrack >= 0 ? win.selRegionTrack : -1, win.selRegionIndex) }
     Shortcut { sequences: [StandardKey.Copy]; enabled: !win.menuOpen; onActivated: App.copyRegion(win.selRegionTrack, win.selRegionIndex, false) }
     Shortcut { sequences: [StandardKey.Cut]; enabled: !win.menuOpen; onActivated: App.copyRegion(win.selRegionTrack, win.selRegionIndex, true) }
@@ -232,19 +254,23 @@ Window {
             Flickable {
                 id: lanes
                 anchors { fill: parent; topMargin: 30 }
-                contentWidth: width; contentHeight: Math.max(height, App.tracks.length * Theme.trackHeight)
+                contentWidth: Math.max(width, win.zoom > 1 ? win.songBars * win.barWidth + 40 : width); contentHeight: Math.max(height, App.tracks.length * Theme.trackHeight)
                 boundsBehavior: Flickable.StopAtBounds; clip: true
+                WheelHandler {   // Ctrl + wheel zooms about the pointer
+                    acceptedModifiers: Qt.ControlModifier
+                    onWheel: (ev) => win.zoomBy(ev.angleDelta.y > 0 ? 1.25 : 0.8, point.position.x - lanes.contentX)
+                }
                 Repeater {   // bar lines
-                    model: Math.max(0, Math.ceil(timeline.width / win.barWidth / win.barStep))
+                    model: Math.max(0, Math.ceil(lanes.contentWidth / win.barWidth / win.barStep))
                     Rectangle { x: win.gridX + index * win.barStep * win.barWidth; width: 1; height: lanes.contentHeight; color: Theme.grid }
                 }
                 Column {
-                    width: parent.width
+                    width: lanes.contentWidth
                     Repeater {
                         model: App.tracks
                         Item {
                             id: lane
-                            width: lanes.width; height: Theme.trackHeight
+                            width: lanes.contentWidth; height: Theme.trackHeight
                             readonly property string kind: modelData.kind
                             readonly property int trackIndex: index
                             z: laneRegions.count > 0 && win.selRegionTrack === index ? 2 : 0   // a region dragged to another track stays on top
@@ -274,13 +300,14 @@ Window {
             Rectangle {   // click the ruler to move the playhead to that beat
                 id: ruler; width: parent.width; height: 30; color: Theme.header
                 Accessible.role: Accessible.Slider; Accessible.name: "Song position"
-                TapHandler { onTapped: (pt) => App.seek(App.snapBeat(pt.position.x / win.barWidth * 4, win.barWidth / 4, pt.modifiers & Qt.ShiftModifier)) }
+                TapHandler { onTapped: (pt) => App.seek(App.snapBeat((pt.position.x + win.scrollX) / win.barWidth * 4, win.barWidth / 4, pt.modifiers & Qt.ShiftModifier)) }
                 HoverHandler { cursorShape: Qt.PointingHandCursor }
             }
             Repeater {
-                model: Math.max(0, Math.ceil(timeline.width / win.barWidth / win.barStep))
+                model: Math.max(0, Math.ceil(lanes.contentWidth / win.barWidth / win.barStep))
                 Item {
-                    x: win.gridX + index * win.barStep * win.barWidth; width: win.barStep * win.barWidth; height: 30
+                    x: win.gridX + index * win.barStep * win.barWidth - win.scrollX; width: win.barStep * win.barWidth; height: 30
+                    visible: x > -width && x < timeline.width
                     Rectangle { width: 1; height: parent.height; color: Theme.grid }
                     Text { x: 6; y: 8; text: index * win.barStep + 1; color: index * win.barStep < win.songBars ? Theme.subText : Theme.label; font.family: Theme.uiFont; font.pixelSize: 11 }
                 }
@@ -290,9 +317,27 @@ Window {
                 y: 31; width: parent.width; height: 10
                 gradient: Gradient { GradientStop { position: 0; color: Theme.dark ? "#66000000" : "#22000000" } GradientStop { position: 1; color: "#00000000" } }
             }
-            Rectangle { x: 0; y: 26; width: win.songBars * win.barWidth; height: 4; color: Theme.accent; opacity: 0.55 }   // the length of the song
-            Rectangle { x: win.songBars * win.barWidth; y: 30; width: Math.max(0, parent.width - x); height: parent.height; color: Theme.dark ? "#55000000" : "#18000000" }   // beyond the cycle
-            Rectangle { x: App.positionBeats / 4 * win.barWidth; width: 2; height: parent.height; color: Theme.accent }   // playhead
+            Rectangle { x: -win.scrollX; y: 26; width: win.songBars * win.barWidth; height: 4; color: Theme.accent; opacity: 0.55 }   // the length of the song
+            Rectangle { x: win.songBars * win.barWidth - win.scrollX; y: 30; width: Math.max(0, parent.width - x); height: parent.height; color: Theme.dark ? "#55000000" : "#18000000" }   // beyond the cycle
+            Rectangle { x: App.positionBeats / 4 * win.barWidth - win.scrollX; width: 2; height: parent.height; color: Theme.accent; visible: x >= 0 }   // playhead
+            Row {      // zoom
+                anchors { right: parent.right; bottom: parent.bottom; margins: 8 } spacing: 4; z: 5
+                Repeater {
+                    model: [{ t: "−", n: "Zoom out", f: 1 / 1.5 }, { t: "+", n: "Zoom in", f: 1.5 }]
+                    Rectangle {
+                        width: Math.round(24 * Theme.unit); height: width; radius: 6; color: Theme.header; border.width: 1; border.color: Theme.border
+                        opacity: (index === 0 ? win.zoom > 1 : win.zoom < win.maxZoom) ? 0.95 : 0.4
+                        Accessible.role: Accessible.Button; Accessible.name: modelData.n
+                        Text { anchors.centerIn: parent; text: modelData.t; color: Theme.text; font.family: Theme.uiFont; font.pixelSize: 15; font.bold: true }
+                        TapHandler { onTapped: win.zoomBy(modelData.f, timeline.width / 2) }
+                    }
+                }
+            }
+            Rectangle {      // where the view sits in the song, when zoomed in
+                visible: win.zoom > 1
+                anchors.bottom: parent.bottom; height: 4; radius: 2; color: Theme.accent; opacity: 0.7
+                x: lanes.contentX / lanes.contentWidth * parent.width; width: Math.max(24, lanes.width / lanes.contentWidth * parent.width)
+            }
         }
         DropArea {
             anchors.fill: parent

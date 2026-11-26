@@ -61,9 +61,12 @@ Rectangle {
             }
             if (n === 0) return;
             c.fillStyle = "rgba(255,255,255,0.88)";
-            var step = width / n, bar = Math.max(1, step - 1);
-            for (var i = 0; i < n; ++i) {
-                var a = Math.max(0.5, Math.sqrt(peaks[i]) * (mid - 1));   // square root: quiet parts stay visible
+            // One bar per two pixels at most: when there are more peaks than that, each bar shows the loudest of its share.
+            var cols = Math.max(1, Math.min(n, Math.floor(width / 2))), step = width / cols, bar = Math.max(1, step - 1);
+            for (var i = 0; i < cols; ++i) {
+                var from = Math.floor(i * n / cols), to = Math.max(from + 1, Math.floor((i + 1) * n / cols)), pk = 0;
+                for (var k = from; k < to; ++k) if (peaks[k] > pk) pk = peaks[k];
+                var a = Math.max(0.5, Math.sqrt(pk) * (mid - 1));   // square root: quiet parts stay visible
                 c.fillRect(i * step, mid - a, bar, a * 2);
             }
         }
@@ -73,6 +76,7 @@ Rectangle {
     HoverHandler { enabled: root.editable; cursorShape: mover.active ? Qt.ClosedHandCursor : Qt.OpenHandCursor }
     DragHandler {   // the body: move in time, and up or down onto another track
         id: mover
+        grabPermissions: PointerHandler.CanTakeOverFromAnything
         enabled: root.editable
         target: null
         onTranslationChanged: if (active) {
@@ -93,6 +97,7 @@ Rectangle {
         HoverHandler { cursorShape: Qt.SizeHorCursor }
         DragHandler {
             id: leftCut
+            grabPermissions: PointerHandler.CanTakeOverFromAnything
             target: null
             onTranslationChanged: if (active) {
                 var x = (App.snapBeat(root.start + translation.x / root.beatW, root.beatW, !!(centroid.modifiers & Qt.ShiftModifier)) - root.start) * root.beatW;
@@ -111,6 +116,7 @@ Rectangle {
         HoverHandler { cursorShape: Qt.SizeHorCursor }
         DragHandler {
             id: rightCut
+            grabPermissions: PointerHandler.CanTakeOverFromAnything
             target: null
             onTranslationChanged: if (active) {
                 var x = (App.snapBeat(root.start + root.len + translation.x / root.beatW, root.beatW, !!(centroid.modifiers & Qt.ShiftModifier)) - root.start - root.len) * root.beatW;
