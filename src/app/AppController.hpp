@@ -256,6 +256,7 @@ public:
     Q_INVOKABLE void setRegionFade(int track, int index, double inBeats, double outBeats);
     Q_INVOKABLE void copyRegion(int track, int index, bool cut = false);
     Q_INVOKABLE void pasteRegion();                         // at the playhead, on the selected audio track
+    Q_INVOKABLE void redo();
     Q_INVOKABLE void undoTake();                            // removes the last recording
     double songBeats() const { return songLength; }
     bool exportNow(const QString& file);
@@ -328,11 +329,29 @@ private:
     double songLength = 64.0;
     bool exporting = false, snapOn = true, stemsMode = false;
     QString stemLabel;
-    struct UndoState { std::vector<std::pair<std::shared_ptr<musicbrew::TrackShared>, std::vector<musicbrew::Region>>> regions; double tempo, gridOffset; };
-    std::vector<UndoState> undoStack;
+    // Undo: the whole song as it was. Tracks are copied (clips and effects are shared, so that is cheap); the
+    // settings that live in shared, audio-thread-safe places (faders, effect knobs, kit levels) are copied out by value.
+    struct TrackState
+    {
+        musicbrew::Track track;
+        float gain, pan, send, tape, drive; bool mute, solo;
+        struct Fx { bool enabled = true; std::vector<float> params; } fx[6];
+        std::vector<float> kitGain; std::vector<bool> kitMute;
+    };
+    struct UndoState
+    {
+        std::vector<TrackState> tracks;
+        double tempo, gridOffset; int keyRoot; bool keyMinor; std::vector<std::pair<int, bool>> keyChoices;
+        float volume, masterTape, masterDrive, spaceReturn; int spacePreset; bool analog;
+    };
+    std::vector<UndoState> undoStack, redoStack;
+    UndoState capture() const;
+    void restore(const UndoState& u);
+    QString lastUndoTag;
+    qint64 lastUndoAt = 0;
     musicbrew::Region copied;       // the clip on the clipboard (no clip: nothing copied)
     std::weak_ptr<musicbrew::TrackShared> copiedFrom;
-    void remember();
+    void remember(const QString& tag = QString());      // call before changing the song; changes with the same tag in quick succession are one step
     void applySongKey();
     void tuneToSongKey(int scale);             // every VoxBrew follows the song's key
     QString detectKey(int track);     // sets the key from a track's audio; returns what to tell the user

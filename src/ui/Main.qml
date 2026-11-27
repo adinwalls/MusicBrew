@@ -67,6 +67,7 @@ Window {
     Shortcut { sequence: "Ctrl+,"; onActivated: settingsMenu.visible ? settingsMenu.close() : settingsMenu.open() }
     Shortcut { sequence: "Ctrl+Shift+E"; enabled: !win.menuOpen; onActivated: App.exportStems() }
     Shortcut { sequence: "Ctrl+E"; enabled: !win.menuOpen; onActivated: App.exportMix() }
+    Shortcut { sequences: [StandardKey.Redo]; enabled: !win.menuOpen; onActivated: App.redo() }
     Shortcut { sequences: [StandardKey.Undo]; enabled: !win.menuOpen; onActivated: App.undoTake() }
     Shortcut { sequence: StandardKey.Open; onActivated: songMenu.open() }
     Shortcut { sequence: StandardKey.New; onActivated: songMenu.open() }

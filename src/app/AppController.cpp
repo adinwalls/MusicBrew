@@ -6,6 +6,7 @@
 #include "../engine/Align.hpp"
 #include <QEventLoop>
 #include "AppController.hpp"
+#include <array>
 #include <QDateTime>
 #include <QDir>
 #include <sndfile.h>
@@ -130,6 +131,7 @@ void AppController::setPlaying(bool p)
 
 void AppController::addAudioTrack()
 {
+    remember();
     if (session.tracks.size() >= 32) return;
     int n = 1;
     for (const auto& t : session.tracks) if (t.groove < 0) ++n;
@@ -214,29 +216,101 @@ void AppController::finishTake()
 }
 
 // Remembers where every clip is (and the tempo and bar lines) so the next change can be undone.
-void AppController::remember()
+static std::array<std::shared_ptr<musicbrew::Insert> musicbrew::Track::*, 6> fxSlots()
 {
-    UndoState u { {}, session.tempo, session.gridOffset };
-    for (const auto& t : session.tracks) u.regions.emplace_back(t.shared, t.regions);
-    undoStack.push_back(std::move(u));
-    if (undoStack.size() > 50) undoStack.erase(undoStack.begin());
+    return { &musicbrew::Track::level, &musicbrew::Track::tune, &musicbrew::Track::insert, &musicbrew::Track::eq, &musicbrew::Track::comp, &musicbrew::Track::space };
 }
 
-// Undoes the last recording, move, trim, delete or tempo match.
+AppController::UndoState AppController::capture() const
+{
+    UndoState u;
+    for (const auto& t : session.tracks)
+    {
+        TrackState ts { t, t.shared->gain.load(), t.shared->pan.load(), t.shared->send.load(), t.shared->tape.load(), t.shared->drive.load(), t.shared->mute.load(), t.shared->solo.load(), {}, {}, {} };
+        int k = 0;
+        for (auto slot : fxSlots())
+        {
+            if (const auto& fx = t.*slot) { ts.fx[k].enabled = fx->enabled.load(); for (int p = 0; p < fx->numParams(); ++p) ts.fx[k].params.push_back(fx->param(p)); }
+            ++k;
+        }
+        if (t.drums) for (int bus = 0; bus < musicbrew::kBuses; ++bus) { ts.kitGain.push_back(t.drums->gain[bus].load()); ts.kitMute.push_back(t.drums->mute[bus].load()); }
+        u.tracks.push_back(std::move(ts));
+    }
+    u.tempo = session.tempo; u.gridOffset = session.gridOffset; u.keyRoot = session.keyRoot; u.keyMinor = session.keyMinor; u.keyChoices = session.keyChoices;
+    u.volume = engine.getVolume(); u.masterTape = engine.masterTape.load(); u.masterDrive = engine.masterDrive.load();
+    u.spaceReturn = engine.spaceReturn.load(); u.spacePreset = engine.spacePreset.load(); u.analog = engine.analog.load();
+    return u;
+}
+
+void AppController::restore(const UndoState& u)
+{
+    setPlaying(false);
+    session.tracks.clear();
+    for (const auto& ts : u.tracks)
+    {
+        const musicbrew::Track& t = ts.track;
+        t.shared->gain.store(ts.gain); t.shared->pan.store(ts.pan); t.shared->send.store(ts.send); t.shared->tape.store(ts.tape); t.shared->drive.store(ts.drive);
+        t.shared->mute.store(ts.mute); t.shared->solo.store(ts.solo);
+        int k = 0;
+        for (auto slot : fxSlots())
+        {
+            if (const auto& fx = t.*slot)
+            {
+                fx->enabled.store(ts.fx[k].enabled);
+                for (int p = (int) ts.fx[k].params.size() - 1; p >= 0; --p) fx->setParam(p, ts.fx[k].params[(size_t) p]);     // last first: TuneBrew's Tune knob moves the others
+            }
+            ++k;
+        }
+        if (t.drums) for (size_t bus = 0; bus < ts.kitGain.size(); ++bus) { t.drums->gain[bus].store(ts.kitGain[bus]); t.drums->mute[bus].store(ts.kitMute[bus]); }
+        session.tracks.push_back(t);
+    }
+    const bool tempoWas = session.tempo != u.tempo;
+    session.tempo = u.tempo; session.gridOffset = u.gridOffset; session.keyRoot = u.keyRoot; session.keyMinor = u.keyMinor; session.keyChoices = u.keyChoices;
+    engine.setVolume(u.volume); engine.masterTape.store(u.masterTape); engine.masterDrive.store(u.masterDrive);
+    engine.spaceReturn.store(u.spaceReturn); engine.spacePreset.store(u.spacePreset); engine.analog.store(u.analog);
+    if (selected >= (int) session.tracks.size()) selected = (int) session.tracks.size() - 1;
+    trackLevel.assign(session.tracks.size(), 0.0);
+    sessionChanged();
+    updateInput();
+    if (tempoWas) emit tempoChanged();
+    emit volumeChanged(); emit mixerChanged(); emit keyChanged(); emit effectChanged(); emit drummerChanged(); emit selectedTrackChanged();
+}
+
+// Remembers the song as it is now, so the change about to be made can be undone.
+void AppController::remember(const QString& tag)
+{
+    const qint64 now = QDateTime::currentMSecsSinceEpoch();
+    const bool same = !tag.isEmpty() && tag == lastUndoTag && now - lastUndoAt < 1500;     // one drag of a knob is one step
+    lastUndoTag = tag; lastUndoAt = now;
+    if (same) return;
+    undoStack.push_back(capture());
+    if (undoStack.size() > 100) undoStack.erase(undoStack.begin());
+    redoStack.clear();
+}
+
+// Undoes the last change to the song: clips, takes, tracks, the mixer, effects, the Drummer, tempo and key.
 void AppController::undoTake()
 {
     if (taking || exporting) return;
     if (undoStack.empty()) { say(QStringLiteral("Nothing to undo.")); return; }
+    redoStack.push_back(capture());
     const UndoState u = std::move(undoStack.back());
     undoStack.pop_back();
-    setPlaying(false);
-    for (auto& t : session.tracks)
-        for (const auto& saved : u.regions) if (saved.first == t.shared) t.regions = saved.second;
-    const bool tempoWas = session.tempo != u.tempo;
-    session.tempo = u.tempo; session.gridOffset = u.gridOffset;
-    sessionChanged();
-    if (tempoWas) emit tempoChanged();
-    say(QStringLiteral("Undone."));
+    lastUndoTag.clear();
+    restore(u);
+    say(QStringLiteral("Undone. Ctrl+Shift+Z puts it back."));
+}
+
+void AppController::redo()
+{
+    if (taking || exporting) return;
+    if (redoStack.empty()) { say(QStringLiteral("Nothing to redo.")); return; }
+    undoStack.push_back(capture());
+    const UndoState u = std::move(redoStack.back());
+    redoStack.pop_back();
+    lastUndoTag.clear();
+    restore(u);
+    say(QStringLiteral("Redone."));
 }
 
 // The input stays open while a take is running or a track is being monitored.
@@ -274,7 +348,7 @@ void AppController::matchTempo(int track)
     if (e.bpm <= 0.0 || e.confidence < 1.5)
     { say(QStringLiteral("Could not find a steady beat in “%1”. Set the tempo by hand; [ and ] move the bar lines.").arg(QString::fromStdString(clip->name))); return; }
     setPlaying(false);
-    remember();
+    remember(QStringLiteral("tempo"));
     setTempo(e.bpm);
     const auto& r = session.tracks[(size_t) track].regions[0];
     const double clipStart = r.startBeat - (double) r.offset / (engine.sampleRate() * 60.0 / session.tempo);   // where the file's start sits, in beats
@@ -352,6 +426,7 @@ void AppController::findSongKey(int track)
 // Steps through the keys the song might be. Every VoxBrew follows.
 void AppController::nextKey()
 {
+    remember();
     if (session.keyChoices.empty()) { findSongKey(-1); return; }
     size_t at = 0;
     for (size_t i = 0; i < session.keyChoices.size(); ++i)
@@ -731,6 +806,7 @@ static std::shared_ptr<musicbrew::Insert>* slotOf(musicbrew::Track& t, const QSt
 
 void AppController::addEffect(const QString& type)
 {
+    remember();
     auto* t = effectTrack();
     auto* slot = t ? slotOf(*t, type) : nullptr;
     if (!slot || *slot) return;
@@ -779,6 +855,7 @@ void AppController::addEffect(const QString& type)
 
 void AppController::removeEffect(const QString& type)
 {
+    remember();
     auto* t = effectTrack();
     auto* slot = t ? slotOf(*t, type) : nullptr;
     if (!slot || !*slot) return;
@@ -789,6 +866,7 @@ void AppController::removeEffect(const QString& type)
 
 void AppController::setEffectEnabled(const QString& type, bool on)
 {
+    remember();
     auto* t = effectTrack();
     auto* slot = t ? slotOf(*t, type) : nullptr;
     if (!slot || !*slot || (*slot)->enabled.load() == on) return;
@@ -797,6 +875,7 @@ void AppController::setEffectEnabled(const QString& type, bool on)
 
 void AppController::setRackKnob(const QString& type, int knob, double value)
 {
+    remember(QStringLiteral("knob %1 %2 %3").arg(selected).arg(type).arg(knob));
     auto* t = effectTrack();
     auto* slot = t ? slotOf(*t, type) : nullptr;
     if (!slot || !*slot || type == QLatin1String("voxbrew")) return;
@@ -958,7 +1037,7 @@ void AppController::addDouble()
     }
     const QString leadName = QString::fromStdString(from.name);
     session.tracks.insert(session.tracks.begin() + at, std::move(t));
-    undoStack.clear();          // the tracks have moved; older undo steps no longer line up
+    remember();
     sessionChanged();
     setSelectedTrack(at);
     say(QStringLiteral("Double added under “%1”. Record or drop the second take onto it and it lines itself up with the lead.").arg(leadName));
@@ -966,6 +1045,7 @@ void AppController::addDouble()
 
 void AppController::setDoubleSync(int level)
 {
+    remember();
     auto* t = effectTrack();
     if (!t || !t->guide || taking || exporting) return;
     level = std::clamp(level, 0, 3);
@@ -997,6 +1077,7 @@ void AppController::feedRiders()
 
 void AppController::setEffectParam(int param, double value)
 {
+    remember(QStringLiteral("vox %1 %2").arg(selected).arg(param));
     auto* v = vox();
     if (!v) return;
     v->setParam(param, (float) value); markChanged(); emit effectChanged();
@@ -1013,6 +1094,7 @@ void AppController::setEffectParam(int param, double value)
 
 void AppController::loadEffectPreset(int index)
 {
+    remember();
     auto* v = vox();
     if (!v) return;
     v->loadPreset(index); markChanged(); emit effectChanged();
@@ -1023,6 +1105,7 @@ void AppController::loadEffectPreset(int index)
 
 void AppController::setTrackValue(int index, const char* key, double v, std::atomic<float> musicbrew::TrackShared::* field, double lo)
 {
+    remember(QStringLiteral("%1 %2").arg(QLatin1String(key)).arg(index));
     if (index < 0 || index >= (int) session.tracks.size()) return;
     v = std::clamp(v, lo, 1.0);
     ((*session.tracks[(size_t) index].shared).*field).store((float) v);
@@ -1034,12 +1117,13 @@ void AppController::setTrackPan(int index, double v) { setTrackValue(index, "pan
 void AppController::setTrackSend(int index, double v) { setTrackValue(index, "send", v, &musicbrew::TrackShared::send, 0.0); }
 void AppController::setTrackTape(int index, double v) { setTrackValue(index, "tape", v, &musicbrew::TrackShared::tape, 0.0); }
 void AppController::setTrackDrive(int index, double v) { setTrackValue(index, "drive", v, &musicbrew::TrackShared::drive, 0.0); }
-void AppController::setMasterDrive(double v) { engine.masterDrive.store((float) std::clamp(v, 0.0, 1.0)); markChanged(); emit mixerChanged(); }
-void AppController::setAnalog(bool on) { if (on == analog()) return; engine.analog.store(on); markChanged(); emit mixerChanged(); }
-void AppController::setMasterTape(double v) { engine.masterTape.store((float) std::clamp(v, 0.0, 1.0)); markChanged(); emit mixerChanged(); }
-void AppController::setSpaceReturn(double v) { engine.spaceReturn.store((float) std::clamp(v, 0.0, 1.0)); markChanged(); emit mixerChanged(); }
+void AppController::setMasterDrive(double v) { remember(QStringLiteral("master drive")); engine.masterDrive.store((float) std::clamp(v, 0.0, 1.0)); markChanged(); emit mixerChanged(); }
+void AppController::setAnalog(bool on) { remember(QStringLiteral("analog")); if (on == analog()) return; engine.analog.store(on); markChanged(); emit mixerChanged(); }
+void AppController::setMasterTape(double v) { remember(QStringLiteral("master tape")); engine.masterTape.store((float) std::clamp(v, 0.0, 1.0)); markChanged(); emit mixerChanged(); }
+void AppController::setSpaceReturn(double v) { remember(QStringLiteral("space return")); engine.spaceReturn.store((float) std::clamp(v, 0.0, 1.0)); markChanged(); emit mixerChanged(); }
 void AppController::setSpacePreset(int index)
 {
+    remember();
     index = std::clamp(index, 0, spacebrew::kNumPresets - 1);
     if (index == spacePreset()) return;
     engine.spacePreset.store(index); markChanged(); emit mixerChanged();
@@ -1059,6 +1143,7 @@ QVariantList AppController::spacePresets() const
 
 void AppController::setTempo(double bpm)
 {
+    remember(QStringLiteral("tempo"));
     bpm = std::clamp(std::round(bpm * 100.0) / 100.0, 40.0, 240.0);
     if (bpm == session.tempo) return;
     // Audio does not stretch, so it stays where it is in time: its position in beats changes with the tempo.
@@ -1180,6 +1265,7 @@ bool AppController::addFile(const QString& path, const QString& kind, double sta
 
 void AppController::addAudioFiles(const QList<QUrl>& files)
 {
+    remember();
     int added = 0;
     for (const QUrl& u : files)
         if (u.isLocalFile() && session.tracks.size() < 32 && addFile(u.toLocalFile(), "audio", 0.0, 0)) ++added;
@@ -1205,6 +1291,7 @@ void AppController::loadDemo() { addDrummer(-1); }
 
 void AppController::addDrummer(int drummerIndex)
 {
+    remember();
     if (loading || !library) return;
     if (drummerIndex < 0)   // Dex: steady, and the first one the landing page shows playing
     {
@@ -1280,6 +1367,7 @@ int AppController::drumKit() const
 
 void AppController::setDrumKit(int index)
 {
+    remember();
     auto* t = drummerTrack();
     index = ((index % kKitCount) + kKitCount) % kKitCount;
     if (!t || index == drumKit()) return;
@@ -1358,7 +1446,7 @@ void AppController::newSong()
     session.tracks.clear();
     session.tempo = 120.0; session.gridOffset = 0.0;
     session.keyRoot = -1; session.keyMinor = false; session.keyChoices.clear(); emit keyChanged();
-    undoStack.clear();
+    undoStack.clear(); redoStack.clear();
     engine.setVolume(0.8f); emit volumeChanged();
     engine.masterDrive.store(0.0f);
     engine.analog.store(true); engine.masterTape.store(0.3f); engine.spaceReturn.store(0.8f); engine.spacePreset.store(7);
@@ -1726,6 +1814,7 @@ QVariantList AppController::grooves() const
 
 void AppController::pickDrummer(int index)
 {
+    remember();
     auto* t = drummerTrack();
     if (!t || index < 0 || index >= (int) library->drummers.size()) return;
     auto list = library->groovesOf(index, mood.toStdString());
@@ -1743,6 +1832,7 @@ void AppController::pickDrummer(int index)
 
 void AppController::pickGroove(int index)
 {
+    remember();
     auto* t = drummerTrack();
     if (!t || index < 0 || index >= (int) library->grooves.size() || index == t->groove) return;
     t->groove = index;
@@ -1752,6 +1842,7 @@ void AppController::pickGroove(int index)
 
 void AppController::setDrumPad(double loudness, double complexity)
 {
+    remember(QStringLiteral("pad %1").arg(selected));
     auto* t = drummerTrack();
     if (!t) return;
     loudness = std::clamp(loudness, 0.0, 1.0); complexity = std::clamp(complexity, 0.0, 1.0);
@@ -1763,6 +1854,7 @@ void AppController::setDrumPad(double loudness, double complexity)
 
 void AppController::setDrumPercussion(bool on)
 {
+    remember();
     auto* t = drummerTrack();
     if (!t || t->percussion == on) return;
     t->percussion = on;
@@ -1781,6 +1873,7 @@ QString AppController::percussionName() const { auto* t = drummerTrack(); return
 
 void AppController::setDrumFills(double v)
 {
+    remember(QStringLiteral("fills %1").arg(selected));
     auto* t = drummerTrack();
     v = std::clamp(v, 0.0, 1.0);
     if (!t || v == t->style.fills) return;
@@ -1789,6 +1882,7 @@ void AppController::setDrumFills(double v)
 
 void AppController::setDrumSwing(double v)
 {
+    remember(QStringLiteral("swing %1").arg(selected));
     auto* t = drummerTrack();
     v = std::clamp(v, 0.0, 1.0);
     if (!t || v == t->style.swing) return;
@@ -1797,6 +1891,7 @@ void AppController::setDrumSwing(double v)
 
 void AppController::setDrumTime(int v)
 {
+    remember();
     auto* t = drummerTrack();
     v = std::clamp(v, -1, 1);
     if (!t || v == t->style.time) return;
@@ -1819,6 +1914,7 @@ int AppController::grooveNumber() const
 
 void AppController::stepGroove(int step)
 {
+    remember();
     const QVariantList list = grooves();
     if (list.isEmpty()) return;
     const int at = grooveNumber() - 1;
@@ -1829,6 +1925,7 @@ void AppController::stepGroove(int step)
 
 void AppController::setKitVolume(int track, int channel, double v)
 {
+    remember(QStringLiteral("kit %1 %2").arg(track).arg(channel));
     if (track < 0 || track >= (int) session.tracks.size() || channel < 0 || channel >= musicbrew::kBuses || !session.tracks[(size_t) track].drums) return;
     v = std::clamp(v, 0.0, 1.0);
     session.tracks[(size_t) track].drums->gain[channel].store((float) v);
@@ -1840,6 +1937,7 @@ void AppController::setKitVolume(int track, int channel, double v)
 
 void AppController::setKitMute(int track, int channel, bool on)
 {
+    remember();
     if (track < 0 || track >= (int) session.tracks.size() || channel < 0 || channel >= musicbrew::kBuses || !session.tracks[(size_t) track].drums) return;
     session.tracks[(size_t) track].drums->mute[channel].store(on);
     QVariantMap m = trackList[track].toMap(); QVariantList kit = m["kit"].toList();
@@ -1868,6 +1966,7 @@ void AppController::loadStemsDemo()
 
 void AppController::removeTrack(int index)
 {
+    remember();
     if (taking || index < 0 || index >= (int) session.tracks.size()) return;
     session.tracks.erase(session.tracks.begin() + index);
     updateInput();
@@ -1878,6 +1977,7 @@ void AppController::removeTrack(int index)
 
 void AppController::setTrackVolume(int index, double v)
 {
+    remember(QStringLiteral("volume %1").arg(index));
     if (index < 0 || index >= (int) session.tracks.size()) return;
     session.tracks[(size_t) index].shared->gain.store((float) std::clamp(v, 0.0, 1.0));
     QVariantMap m = trackList[index].toMap(); m["volume"] = std::clamp(v, 0.0, 1.0); trackList[index] = m;
@@ -1887,6 +1987,7 @@ void AppController::setTrackVolume(int index, double v)
 
 void AppController::setTrackMute(int index, bool on)
 {
+    remember();
     if (index < 0 || index >= (int) session.tracks.size()) return;
     session.tracks[(size_t) index].shared->mute.store(on);
     QVariantMap m = trackList[index].toMap(); m["mute"] = on; trackList[index] = m;
@@ -1896,6 +1997,7 @@ void AppController::setTrackMute(int index, bool on)
 
 void AppController::setTrackSolo(int index, bool on)
 {
+    remember();
     if (index < 0 || index >= (int) session.tracks.size()) return;
     session.tracks[(size_t) index].shared->solo.store(on);
     QVariantMap m = trackList[index].toMap(); m["solo"] = on; trackList[index] = m;
@@ -1905,6 +2007,7 @@ void AppController::setTrackSolo(int index, bool on)
 
 void AppController::setVolume(double v)
 {
+    remember(QStringLiteral("master volume"));
     v = std::clamp(v, 0.0, 1.0);
     if (v == engine.getVolume()) return;
     engine.setVolume((float) v);
