@@ -45,6 +45,8 @@ int main(int argc, char** argv)
     engine.load(QUrl(QStringLiteral("qrc:/MusicBrew/Main.qml")));
     if (engine.rootObjects().isEmpty()) return 1;
 
+    // Work that autosave kept from a session that did not close properly comes back, unless something else was asked for.
+    if (cli.positionalArguments().isEmpty() && !cli.isSet("demo") && !cli.isSet("demo-stems")) controller.recover();
     if (cli.isSet("demo")) controller.loadDemo();
     if (cli.isSet("demo-stems")) controller.loadStemsDemo();
     QList<QUrl> files;

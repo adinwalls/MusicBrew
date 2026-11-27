@@ -205,7 +205,9 @@ public:
     Q_INVOKABLE void openSong(const QString& path);
     QObject* dropbox() const { return cloud; }
     QString version() const { return QStringLiteral(MB_VERSION); }
-    bool saveTo(const QString& folder);    // any folder; used by saveSong() and the tests
+    bool saveTo(const QString& folder, bool recovery = false);    // any folder; used by saveSong(), autosave and the tests
+    Q_INVOKABLE bool recover();             // opens what autosave kept, if MusicBrew did not close properly last time
+    QString autosaveFolder() const;
     Q_INVOKABLE void setKitVolume(int track, int channel, double v);
     Q_INVOKABLE void setKitMute(int track, int channel, bool on);
     // Adds a Drummer track (loading the kit the first time), playing `drummer`'s first groove.
@@ -307,6 +309,9 @@ private:
     void markChanged();                                 // marks the song as changed since it was last saved
     void setClean(const QString& songName);
     Dropbox* cloud = nullptr;
+    QTimer autosaveTimer;
+    long changes = 0, changesKept = 0;       // autosave runs when the song has changed since it last ran
+    void autosave();
     QString name;
     bool dirty = false;
     QString percussionOf(const musicbrew::Track& t) const;                  // regenerates the track's region from its groove and pad

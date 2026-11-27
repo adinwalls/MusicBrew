@@ -44,6 +44,8 @@ AppController::AppController(bool startAudio, QObject* parent) : QObject(parent)
         say(QStringLiteral("“%1” was changed here and on another computer. Both are kept: the other one is “%2”.").arg(n, copy));
     });
     QTimer::singleShot(1500, cloud, &Dropbox::syncNow);
+    connect(&autosaveTimer, &QTimer::timeout, this, &AppController::autosave);
+    autosaveTimer.start(qEnvironmentVariableIsSet("MB_AUTOSAVE_MS") ? qEnvironmentVariableIntValue("MB_AUTOSAVE_MS") : 30000);
     QSettings s;
     isDark = s.value("theme/dark", true).toBool();
     isTouch = s.value("input/touch", false).toBool();
@@ -114,6 +116,7 @@ AppController::~AppController()
 {
     if (loader.joinable()) loader.join();
     output.stop();
+    QDir(autosaveFolder()).removeRecursively();      // a normal close: nothing to recover next time
 }
 
 void AppController::setPlaying(bool p)
@@ -1388,8 +1391,13 @@ void AppController::setDrumKit(int index)
 
 // ---------------- songs ----------------
 
-void AppController::markChanged() { if (!dirty) { dirty = true; emit songChanged(); } }
-void AppController::setClean(const QString& songName) { name = songName; dirty = false; emit songChanged(); }
+void AppController::markChanged() { ++changes; if (!dirty) { dirty = true; emit songChanged(); } }
+void AppController::setClean(const QString& songName)
+{
+    name = songName; dirty = false;
+    QDir(autosaveFolder()).removeRecursively();      // saved, opened or started afresh: nothing to recover
+    emit songChanged();
+}
 
 QString AppController::songsFolder() const
 {
@@ -1475,13 +1483,34 @@ bool AppController::saveSong(const QString& asName)
 
 // A song is a folder: project.json, plus Audio/ holding a copy of every audio file it uses, so the
 // song still opens after the originals are moved or deleted.
-bool AppController::saveTo(const QString& folder)
+// Autosave: every half minute, unsaved work is written to a recovery copy that points at the audio where
+// it already is (nothing is copied). It is removed on every save and on a normal close, so finding one at
+// start-up means MusicBrew did not close properly.
+QString AppController::autosaveFolder() const { return QStandardPaths::writableLocation(QStandardPaths::AppDataLocation) + QStringLiteral("/recovery.musicbrew"); }
+
+void AppController::autosave()
+{
+    if (!dirty || taking || exporting || loading || session.tracks.empty() || changes == changesKept) return;
+    const QString was = msg;
+    if (saveTo(autosaveFolder(), true)) changesKept = changes;
+    else say(was);          // a failed autosave is not worth interrupting for
+}
+
+bool AppController::recover()
+{
+    if (!QFile::exists(autosaveFolder() + QStringLiteral("/project.json"))) return false;
+    openSong(autosaveFolder());
+    return true;
+}
+
+bool AppController::saveTo(const QString& folder, bool recovery)
 {
     QDir dir(folder);
     if (!dir.mkpath(QStringLiteral("Audio"))) { say(QStringLiteral("Could not create %1").arg(folder)); return false; }
     const QString audioDir = dir.filePath(QStringLiteral("Audio"));
     std::map<std::string, QString> stored;     // source path -> file name inside Audio/
     auto store = [&](const std::string& source) -> QString {
+        if (recovery) return QFileInfo(QString::fromStdString(source)).absoluteFilePath();     // a recovery copy points at the audio where it is
         if (auto it = stored.find(source); it != stored.end()) return it->second;
         const QFileInfo src(QString::fromStdString(source));
         QString file = src.fileName();
@@ -1567,8 +1596,10 @@ bool AppController::saveTo(const QString& folder)
                              { "metronome", engine.getMetronome() }, { "selectedTrack", selected }, { "tracks", tracks },
                              { "mixer", QJsonObject { { "analog", analog() }, { "level", volume() }, { "tape", masterTape() }, { "drive", masterDrive() }, { "spaceLevel", spaceReturn() },
                                                       { "space", QString::fromUtf8(spacebrew::kPresets[spacePreset()].id) } } } };
+    QJsonObject rootOut = root;
+    if (recovery) { rootOut["recovery"] = true; rootOut["songName"] = name; rootOut["keptAt"] = QDateTime::currentDateTime().toString(QStringLiteral("d MMM, HH:mm")); }
     QSaveFile out(dir.filePath(QStringLiteral("project.json")));    // written whole or not at all
-    if (!out.open(QIODevice::WriteOnly) || out.write(QJsonDocument(root).toJson()) < 0 || !out.commit())
+    if (!out.open(QIODevice::WriteOnly) || out.write(QJsonDocument(rootOut).toJson()) < 0 || !out.commit())
     {
         say(QStringLiteral("Could not write the song: %1").arg(out.errorString()));
         return false;
@@ -1590,6 +1621,7 @@ void AppController::openSong(const QString& path)
     QJsonParseError parse {};
     const QJsonDocument doc = in.open(QIODevice::ReadOnly) ? QJsonDocument::fromJson(in.readAll(), &parse) : QJsonDocument();
     const QJsonObject root = doc.object();
+    const bool recovering = root.value("recovery").toBool() && QFileInfo(path).absoluteFilePath() == QFileInfo(autosaveFolder()).absoluteFilePath();
     if (root.value("format").toString() != QLatin1String("MusicBrew song"))
     {
         say(QStringLiteral("%1 is not a MusicBrew song%2").arg(QFileInfo(path).fileName(), parse.error ? QStringLiteral(" (%1).").arg(parse.errorString()) : QStringLiteral(".")));
@@ -1607,7 +1639,7 @@ void AppController::openSong(const QString& path)
             needed << (known ? id : QStringLiteral("big-rusty"));
         }
 
-    auto build = [this, root, tracks, dir, path] {
+    auto build = [this, root, tracks, dir, path, recovering] {
         std::vector<musicbrew::Track> made;
         std::vector<int> doubleOf;
         std::map<QString, std::shared_ptr<const musicbrew::AudioClip>> clips;
@@ -1629,11 +1661,12 @@ void AppController::openSong(const QString& path)
             for (const auto& rv : o.value("regions").toArray())
             {
                 const QJsonObject r = rv.toObject();
-                const QString file = QFileInfo(r.value("file").toString()).fileName();   // never outside the song's Audio folder
+                // A song's audio is never outside its own Audio folder; only MusicBrew's own recovery copy may point elsewhere.
+                const QString file = recovering ? r.value("file").toString() : QFileInfo(r.value("file").toString()).fileName();
                 if (!clips.count(file))
                 {
                     std::string error;
-                    clips[file] = musicbrew::AudioClip::load(dir.filePath(QStringLiteral("Audio/") + file).toStdString(), engine.sampleRate(), error);
+                    clips[file] = musicbrew::AudioClip::load((recovering ? file : dir.filePath(QStringLiteral("Audio/") + file)).toStdString(), engine.sampleRate(), error);
                     if (!clips[file]) problems << QStringLiteral("%1 (%2)").arg(file, QString::fromStdString(error));
                 }
                 if (clips[file])
@@ -1728,6 +1761,14 @@ void AppController::openSong(const QString& path)
         emit selectedTrackChanged(); emit drummerChanged();
         const QFileInfo info(path);
         // A song in the songs folder keeps its name; one opened from elsewhere is saved as a new song.
+        if (recovering)
+        {
+            name = root.value("songName").toString(); dirty = true; ++changes; changesKept = changes;
+            emit songChanged();
+            say(QStringLiteral("MusicBrew did not close properly last time. This is your work as it was at %1%2. Save it to keep it.")
+                    .arg(root.value("keptAt").toString(QStringLiteral("the last autosave")), problems.isEmpty() ? QString() : QStringLiteral(" (could not load: %1)").arg(problems.join(QStringLiteral(", ")))));
+            return;
+        }
         setClean(QFileInfo(info.absolutePath()) == QFileInfo(songsFolder()) ? info.completeBaseName() : QString());
         if (name.isEmpty() && !session.tracks.empty()) markChanged();
         say(problems.isEmpty() ? QStringLiteral("Opened “%1”.").arg(info.completeBaseName())
