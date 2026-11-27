@@ -23,6 +23,7 @@ struct DrummerStyle
     double fills = 0.5;   // 0: none; then the last two beats, the whole last bar, and from 0.8 every 4 bars instead of 8
     double swing = 0.0;   // 0: the groove as played; 1: a full shuffle (the "and" pushed late to about 0.7 of the beat)
     int time = 0;         // -1 half time, 0 as played, 1 double time
+    bool endFill = false; // finish with a fill in the last bar, whatever the length (the lead into the next section)
 };
 
 struct DrummerLibrary

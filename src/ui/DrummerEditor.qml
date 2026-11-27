@@ -31,7 +31,31 @@ Rectangle {
             text: "DRUMMER"; color: Theme.text; font.family: Theme.uiFont; font.pixelSize: 13; font.bold: true; font.letterSpacing: 2
         }
         Text {
+            id: headerNote
             anchors { left: title.right; leftMargin: 16; verticalCenter: parent.verticalCenter }
+        // Sections: the Feel pad belongs to the section the playhead is in.
+        Row {
+            anchors { left: headerNote.right; leftMargin: 18; verticalCenter: parent.verticalCenter } spacing: 6
+            Rectangle {
+                id: secBox
+                visible: App.sections.length > 0
+                width: Math.round(132 * root.u); height: Math.round(24 * root.u); radius: 6; color: Theme.lcd; border.width: 1; border.color: "#000000"
+                readonly property var sec: App.sections[App.sectionIndex] || ({ name: "" })
+                Accessible.role: Accessible.SpinBox; Accessible.name: "Section: " + sec.name
+                Text { anchors.centerIn: parent; text: secBox.sec.name; color: Theme.lcdText; font.family: Theme.lcdFont; font.pixelSize: Math.round(12 * root.u) }
+                Text { x: 6; anchors.verticalCenter: parent.verticalCenter; text: "◀"; color: Theme.lcdText; font.pixelSize: 9; TapHandler { margin: 8; onTapped: App.renameSection(-1) } }
+                Text { anchors { right: parent.right; rightMargin: 6; verticalCenter: parent.verticalCenter } text: "▶"; color: Theme.lcdText; font.pixelSize: 9; TapHandler { margin: 8; onTapped: App.renameSection(1) } }
+            }
+            Repeater {
+                model: App.sections.length > 0 ? [{ t: "Split here", n: "Start a new section at the playhead" }, { t: "Join", n: "Join this section to the one before" }] : [{ t: "+ Sections", n: "Divide the song into sections, each with its own feel" }]
+                Rectangle {
+                    height: Math.round(24 * root.u); width: secText.width + 18; radius: 6; color: "transparent"; border.width: 1; border.color: Theme.border
+                    Accessible.role: Accessible.Button; Accessible.name: modelData.n
+                    Text { id: secText; anchors.centerIn: parent; text: modelData.t; color: Theme.text; font.family: Theme.uiFont; font.pixelSize: 11; font.bold: true }
+                    TapHandler { onTapped: index === 1 ? App.removeSection() : App.splitSection() }
+                }
+            }
+        }
             text: "Bars 1–16 · rock"; color: Theme.subText; font.family: Theme.uiFont; font.pixelSize: 12
         }
         Rectangle {   // the mood filter: a small dropdown instead of a panel of its own

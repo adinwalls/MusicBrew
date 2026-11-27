@@ -34,6 +34,13 @@ struct DrumRegion
     double startBeat = 0.0, lengthBeats = 16.0;
 };
 
+// A part of the song (verse, chorus...). It runs from its first bar to the next section's, or the song's end.
+struct Section
+{
+    std::string name;
+    int startBar = 0;        // counted from the first bar line
+};
+
 struct Track
 {
     std::string name;
@@ -52,6 +59,8 @@ struct Track
     // A Drummer track: which groove it plays and where its pad is (groove -1: plays its regions as they are).
     int groove = -1;
     double loudness = 0.5, complexity = 0.5;
+    // With sections, where the Feel pad sits in each one (same order as Session::sections; missing ones use the above).
+    std::vector<std::pair<double, double>> sectionFeel;
     // The track's effects. The sound passes through them in this order: rider, pitch correction, harmonizer, EQ, compressor, reverb and echo.
     std::shared_ptr<Insert> level;    // LevelBrew
     std::shared_ptr<Insert> tune;     // TuneBrew
@@ -67,6 +76,7 @@ struct Session
 {
     double tempo = 120.0;
     double gridOffset = 0.0;          // beats from the start of the song to the first bar line, 0 to 4
+    std::vector<Section> sections;    // none: the song is one piece
     // The song's key (root 0 = C .. 11 = B; -1: not known) and the other keys it might be, most likely first.
     int keyRoot = -1;
     bool keyMinor = false;
@@ -115,11 +125,15 @@ struct Session
                 rt.kit = t.kit; rt.drums = t.drums;
                 struct Raw { double beat; uint8_t piece; float velocity; };
                 std::vector<Raw> raw;
-                for (const auto& r : t.drumRegions)       // the drummer plays to the end of the song
-                    for (double offset = 0.0; r.pattern && gridOffset + r.startBeat + offset < songBeats; offset += std::max(1.0, r.pattern->lengthBeats))
+                for (size_t ri = 0; ri < t.drumRegions.size(); ++ri)       // each plays until the next one starts; the last, to the end of the song
+                {
+                    const auto& r = t.drumRegions[ri];
+                    const double until = ri + 1 < t.drumRegions.size() ? std::min(songBeats, gridOffset + t.drumRegions[ri + 1].startBeat) : songBeats;
+                    for (double offset = 0.0; r.pattern && gridOffset + r.startBeat + offset < until; offset += std::max(1.0, r.pattern->lengthBeats))
                         for (const auto& h : r.pattern->hits)
-                            if (h.beat < r.pattern->lengthBeats && gridOffset + r.startBeat + offset + h.beat < songBeats)
+                            if (h.beat < r.pattern->lengthBeats && gridOffset + r.startBeat + offset + h.beat < until - 1e-6)
                                 raw.push_back({ gridOffset + r.startBeat + offset + h.beat, h.piece, h.velocity });
+                }
                 std::stable_sort(raw.begin(), raw.end(), [](const Raw& a, const Raw& b) { return a.beat < b.beat; });
                 int robin[kPieces] = {};
                 for (const auto& h : raw)

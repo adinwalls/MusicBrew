@@ -112,8 +112,10 @@ std::shared_ptr<DrumPattern> DrummerLibrary::perform(int groove, double loudness
     for (int bar = 0; bar < sourceBars; bar += 4)
     {
         const bool phraseStart = bar % phrase == 0;
-        const bool fillHere = fills && (bar + 4) % fillEvery == 0;
-        const double fillBar = (bar + 3) * 4.0;
+        const bool lastChunk = bar + 4 >= sourceBars;
+        const bool leadOut = fills && style.endFill && lastChunk;              // the fill into the next section
+        const bool fillHere = leadOut || (fills && (bar + 4) % fillEvery == 0 && bar + 4 <= sourceBars);
+        const double fillBar = (leadOut ? sourceBars - 1 : bar + 3) * 4.0;
         for (const Hit& h : g.hits)
         {
             if (h.cxMin > cx + 1e-6) continue;

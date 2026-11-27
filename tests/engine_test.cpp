@@ -513,6 +513,26 @@ int main()
         check(nz.size() == 2 && nz[0] == 24100 && nz[1] == 24400, "a trimmed region plays only what is inside it, on the right samples");
     }
 
+    {   // ---- sections: a stretch that leads into the next section ends with a fill, whatever its length ----
+        std::string err;
+        auto lib = DrummerLibrary::load(MB_SOURCE_DIR "/resources/drummer/rock.txt", err);
+        check(lib != nullptr, "the groove library loads");
+        if (lib)
+        {
+            auto tomsInLastBar = [&](int bars, bool endFill)
+            {
+                DrummerStyle style; style.fills = 0.7; style.endFill = endFill;
+                const auto pat = lib->perform(lib->groovesOf(0, {}).front(), 0.6, 0.6, bars, false, style);
+                int toms = 0;
+                for (const auto& h : pat->hits) if (h.beat >= (bars - 1) * 4.0 && (h.piece == TomHi || h.piece == TomMid || h.piece == TomLo)) ++toms;
+                return std::pair<int, double>(toms, pat->lengthBeats);
+            };
+            const auto plain = tomsInLastBar(6, false), lead = tomsInLastBar(6, true), three = tomsInLastBar(3, true);
+            check(lead.first > plain.first && lead.second == 24.0, "a six-bar section ends with a fill when another section follows");
+            check(three.first > 0 && three.second == 12.0, "so does a three-bar one");
+        }
+    }
+
     {   // ---- fades: a clip fades in and out over the lengths asked for, and a cut edge never clicks ----
         Engine e; e.prepare(sr); e.setMetronome(false); e.setVolume(0.8f);
         Session s; s.tempo = 120.0;

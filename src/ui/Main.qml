@@ -326,7 +326,7 @@ Window {
                     x: win.gridX + index * win.barStep * win.barWidth - win.scrollX; width: win.barStep * win.barWidth; height: 30
                     visible: x > -width && x < timeline.width
                     Rectangle { width: 1; height: parent.height; color: Theme.grid }
-                    Text { x: 6; y: 8; text: index * win.barStep + 1; color: index * win.barStep < win.songBars ? Theme.subText : Theme.label; font.family: Theme.uiFont; font.pixelSize: 11 }
+                    Text { x: 6; y: App.sections.length > 0 ? 2 : 8; text: index * win.barStep + 1; color: index * win.barStep < win.songBars ? Theme.subText : Theme.label; font.family: Theme.uiFont; font.pixelSize: 11 }
                 }
             }
             Rectangle {      // the punch range: only this stretch is recorded
@@ -342,6 +342,18 @@ Window {
             Text {
                 visible: App.punchEnd > App.punchStart && App.punchStart >= 0 && !punchDrag.active
                 x: App.punchStart / 4 * win.barWidth - win.scrollX + 5; y: 13; text: "PUNCH"; color: "#ffffff"; font.family: Theme.uiFont; font.pixelSize: 8; font.bold: true; font.letterSpacing: 1
+            }
+            Repeater {      // the song's sections, along the bottom of the ruler; click one to go to its start
+                model: App.sections
+                Rectangle {
+                    readonly property bool here: App.sectionIndex === index
+                    x: win.gridX + modelData.startBar * win.barWidth - win.scrollX + 1; width: Math.max(4, modelData.bars * win.barWidth - 2)
+                    y: 17; height: 12; radius: 3
+                    color: here ? Theme.accent : (Theme.dark ? "#3d5a4f" : "#b9c7bf"); opacity: 0.95
+                    Accessible.role: Accessible.Button; Accessible.name: "Section " + modelData.name + ", from bar " + (modelData.startBar + 1)
+                    Text { x: 5; width: parent.width - 8; anchors.verticalCenter: parent.verticalCenter; elide: Text.ElideRight; text: modelData.name; color: parent.here ? Theme.accentText : Theme.text; font.family: Theme.uiFont; font.pixelSize: 9; font.bold: true }
+                    TapHandler { onTapped: App.seek(App.gridOffset + modelData.startBar * 4) }
+                }
             }
             Rectangle { y: 30; width: parent.width; height: 1; color: Theme.border }
             Rectangle {   // the timeline sits below the bar: shadow under the ruler

@@ -95,6 +95,8 @@ class AppController : public QObject
     Q_PROPERTY(int drummer READ drummer NOTIFY drummerChanged)
     Q_PROPERTY(QVariantList grooves READ grooves NOTIFY drummerChanged)
     Q_PROPERTY(int groove READ groove NOTIFY drummerChanged)
+    Q_PROPERTY(QVariantList sections READ sections NOTIFY tracksChanged)
+    Q_PROPERTY(int sectionIndex READ sectionIndex NOTIFY drummerChanged)
     Q_PROPERTY(double drumLoudness READ drumLoudness NOTIFY drummerChanged)
     Q_PROPERTY(double drumComplexity READ drumComplexity NOTIFY drummerChanged)
     Q_PROPERTY(bool drumPercussion READ drumPercussion WRITE setDrumPercussion NOTIFY drummerChanged)
@@ -184,8 +186,14 @@ public:
     int drummer() const;
     QVariantList grooves() const;
     int groove() const { auto* t = drummerTrack(); return t ? t->groove : -1; }
-    double drumLoudness() const { auto* t = drummerTrack(); return t ? t->loudness : 0.5; }
-    double drumComplexity() const { auto* t = drummerTrack(); return t ? t->complexity : 0.5; }
+    double drumLoudness() const { auto* t = drummerTrack(); const int sec = sectionIndex(); return !t ? 0.5 : sec >= 0 && sec < (int) t->sectionFeel.size() ? t->sectionFeel[(size_t) sec].first : t->loudness; }
+    double drumComplexity() const { auto* t = drummerTrack(); const int sec = sectionIndex(); return !t ? 0.5 : sec >= 0 && sec < (int) t->sectionFeel.size() ? t->sectionFeel[(size_t) sec].second : t->complexity; }
+    // Sections of the song (verse, chorus...): [{name, startBar, bars}], and which one the playhead is in (-1: none).
+    QVariantList sections() const;
+    int sectionIndex() const;
+    Q_INVOKABLE void splitSection();            // a new section from the playhead's bar
+    Q_INVOKABLE void renameSection(int step);   // the playhead's section: next or previous name
+    Q_INVOKABLE void removeSection();           // join the playhead's section to the one before
     bool drumPercussion() const { auto* t = drummerTrack(); return t && t->percussion; }
     void setDrumPercussion(bool on);
     QString percussionName() const;   // "Shaker", "Cabasa" or "Tambourine" for the selected Drummer track
@@ -353,6 +361,11 @@ private:
     QVariantList heats;
     std::vector<double> trackHeat;
     void finishTake();
+    void performInto(musicbrew::Track& t);
+    int sectionAt(double beat) const;
+    double editBeat() const;
+    void sectionsChangedNow();
+    int sectionSeen = -1;
     int placeTake(musicbrew::Track& t, musicbrew::Region take);
     std::vector<int> takesAt(const musicbrew::Track& t, int index) const;
     int takeNumberOf(const musicbrew::Track& t, int index) const { const auto g = takesAt(t, index); for (size_t i = 0; i < g.size(); ++i) if (g[i] == index) return (int) i + 1; return 1; }
@@ -375,6 +388,7 @@ private:
     struct UndoState
     {
         std::vector<TrackState> tracks;
+        std::vector<musicbrew::Section> sections;
         double tempo, gridOffset; int keyRoot; bool keyMinor; std::vector<std::pair<int, bool>> keyChoices;
         float volume, masterTape, masterDrive, spaceReturn, masterLoud; int spacePreset; bool analog;
     };

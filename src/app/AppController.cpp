@@ -77,6 +77,7 @@ AppController::AppController(bool startAudio, QObject* parent) : QObject(parent)
         // Drive lights: quick up, slow down, so a hot moment stays readable.
         mHeat = std::max((double) engine.takeMasterHeat(), mHeat * 0.95);
         mLimited = std::max((double) engine.takeLimited(), mLimited * 0.9);
+        if (const int sec = sectionIndex(); sec != sectionSeen) { sectionSeen = sec; emit drummerChanged(); }      // the playhead moved into another section
         if ((int) output.inputs().size() != inputsSeen) { inputsSeen = (int) output.inputs().size(); emit inputsChanged(); }     // an interface was plugged in or pulled out
         heats.clear(); trackHeat.resize(session.tracks.size(), 0.0);
         for (size_t i = 0; i < session.tracks.size(); ++i)
@@ -264,6 +265,7 @@ AppController::UndoState AppController::capture() const
         if (t.drums) for (int bus = 0; bus < musicbrew::kBuses; ++bus) { ts.kitGain.push_back(t.drums->gain[bus].load()); ts.kitMute.push_back(t.drums->mute[bus].load()); }
         u.tracks.push_back(std::move(ts));
     }
+    u.sections = session.sections;
     u.tempo = session.tempo; u.gridOffset = session.gridOffset; u.keyRoot = session.keyRoot; u.keyMinor = session.keyMinor; u.keyChoices = session.keyChoices;
     u.masterLoud = engine.masterLoud.load();
     u.volume = engine.getVolume(); u.masterTape = engine.masterTape.load(); u.masterDrive = engine.masterDrive.load();
@@ -294,6 +296,7 @@ void AppController::restore(const UndoState& u)
         session.tracks.push_back(t);
     }
     const bool tempoWas = session.tempo != u.tempo;
+    session.sections = u.sections;
     session.tempo = u.tempo; session.gridOffset = u.gridOffset; session.keyRoot = u.keyRoot; session.keyMinor = u.keyMinor; session.keyChoices = u.keyChoices;
     engine.masterLoud.store(u.masterLoud);
     engine.setVolume(u.volume); engine.masterTape.store(u.masterTape); engine.masterDrive.store(u.masterDrive);
@@ -1372,10 +1375,11 @@ void AppController::sessionChanged()
                                          { "beforeBeats", (double) r.offset / spb }, { "afterBeats", (double) ((int64_t) r.clip->frames() - r.offset - r.frames()) / spb } });
         }
         QVariantList kit;
-        for (const auto& r : t.drumRegions)
+        for (size_t ri = 0; ri < t.drumRegions.size(); ++ri)
         {
+            const auto& r = t.drumRegions[ri];
             if (!r.pattern) continue;
-            const double lengthBeats = songLength - r.startBeat - session.gridOffset;
+            const double lengthBeats = (ri + 1 < t.drumRegions.size() ? std::min(songLength - session.gridOffset, t.drumRegions[ri + 1].startBeat) : songLength - session.gridOffset) - r.startBeat;
             if (lengthBeats <= 0.0) continue;
             QVariantList hits;   // flat: beat, kit channel, velocity, ...
             for (double offset = 0.0; offset < lengthBeats; offset += std::max(1.0, r.pattern->lengthBeats))
@@ -1608,7 +1612,7 @@ void AppController::newSong()
 {
     if (taking) return;
     session.tracks.clear();
-    session.tempo = 120.0; session.gridOffset = 0.0;
+    session.tempo = 120.0; session.gridOffset = 0.0; session.sections.clear();
     session.keyRoot = -1; session.keyMinor = false; session.keyChoices.clear(); emit keyChanged();
     undoStack.clear(); redoStack.clear();
     engine.setVolume(0.8f); emit volumeChanged();
@@ -1741,6 +1745,12 @@ bool AppController::saveTo(const QString& folder, bool recovery)
                                          { "loudness", t.loudness }, { "complexity", t.complexity }, { "percussion", t.percussion },
                                          { "fills", t.style.fills }, { "swing", t.style.swing }, { "time", t.style.time },
                                          { "kitLevels", kitLevels }, { "kitMutes", kitMutes } };
+            if (!t.sectionFeel.empty())
+            {
+                QJsonArray feels;
+                for (const auto& f : t.sectionFeel) feels.append(QJsonArray { f.first, f.second });
+                QJsonObject dr = o["drummer"].toObject(); dr["sectionFeel"] = feels; o["drummer"] = dr;
+            }
         }
         if (t.guide)
             for (int i = 0; i < (int) session.tracks.size(); ++i)
@@ -1754,6 +1764,12 @@ bool AppController::saveTo(const QString& folder, bool recovery)
                              { "mixer", QJsonObject { { "analog", analog() }, { "level", volume() }, { "tape", masterTape() }, { "drive", masterDrive() }, { "loud", masterLoud() }, { "spaceLevel", spaceReturn() },
                                                       { "space", QString::fromUtf8(spacebrew::kPresets[spacePreset()].id) } } } };
     QJsonObject rootOut = root;
+    if (!session.sections.empty())
+    {
+        QJsonArray secs;
+        for (const auto& sec : session.sections) secs.append(QJsonObject { { "name", QString::fromStdString(sec.name) }, { "startBar", sec.startBar } });
+        rootOut["sections"] = secs;
+    }
     if (recovery) { rootOut["recovery"] = true; rootOut["songName"] = name; rootOut["keptAt"] = QDateTime::currentDateTime().toString(QStringLiteral("d MMM, HH:mm")); }
     QSaveFile out(dir.filePath(QStringLiteral("project.json")));    // written whole or not at all
     if (!out.open(QIODevice::WriteOnly) || out.write(QJsonDocument(rootOut).toJson()) < 0 || !out.commit())
@@ -1875,6 +1891,8 @@ void AppController::openSong(const QString& path)
                 t.loudness = std::clamp(d.value("loudness").toDouble(0.5), 0.0, 1.0);
                 t.complexity = std::clamp(d.value("complexity").toDouble(0.5), 0.0, 1.0);
                 t.percussion = d.value("percussion").toBool();
+                for (const auto& fv : d.value("sectionFeel").toArray())
+                    t.sectionFeel.emplace_back(std::clamp(fv.toArray().at(0).toDouble(0.5), 0.0, 1.0), std::clamp(fv.toArray().at(1).toDouble(0.5), 0.0, 1.0));
                 t.style.fills = std::clamp(d.value("fills").toDouble(0.5), 0.0, 1.0);
                 t.style.swing = std::clamp(d.value("swing").toDouble(0.0), 0.0, 1.0);
                 t.style.time = std::clamp(d.value("time").toInt(0), -1, 1);
@@ -1884,7 +1902,7 @@ void AppController::openSong(const QString& path)
                     if (b < levels.size()) t.drums->gain[b].store((float) std::clamp(levels[b].toDouble(0.8), 0.0, 1.0));
                     if (b < mutes.size()) t.drums->mute[b].store(mutes[b].toBool());
                 }
-                t.drumRegions = { { library->perform(t.groove, t.loudness, t.complexity, 16, t.percussion, t.style), 0.0, 64.0 } };
+                performInto(t);
             }
             made.push_back(std::move(t));
         }
@@ -1895,6 +1913,13 @@ void AppController::openSong(const QString& path)
         undoStack.clear();
         session.tempo = std::clamp(std::round(root.value("tempo").toDouble(120.0) * 100.0) / 100.0, 40.0, 240.0);
         session.gridOffset = std::clamp(root.value("gridOffset").toDouble(0.0), 0.0, 3.9999);
+        session.sections.clear();
+        for (const auto& sv : root.value("sections").toArray())
+        {
+            const int bar = std::max(0, sv.toObject().value("startBar").toInt(0));
+            if (session.sections.empty() ? bar == 0 : bar > session.sections.back().startBar) session.sections.push_back({ sv.toObject().value("name").toString(QStringLiteral("Verse")).toStdString(), bar });
+        }
+        for (auto& t : session.tracks) if (t.groove >= 0) { t.sectionFeel.resize(session.sections.size(), { t.loudness, t.complexity }); performInto(t); }
         session.keyRoot = std::clamp(root.value("key").toInt(-1), -1, 11); session.keyMinor = root.value("keyMinor").toBool(false);
         session.keyChoices.clear();
         for (const auto& kv : root.value("keyChoices").toArray()) { const int k = std::clamp(kv.toInt(0), 0, 23); session.keyChoices.emplace_back(k / 2, k % 2 == 1); }
@@ -1947,8 +1972,114 @@ const musicbrew::Track* AppController::drummerTrack() const { return const_cast<
 void AppController::perform(musicbrew::Track& t)
 {
     if (!library || t.groove < 0) return;
-    t.drumRegions = { { library->perform(t.groove, t.loudness, t.complexity, 16, t.percussion, t.style), 0.0, 64.0 } };
+    performInto(t);
     sessionChanged();
+}
+
+// Works out what a Drummer plays: one stretch for each section of the song, each with its own place on the
+// Feel pad and a fill leading into the next; the last section carries on to the end of the song.
+void AppController::performInto(musicbrew::Track& t)
+{
+    if (!library || t.groove < 0) return;
+    t.drumRegions.clear();
+    if (session.sections.empty()) { t.drumRegions = { { library->perform(t.groove, t.loudness, t.complexity, 16, t.percussion, t.style), 0.0, 64.0 } }; return; }
+    for (size_t i = 0; i < session.sections.size(); ++i)
+    {
+        const bool last = i + 1 == session.sections.size();
+        const int bars = last ? 16 : std::max(1, session.sections[i + 1].startBar - session.sections[i].startBar);
+        const auto feel = i < t.sectionFeel.size() ? t.sectionFeel[i] : std::make_pair(t.loudness, t.complexity);
+        musicbrew::DrummerStyle style = t.style;
+        style.endFill = !last;
+        auto pattern = library->perform(t.groove, feel.first, feel.second, bars, t.percussion, style);
+        pattern->name = session.sections[i].name;
+        t.drumRegions.push_back({ pattern, session.sections[i].startBar * 4.0, bars * 4.0 });
+    }
+}
+
+// ---------------- sections ----------------
+
+static const char* const kSectionNames[] = { "Intro", "Verse", "Pre-chorus", "Chorus", "Bridge", "Solo", "Outro" };
+
+// Which section a song position is in (-1: the song has none).
+int AppController::sectionAt(double beat) const
+{
+    int at = -1;
+    for (size_t i = 0; i < session.sections.size(); ++i) if (beat - session.gridOffset >= session.sections[i].startBar * 4.0 - 1e-6) at = (int) i;
+    return session.sections.empty() ? -1 : std::max(0, at);
+}
+double AppController::editBeat() const { return returnBeat >= 0.0 && !engine.isPlaying() ? returnBeat : engine.positionBeats(); }
+int AppController::sectionIndex() const { return sectionAt(editBeat()); }
+
+QVariantList AppController::sections() const
+{
+    QVariantList out;
+    const int songBars = (int) std::ceil((songLength - session.gridOffset) / 4.0 - 1e-6);
+    for (size_t i = 0; i < session.sections.size(); ++i)
+    {
+        const int end = i + 1 < session.sections.size() ? session.sections[i + 1].startBar : std::max(songBars, session.sections[i].startBar + 1);
+        out.append(QVariantMap { { "name", QString::fromStdString(session.sections[i].name) }, { "startBar", session.sections[i].startBar }, { "bars", end - session.sections[i].startBar } });
+    }
+    return out;
+}
+
+void AppController::sectionsChangedNow()
+{
+    for (auto& t : session.tracks) if (t.groove >= 0) { t.sectionFeel.resize(session.sections.size(), { t.loudness, t.complexity }); performInto(t); }
+    sessionChanged();
+    emit drummerChanged();
+}
+
+// Starts a new section at the playhead's bar. The first use also names what comes before it.
+void AppController::splitSection()
+{
+    if (taking || exporting) return;
+    const int bar = std::max(0, (int) std::floor((editBeat() - session.gridOffset) / 4.0 + 1e-6));
+    remember();
+    if (session.sections.empty()) session.sections.push_back({ bar == 0 ? "Verse" : "Intro", 0 });
+    if (bar == 0) { sectionsChangedNow(); say(QStringLiteral("The song now has sections. Click the ruler further along and press Split here to start the next one.")); return; }
+    for (const auto& sec : session.sections) if (sec.startBar == bar) { say(QStringLiteral("A section already starts at this bar.")); return; }
+    const int before = sectionAt(editBeat());
+    const std::string was = session.sections[(size_t) before].name;
+    std::string name = "Verse";                                                    // the next name along from the one it follows
+    for (size_t i = 0; i + 1 < std::size(kSectionNames); ++i) if (was == kSectionNames[i]) name = kSectionNames[i + 1];
+    session.sections.insert(session.sections.begin() + before + 1, { name, bar });
+    for (auto& t : session.tracks)                                                 // the new section starts with the feel of the one it was cut from
+        if (t.groove >= 0) { t.sectionFeel.resize(session.sections.size() - 1, { t.loudness, t.complexity }); t.sectionFeel.insert(t.sectionFeel.begin() + before + 1, t.sectionFeel[(size_t) before]); }
+    sectionsChangedNow();
+    say(QStringLiteral("New section “%1” from bar %2. The Feel pad now sets how the drummer plays in this section; the arrows rename it.").arg(QString::fromStdString(name)).arg(bar + 1));
+}
+
+void AppController::renameSection(int step)
+{
+    const int i = sectionIndex();
+    if (i < 0) return;
+    remember(QStringLiteral("section name"));
+    const int n = (int) std::size(kSectionNames);
+    int at = 0;
+    for (int k = 0; k < n; ++k) if (session.sections[(size_t) i].name == kSectionNames[k]) at = k;
+    session.sections[(size_t) i].name = kSectionNames[((at + step) % n + n) % n];
+    sectionsChangedNow();
+}
+
+// Joins the section at the playhead to the one before it.
+void AppController::removeSection()
+{
+    const int i = sectionIndex();
+    if (i < 0 || taking || exporting) return;
+    remember();
+    if (session.sections.size() <= 1 || i == 0)
+    {
+        if (session.sections.size() > 1) { say(QStringLiteral("The first section has nothing before it to join. Put the playhead in a later one.")); return; }
+        session.sections.clear();
+        for (auto& t : session.tracks) if (t.groove >= 0) { if (!t.sectionFeel.empty()) { t.loudness = t.sectionFeel[0].first; t.complexity = t.sectionFeel[0].second; } t.sectionFeel.clear(); }
+        sectionsChangedNow();
+        say(QStringLiteral("The song is one piece again."));
+        return;
+    }
+    session.sections.erase(session.sections.begin() + i);
+    for (auto& t : session.tracks) if (t.groove >= 0 && i < (int) t.sectionFeel.size()) t.sectionFeel.erase(t.sectionFeel.begin() + i);
+    sectionsChangedNow();
+    say(QStringLiteral("Joined to the section before."));
 }
 
 int AppController::drummer() const { auto* t = drummerTrack(); return t ? library->grooves[(size_t) t->groove].drummer : -1; }
@@ -2046,8 +2177,17 @@ void AppController::setDrumPad(double loudness, double complexity)
     auto* t = drummerTrack();
     if (!t) return;
     loudness = std::clamp(loudness, 0.0, 1.0); complexity = std::clamp(complexity, 0.0, 1.0);
-    if (loudness == t->loudness && complexity == t->complexity) return;
-    t->loudness = loudness; t->complexity = complexity;
+    if (const int sec = sectionIndex(); sec >= 0)       // with sections, the pad belongs to the one the playhead is in
+    {
+        t->sectionFeel.resize(session.sections.size(), { t->loudness, t->complexity });
+        if (t->sectionFeel[(size_t) sec] == std::make_pair(loudness, complexity)) return;
+        t->sectionFeel[(size_t) sec] = { loudness, complexity };
+    }
+    else
+    {
+        if (loudness == t->loudness && complexity == t->complexity) return;
+        t->loudness = loudness; t->complexity = complexity;
+    }
     perform(*t);
     emit drummerChanged();
 }
