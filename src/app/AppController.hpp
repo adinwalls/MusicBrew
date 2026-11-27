@@ -45,6 +45,8 @@ class AppController : public QObject
     Q_PROPERTY(bool analog READ analog WRITE setAnalog NOTIFY mixerChanged)
     Q_PROPERTY(double masterTape READ masterTape WRITE setMasterTape NOTIFY mixerChanged)
     Q_PROPERTY(double masterDrive READ masterDrive WRITE setMasterDrive NOTIFY mixerChanged)
+    Q_PROPERTY(double masterLoud READ masterLoud WRITE setMasterLoud NOTIFY mixerChanged)   // 0..1: up to 12 dB into the limiter
+    Q_PROPERTY(double masterLimited READ masterLimited NOTIFY tick)      // dB the limiter is holding the peaks back by
     Q_PROPERTY(double masterHeat READ masterHeat NOTIFY tick)            // estimated distortion, percent
     Q_PROPERTY(QVariantList trackHeats READ trackHeats NOTIFY tick)
     Q_PROPERTY(double spaceReturn READ spaceReturn WRITE setSpaceReturn NOTIFY mixerChanged)
@@ -129,6 +131,9 @@ public:
     double masterDrive() const { return engine.masterDrive.load(); }
     void setMasterDrive(double v);
     double masterHeat() const { return mHeat; }
+    double masterLoud() const { return engine.masterLoud.load(); }
+    void setMasterLoud(double v);
+    double masterLimited() const { return mLimited; }
     QVariantList trackHeats() const { return heats; }
     double spaceReturn() const { return engine.spaceReturn.load(); }
     void setSpaceReturn(double v);
@@ -326,7 +331,7 @@ private:
     double returnBeat = -1.0;       // where the playhead goes back to when the song stops
     int takeTrack = -1, takeNumber = 0;
     std::vector<float> takeL, takeR;
-    double inLevel = 0.0, mHeat = 0.0;
+    double inLevel = 0.0, mHeat = 0.0, mLimited = 0.0;
     QVariantList heats;
     std::vector<double> trackHeat;
     void finishTake();
@@ -347,7 +352,7 @@ private:
     {
         std::vector<TrackState> tracks;
         double tempo, gridOffset; int keyRoot; bool keyMinor; std::vector<std::pair<int, bool>> keyChoices;
-        float volume, masterTape, masterDrive, spaceReturn; int spacePreset; bool analog;
+        float volume, masterTape, masterDrive, spaceReturn, masterLoud; int spacePreset; bool analog;
     };
     std::vector<UndoState> undoStack, redoStack;
     UndoState capture() const;

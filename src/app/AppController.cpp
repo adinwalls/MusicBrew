@@ -75,6 +75,7 @@ AppController::AppController(bool startAudio, QObject* parent) : QObject(parent)
         }
         // Drive lights: quick up, slow down, so a hot moment stays readable.
         mHeat = std::max((double) engine.takeMasterHeat(), mHeat * 0.95);
+        mLimited = std::max((double) engine.takeLimited(), mLimited * 0.9);
         heats.clear(); trackHeat.resize(session.tracks.size(), 0.0);
         for (size_t i = 0; i < session.tracks.size(); ++i)
         {
@@ -240,6 +241,7 @@ AppController::UndoState AppController::capture() const
         u.tracks.push_back(std::move(ts));
     }
     u.tempo = session.tempo; u.gridOffset = session.gridOffset; u.keyRoot = session.keyRoot; u.keyMinor = session.keyMinor; u.keyChoices = session.keyChoices;
+    u.masterLoud = engine.masterLoud.load();
     u.volume = engine.getVolume(); u.masterTape = engine.masterTape.load(); u.masterDrive = engine.masterDrive.load();
     u.spaceReturn = engine.spaceReturn.load(); u.spacePreset = engine.spacePreset.load(); u.analog = engine.analog.load();
     return u;
@@ -269,6 +271,7 @@ void AppController::restore(const UndoState& u)
     }
     const bool tempoWas = session.tempo != u.tempo;
     session.tempo = u.tempo; session.gridOffset = u.gridOffset; session.keyRoot = u.keyRoot; session.keyMinor = u.keyMinor; session.keyChoices = u.keyChoices;
+    engine.masterLoud.store(u.masterLoud);
     engine.setVolume(u.volume); engine.masterTape.store(u.masterTape); engine.masterDrive.store(u.masterDrive);
     engine.spaceReturn.store(u.spaceReturn); engine.spacePreset.store(u.spacePreset); engine.analog.store(u.analog);
     if (selected >= (int) session.tracks.size()) selected = (int) session.tracks.size() - 1;
@@ -1122,6 +1125,7 @@ void AppController::setTrackTape(int index, double v) { setTrackValue(index, "ta
 void AppController::setTrackDrive(int index, double v) { setTrackValue(index, "drive", v, &musicbrew::TrackShared::drive, 0.0); }
 void AppController::setMasterDrive(double v) { remember(QStringLiteral("master drive")); engine.masterDrive.store((float) std::clamp(v, 0.0, 1.0)); markChanged(); emit mixerChanged(); }
 void AppController::setAnalog(bool on) { remember(QStringLiteral("analog")); if (on == analog()) return; engine.analog.store(on); markChanged(); emit mixerChanged(); }
+void AppController::setMasterLoud(double v) { remember(QStringLiteral("master loud")); engine.masterLoud.store((float) std::clamp(v, 0.0, 1.0)); markChanged(); emit mixerChanged(); }
 void AppController::setMasterTape(double v) { remember(QStringLiteral("master tape")); engine.masterTape.store((float) std::clamp(v, 0.0, 1.0)); markChanged(); emit mixerChanged(); }
 void AppController::setSpaceReturn(double v) { remember(QStringLiteral("space return")); engine.spaceReturn.store((float) std::clamp(v, 0.0, 1.0)); markChanged(); emit mixerChanged(); }
 void AppController::setSpacePreset(int index)
@@ -1176,6 +1180,7 @@ void AppController::sessionChanged()
     for (auto& t : session.tracks)       // every track gets its analog channel (made here, off the audio thread)
         if (!t.shared->strip) t.shared->strip = musicbrew::makeChannelStrip(engine.sampleRate());
     songLength = session.lengthBeats(engine.sampleRate());
+    for (auto& t : session.tracks) if (auto* sp = dynamic_cast<musicbrew::SpaceInsert*>(t.space.get())) sp->setTempo(session.tempo);     // echoes set in beats follow the tempo
     alignDoubles();
     feedRiders();
     engine.publish(session.makeSnapshot(engine.sampleRate()));
@@ -1456,7 +1461,7 @@ void AppController::newSong()
     session.keyRoot = -1; session.keyMinor = false; session.keyChoices.clear(); emit keyChanged();
     undoStack.clear(); redoStack.clear();
     engine.setVolume(0.8f); emit volumeChanged();
-    engine.masterDrive.store(0.0f);
+    engine.masterDrive.store(0.0f); engine.masterLoud.store(0.0f);
     engine.analog.store(true); engine.masterTape.store(0.3f); engine.spaceReturn.store(0.8f); engine.spacePreset.store(7);
     emit mixerChanged();
     selected = -1;
@@ -1594,7 +1599,7 @@ bool AppController::saveTo(const QString& folder, bool recovery)
     for (const auto& k : session.keyChoices) savedChoices.append(k.first * 2 + (k.second ? 1 : 0));
     const QJsonObject root { { "format", "MusicBrew song" }, { "version", 1 }, { "tempo", session.tempo }, { "gridOffset", session.gridOffset }, { "key", session.keyRoot }, { "keyMinor", session.keyMinor }, { "keyChoices", savedChoices },
                              { "metronome", engine.getMetronome() }, { "selectedTrack", selected }, { "tracks", tracks },
-                             { "mixer", QJsonObject { { "analog", analog() }, { "level", volume() }, { "tape", masterTape() }, { "drive", masterDrive() }, { "spaceLevel", spaceReturn() },
+                             { "mixer", QJsonObject { { "analog", analog() }, { "level", volume() }, { "tape", masterTape() }, { "drive", masterDrive() }, { "loud", masterLoud() }, { "spaceLevel", spaceReturn() },
                                                       { "space", QString::fromUtf8(spacebrew::kPresets[spacePreset()].id) } } } };
     QJsonObject rootOut = root;
     if (recovery) { rootOut["recovery"] = true; rootOut["songName"] = name; rootOut["keptAt"] = QDateTime::currentDateTime().toString(QStringLiteral("d MMM, HH:mm")); }
@@ -1749,6 +1754,7 @@ void AppController::openSong(const QString& path)
             engine.setVolume((float) std::clamp(m.value("level").toDouble(0.8), 0.0, 1.0)); emit volumeChanged();
             engine.masterTape.store((float) std::clamp(m.value("tape").toDouble(0.3), 0.0, 1.0));
             engine.masterDrive.store((float) std::clamp(m.value("drive").toDouble(0.0), 0.0, 1.0));
+            engine.masterLoud.store((float) std::clamp(m.value("loud").toDouble(0.0), 0.0, 1.0));
             engine.spaceReturn.store((float) std::clamp(m.value("spaceLevel").toDouble(0.8), 0.0, 1.0));
             const std::string id = m.value("space").toString().toStdString();
             for (int i = 0; i < spacebrew::kNumPresets; ++i) if (id == spacebrew::kPresets[i].id) engine.spacePreset.store(i);

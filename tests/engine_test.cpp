@@ -714,6 +714,21 @@ int main()
         check(energy(dry, 0.02, 2.0) < 1e-9, "SpaceBrew with Reverb at zero and Echo off adds nothing");
         check(energy(wet, 0.05, 1.0) > 1e-4, "with Reverb up, the blip rings on");
         check(energy(echoed, 0.49, 0.53) > 1e-3 && energy(echoed, 0.2, 0.45) < 1e-6, "with Echo on at 500 ms, the repeat comes half a second later");
+        {   // an echo set to a dotted eighth at 90 BPM repeats after 0.75 beat = 500 ms; at 180 BPM, after 250 ms
+            auto synced = [&](double bpm)
+            {
+                SpaceInsert space(sr);
+                space.setParam(SpaceInsert::pMix, 0.0f); space.setParam(SpaceInsert::pEchoOn, 1.0f); space.setParam(SpaceInsert::pEcho, 50.0f);
+                space.setParam(SpaceInsert::pTime, 900.0f); space.setParam(SpaceInsert::pSync, 3.0f); space.setTempo(bpm);
+                std::vector<float> l((size_t) n, 0.0f), r((size_t) n, 0.0f);
+                for (int i = 0; i < 480; ++i) l[(size_t) i] = r[(size_t) i] = (float) std::sin(2 * M_PI * 1000.0 * i / sr) * 0.5f;
+                for (int at = 0; at < n; at += 256) space.process(l.data() + at, r.data() + at, std::min(256, n - at));
+                return l;
+            };
+            const auto slow = synced(90.0), fast = synced(180.0);
+            check(energy(slow, 0.49, 0.53) > 1e-3 && energy(slow, 0.2, 0.45) < 1e-6, "an echo set to a dotted eighth lands on it at 90 BPM (500 ms), whatever the Time knob says");
+            check(energy(fast, 0.24, 0.28) > 1e-3 && energy(fast, 0.05, 0.22) < 1e-6, "and follows the tempo: 250 ms at 180 BPM");
+        }
     }
 
     {   // ---- doubles: a second take sung up to 90 ms early or late is pulled onto the lead ----
@@ -813,6 +828,64 @@ int main()
         check(level(80, EqInsert::pLow, -6) < -3.0 && std::fabs(level(10000, EqInsert::pLow, -6)) < 1.0, "Low down takes out the bottom and leaves the top alone");
         check(level(1000, EqInsert::pMid, 6) > 3.0, "Mid up lifts the middle");
         check(level(80, EqInsert::pLowCut, 300) < -6.0 && std::fabs(level(3000, EqInsert::pLowCut, 300)) < 1.0, "Low cut at 300 Hz removes an 80 Hz rumble and leaves 3 kHz alone");
+    }
+
+    {   // ---- the master limiter: Loud makes the mix louder but its peaks stop at the ceiling ----
+        auto render = [&](float loudKnob, float level, float* held)
+        {
+            auto e = std::make_unique<Engine>(); e->prepare(sr); e->setMetronome(false); e->setVolume(0.8f); e->setMasterStrip(makeMasterStrip(sr, Engine::kMaxBlock));
+            e->analog.store(false); e->masterLoud.store(loudKnob);
+            auto tone = std::make_shared<AudioClip>(); tone->sampleRate = sr; tone->left.resize(96000); tone->right.resize(96000);
+            for (size_t i = 0; i < 96000; ++i) tone->left[i] = tone->right[i] = level * (float) std::sin(2 * M_PI * 220.0 * (double) i / sr);
+            Session s; s.tempo = 120.0; Track t; t.shared->gain.store(0.8f); t.regions.push_back({ tone, 0.0 }); s.tracks.push_back(t);
+            e->publish(s.makeSnapshot(sr)); e->setPlaying(true);
+            std::vector<float> l, r; run(*e, l, r, 96000, 256);
+            if (held) *held = e->takeLimited();
+            float pk = 0.0f; double sum = 0.0;
+            for (size_t i = 48000; i < 96000; ++i) { pk = std::fmax(pk, std::fabs(l[i])); sum += (double) l[i] * l[i]; }
+            return std::pair<float, double>(pk, 10.0 * std::log10(sum / 48000.0));
+        };
+        float held = 0.0f;
+        const auto quiet = render(0.0f, 0.25f, &held);
+        check(std::fabs(quiet.first - 0.25f) < 0.005f && held == 0.0f, "with Loud off, a mix under the ceiling passes untouched and the lamp stays dark");
+        const auto pushed = render(1.0f, 0.5f, &held);         // 0.5 pushed 12 dB would peak at 2.0
+        std::printf("   Loud at full on a half-scale tone: peak %.3f, %.1f dB louder, limiter holding %.1f dB\n", pushed.first, pushed.second - render(0.0f, 0.5f, nullptr).second, held);
+        check(pushed.first <= 0.96f && pushed.second > render(0.0f, 0.5f, nullptr).second + 4.0, "with Loud up the mix is louder but its peaks stop at the ceiling");
+        check(held > 5.0f, "the lamp reports how far the peaks were held back");
+        check(render(0.0f, 1.5f, nullptr).first <= 0.96f, "a mix that would have clipped is caught even with Loud off");
+    }
+
+    {   // ---- the de-esser (in the EQ): an "s" comes down, the voice does not ----
+        const int n = (int) (2 * sr);
+        std::vector<float> x((size_t) n); unsigned seed = 1; double hp = 0.0, prev = 0.0;
+        for (int i = 0; i < n; ++i)
+        {
+            const double tt = (double) i / sr; seed = seed * 1664525u + 1013904223u; const double noise = (double) (seed >> 8) / 16777216.0 - 0.5;
+            hp = 0.6 * (hp + noise - prev); prev = noise;                          // hiss: noise with its low end taken out
+            double v = 0.0; for (int h = 1; h <= 6; ++h) v += std::sin(2 * M_PI * 200.0 * h * tt) / h;
+            x[(size_t) i] = (float) (std::fmod(tt, 0.5) > 0.35 ? 0.5 * hp : 0.15 * v);      // "aaa-sss-aaa-sss"
+        }
+        auto part = [&](const std::vector<float>& y, bool ess)
+        {
+            double e = 0.0; long c = 0;
+            for (int i = (int) sr; i < n; ++i) { const double ph = std::fmod((double) i / sr, 0.5); if (ess ? (ph > 0.38 && ph < 0.49) : (ph > 0.05 && ph < 0.33)) { e += (double) y[(size_t) i] * y[(size_t) i]; ++c; } }
+            return 10.0 * std::log10(e / std::max<long>(1, c));
+        };
+        auto through = [&](float amount, float* meter = nullptr)
+        {
+            EqInsert eq(sr); eq.setParam(EqInsert::pDeEss, amount);
+            auto l = x, r = x; float deepest = 0.0f;
+            for (int at = 0; at < n; at += 256) { eq.process(l.data() + at, r.data() + at, std::min(256, n - at)); deepest = std::min(deepest, eq.takeDeEss()); }
+            if (meter) *meter = deepest;
+            return l;
+        };
+        float meter = 0.0f;
+        const auto off = through(0.0f), half = through(50.0f), full = through(100.0f, &meter);
+        std::printf("   de-esser off / 50 / 100: the s at %.1f / %.1f / %.1f dB, the voice at %.1f / %.1f / %.1f dB\n", part(off, true), part(half, true), part(full, true), part(off, false), part(half, false), part(full, false));
+        check(std::fabs(part(off, true) - part(x, true)) < 0.05 && std::fabs(part(off, false) - part(x, false)) < 0.05, "the de-esser at zero changes nothing");
+        check(part(full, true) < part(off, true) - 7.0 && part(half, true) < part(off, true) - 3.0 && part(half, true) > part(full, true) + 1.5, "turning De-ess up brings the s down, further the higher it goes");
+        check(std::fabs(part(full, false) - part(off, false)) < 0.3, "the sung part of the voice is left alone (within 0.3 dB)");
+        check(meter < -6.0f, "its meter shows how far the s was turned down");
     }
 
     {   // ---- the compressor: denser, not louder ----

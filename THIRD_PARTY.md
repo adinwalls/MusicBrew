@@ -4,7 +4,7 @@ MusicBrew is meant to stay closed-source-capable, so everything here is permissi
 
 | What | Where | Author | Licence |
 | --- | --- | --- | --- |
-| Console8 Channel In / Channel Out / Buss In / Buss Out, ToTape8, the Drive saturator Tube2, the compressor Pressure4 and EQ (the analog console, tape, drive, compressor and EQ) | `vendor/airwindows/`, unmodified, from Airwindows commit 143a86df | Chris Johnson (Airwindows) | MIT (`vendor/airwindows/LICENSE`) |
+| Console8 Channel In / Channel Out / Buss In / Buss Out, ToTape8, the Drive saturator Tube2, the compressor Pressure4, EQ and the master limiter ClipOnly2 (the analog console, tape, drive, compressor, EQ and limiter) | `vendor/airwindows/`, unmodified, from Airwindows commit 143a86df | Chris Johnson (Airwindows) | MIT (`vendor/airwindows/LICENSE`) |
 | The reverbs inside SpaceBrew (Verbity, kPlate240 and others) | `engines/space-brew/vendor/airwindows/` | Chris Johnson (Airwindows) | MIT |
 | SpaceBrew engine (`engines/space-brew/src/core`) | git submodule | Adin Walls | Adin's own; used here under his own terms |
 | VoxBrew engine (`engines/vox-brew/src/dsp`) | git submodule | Adin Walls | Adin's own; used here under his own terms |

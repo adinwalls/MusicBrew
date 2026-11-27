@@ -42,6 +42,7 @@ struct MasterStrip
 {
     std::unique_ptr<spacebrew::Stage> busIn, tape, busOut;   // Console8 Buss In, ToTape8, Console8 Buss Out
     std::unique_ptr<DriveUnit> drive;
+    std::unique_ptr<spacebrew::Stage> clipper;               // ClipOnly2: the last thing before the output, so the mix cannot clip harshly
     spacebrew::Engine space;                                 // the reverb every track sends to
     int presetSet = -1;
     float tapeSet = -1.0f;

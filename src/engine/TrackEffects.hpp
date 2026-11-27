@@ -93,9 +93,11 @@ private:
 class EqInsert final : public Insert
 {
 public:
-    enum { pLowCut, pLow, pMid, pHigh, pOutput, pCount };
+    enum { pLowCut, pLow, pMid, pHigh, pOutput, pDeEss, pCount };
     static const EffectKnob kKnobs[pCount];
     explicit EqInsert(double sampleRate);
+    // The deepest the de-esser has turned the top down since the last call, in dB (0 or negative).
+    float takeDeEss() noexcept { return deEssed.exchange(0.0f, std::memory_order_relaxed); }
     ~EqInsert() override;
     const char* type() const noexcept override { return "eq"; }
     void process(float* l, float* r, int n) noexcept override;
@@ -107,6 +109,11 @@ private:
     std::unique_ptr<spacebrew::Stage> stage;
     std::atomic<float> values[pCount];
     std::atomic<bool> dirty { true };
+    // The de-esser (MusicBrew's own): the signal is split at about 4.5 kHz; while the top dominates (an "s",
+    // a "t", a "sh") the top alone is turned down, and the rest of the voice is left exactly as it was.
+    double sr;
+    double lo1[2] = {}, lo2[2] = {}, envTop = 0.0, envAll = 0.0, gainTop = 1.0;
+    std::atomic<float> deEssed { 0.0f };
 };
 
 // The compressor: Airwindows Pressure4 (MIT), with the loudness matched before and after so that
@@ -142,7 +149,11 @@ private:
 class SpaceInsert final : public Insert
 {
 public:
-    enum { pPreset, pMix, pEchoOn, pTime, pRepeats, pEcho, pPingPong, pCount };
+    enum { pPreset, pMix, pEchoOn, pTime, pRepeats, pEcho, pPingPong, pSync, pCount };
+    static constexpr int kSyncCount = 7;                    // Free, then six note lengths
+    static const char* syncName(int i) noexcept;
+    static double syncBeats(int i) noexcept;                 // the echo time in beats (0 for Free)
+    void setTempo(double bpm) noexcept;                      // UI thread: the song's tempo, for an echo set in beats
     static const EffectKnob kKnobs[pCount];
     explicit SpaceInsert(double sampleRate);
     ~SpaceInsert() override;
@@ -156,6 +167,7 @@ private:
     std::unique_ptr<spacebrew::Engine> engine;
     std::atomic<float> values[pCount];
     std::atomic<bool> dirty { true };
+    std::atomic<double> tempo { 120.0 };
     int presetSet = -1;
 };
 

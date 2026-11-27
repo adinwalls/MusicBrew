@@ -258,8 +258,21 @@ Rectangle {
             anchors { right: parent.right; rightMargin: 14; top: parent.top; topMargin: 22; bottom: parent.bottom; bottomMargin: 12 }
             width: 62
             Engraved { id: masterTitle; anchors.horizontalCenter: parent.horizontalCenter; text: "MASTER" }
+            // Loud: pushes the finished mix into a limiter. The lamp shows when the limiter is holding peaks back.
+            MiniKnob {
+                id: loudKnob
+                anchors { horizontalCenter: parent.horizontalCenter; top: masterTitle.bottom; topMargin: 6 }
+                label: "Loud"; value: App.masterLoud; defaultValue: 0; tint: "#FF5A4D"
+                valueText: App.masterLoud < 0.005 ? "Off" : "+" + (App.masterLoud * 12).toFixed(1) + " dB"
+                onMoved: (v) => App.masterLoud = v
+                Rectangle {
+                    anchors { left: parent.right; leftMargin: -4; top: parent.top; topMargin: 2 } width: 7; height: 7; radius: 3.5
+                    color: App.masterLimited > 3 ? "#FF5A4D" : App.masterLimited > 0.1 ? "#E0A72E" : (Theme.dark ? "#2a1c12" : "#9a968c"); border.width: 1; border.color: "#55000000"
+                    Accessible.name: App.masterLimited > 0.1 ? "The limiter is holding peaks back by " + App.masterLimited.toFixed(1) + " decibels" : "The limiter is not working"
+                }
+            }
             Row {
-                anchors { horizontalCenter: parent.horizontalCenter; top: masterTitle.bottom; topMargin: 10; bottom: masterTape.top; bottomMargin: 10 }
+                anchors { horizontalCenter: parent.horizontalCenter; top: loudKnob.bottom; topMargin: 8; bottom: masterTape.top; bottomMargin: 10 }
                 spacing: 6
                 Fader { height: parent.height; value: App.volume; name: "Master level"; capColor: "#FF5A4D"; onMoved: (v) => App.volume = v }
                 Ladder { height: parent.height - Math.round(30 * Theme.unit); y: Math.round(15 * Theme.unit); level: Math.max(App.levelLeft, App.levelRight) }

@@ -326,11 +326,22 @@ Rectangle {
                     readonly property bool on: spacePanel.v(2) > 0.5
                     Row {
                         spacing: 2; opacity: echoCol.on ? 1 : 0.4
-                        K { fxType: "spacebrew"; k: 3 } K { fxType: "spacebrew"; k: 4 } K { fxType: "spacebrew"; k: 5; tint: "#3FA9D6" }
+                        K { fxType: "spacebrew"; k: 3; opacity: spacePanel.v(7) > 0.5 ? 0.35 : 1 } K { fxType: "spacebrew"; k: 4 } K { fxType: "spacebrew"; k: 5; tint: "#3FA9D6" }
                     }
                     Row {
                         spacing: 6
                         Lamp { text: "Echo"; on: echoCol.on; onToggled: App.setRackKnob("spacebrew", 2, echoCol.on ? 0 : 1) }
+                        Rectangle {      // the echo time as a note length that follows the tempo, or Free (the Time knob, in milliseconds)
+                            id: syncBox
+                            readonly property var names: ["Free", "1/16", "1/8", "1/8 dotted", "1/4", "1/4 dotted", "1/2"]
+                            readonly property int at: Math.round(spacePanel.v(7))
+                            width: Math.round(96 * root.u); height: Math.round(24 * root.u); radius: 6; color: Theme.lcd; border.width: 1; border.color: "#000000"; opacity: echoCol.on ? 1 : 0.4
+                            Accessible.role: Accessible.SpinBox; Accessible.name: "Echo time: " + names[at]
+                            function go(d) { App.setRackKnob("spacebrew", 7, (at + d + names.length) % names.length) }
+                            Text { anchors.centerIn: parent; text: syncBox.names[syncBox.at]; color: Theme.lcdText; font.family: Theme.lcdFont; font.pixelSize: Math.round(11 * root.u) }
+                            Text { x: 6; anchors.verticalCenter: parent.verticalCenter; text: "◀"; color: Theme.lcdText; font.pixelSize: 9; TapHandler { margin: 8; onTapped: syncBox.go(-1) } }
+                            Text { anchors { right: parent.right; rightMargin: 6; verticalCenter: parent.verticalCenter } text: "▶"; color: Theme.lcdText; font.pixelSize: 9; TapHandler { margin: 8; onTapped: syncBox.go(1) } }
+                        }
                         Lamp { text: "Ping-pong"; on: spacePanel.v(6) > 0.5; opacity: echoCol.on ? 1 : 0.4; onToggled: App.setRackKnob("spacebrew", 6, spacePanel.v(6) > 0.5 ? 0 : 1) }
                     }
                 }
@@ -343,8 +354,8 @@ Rectangle {
             width: cols.width - rack.width - cols.spacing; height: parent.height; spacing: 6
             opacity: root.slot("eq").enabled ? 1 : 0.45
             Module {
-                title: "CLEAN UP"; width: Math.round(84 * root.u)
-                K { anchors.horizontalCenter: parent.horizontalCenter; fxType: "eq"; k: 0; tint: "#FF8A3D" }
+                title: "CLEAN UP"; width: cleanRow.width + 20
+                Row { id: cleanRow; spacing: 2; K { fxType: "eq"; k: 0; tint: "#FF8A3D" } K { fxType: "eq"; k: 5; tint: "#FF8A3D" } }
             }
             Module {
                 title: "TONE"; width: toneRow.width + 20
@@ -358,7 +369,7 @@ Rectangle {
                 title: "WHAT THEY DO"; width: Math.round(300 * Math.min(root.u, 1.1))
                 Text {
                     anchors { left: parent.left; right: parent.right; verticalCenter: parent.verticalCenter } wrapMode: Text.WordWrap
-                    text: "Low cut rolls off everything below the frequency shown: rumble, mic handling, the thump of a pop. Low is below about 200 Hz (weight), Mid is the body, High is above about 4 kHz (air). Double-click a knob to put it back."
+                    text: "Low cut rolls off everything below the frequency shown: rumble, mic handling, the thump of a pop. De-ess turns down harsh s and t sounds, and only those. Low is below about 200 Hz (weight), Mid is the body, High is above about 4 kHz (air)."
                     color: Theme.subText; font.family: Theme.uiFont; font.pixelSize: 10
                 }
             }

@@ -186,7 +186,18 @@ const EffectKnob SpaceInsert::kKnobs[pCount] = {
     { "repeats", "Repeats", 0.0f, 90.0f, 30.0f, "%" },
     { "echo", "Echo", 0.0f, 100.0f, 20.0f, "%" },
     { "pingPong", "Ping-pong", 0.0f, 1.0f, 0.0f, "" },
+    { "sync", "Sync", 0.0f, (float) (SpaceInsert::kSyncCount - 1), 0.0f, "" },     // 0: Time is in milliseconds; otherwise a note length that follows the tempo
 };
+static const struct { const char* name; double beats; } kSync[SpaceInsert::kSyncCount] = {
+    { "Free", 0.0 }, { "1/16", 0.25 }, { "1/8", 0.5 }, { "1/8 dotted", 0.75 }, { "1/4", 1.0 }, { "1/4 dotted", 1.5 }, { "1/2", 2.0 } };
+const char* SpaceInsert::syncName(int i) noexcept { return kSync[std::clamp(i, 0, kSyncCount - 1)].name; }
+double SpaceInsert::syncBeats(int i) noexcept { return kSync[std::clamp(i, 0, kSyncCount - 1)].beats; }
+void SpaceInsert::setTempo(double bpm) noexcept
+{
+    if (bpm == tempo.load(std::memory_order_relaxed)) return;
+    tempo.store(bpm, std::memory_order_relaxed);
+    dirty.store(true, std::memory_order_release);
+}
 
 SpaceInsert::SpaceInsert(double sampleRate) : engine(std::make_unique<spacebrew::Engine>())
 {
@@ -212,7 +223,8 @@ void SpaceInsert::process(float* l, float* r, int n) noexcept
         if (preset != presetSet) { engine->selectPreset(preset); presetSet = preset; }
         engine->setReverbMix(v(pMix) * 0.01f);
         spacebrew::CleanDelay::Params d;
-        d.timeMs = v(pTime); d.feedback = v(pRepeats); d.mix = v(pEcho); d.pingPong = v(pPingPong) > 0.5f;
+        const double beats = syncBeats((int) std::lround(v(pSync)));
+        d.timeMs = beats > 0.0 ? (float) std::clamp(beats * 60000.0 / tempo.load(std::memory_order_relaxed), 1.0, 2000.0) : v(pTime); d.feedback = v(pRepeats); d.mix = v(pEcho); d.pingPong = v(pPingPong) > 0.5f;
         engine->setDelay(d);
         engine->setDelayOn(v(pEchoOn) > 0.5f);
     }
@@ -228,11 +240,12 @@ const EffectKnob EqInsert::kKnobs[pCount] = {
     { "mid", "Mid", -12.0f, 12.0f, 0.0f, "dB" },                // the body of the sound
     { "high", "High", -12.0f, 12.0f, 0.0f, "dB" },              // above about 4 kHz: air and bite
     { "output", "Output", -18.0f, 18.0f, 0.0f, "dB" },
+    { "deEss", "De-ess", 0.0f, 100.0f, 0.0f, "%" },             // how far an "s" is turned down: up to 12 dB at the top of the knob
 };
 // Airwindows EQ's own controls, 0..1: Treble, Mid, Bass, Lowpass, TrebFrq, BassFrq, Hipass, OutGain.
 enum { kEqTreble, kEqMid, kEqBass, kEqLowpass, kEqTrebFrq, kEqBassFrq, kEqHipass, kEqOut };
 
-EqInsert::EqInsert(double sampleRate) : stage(makeStage_EQ())
+EqInsert::EqInsert(double sampleRate) : stage(makeStage_EQ()), sr(sampleRate)
 {
     for (int i = 0; i < pCount; ++i) values[i].store(kKnobs[i].def);
     stage->prepare(sampleRate);
@@ -263,6 +276,36 @@ void EqInsert::process(float* l, float* r, int n) noexcept
     }
     float* io[2] = { l, r };
     stage->process(io, io, n);
+
+    const float amount = values[pDeEss].load(std::memory_order_relaxed) * 0.01f;
+    if (amount <= 0.001f) { gainTop = 1.0; return; }
+    const double split = 1.0 - std::exp(-2.0 * M_PI * 4500.0 / sr);
+    const double attack = 1.0 - std::exp(-1.0 / (0.001 * sr)), release = 1.0 - std::exp(-1.0 / (0.06 * sr)), slow = 1.0 - std::exp(-1.0 / (0.03 * sr));
+    const double deepest = std::pow(10.0, -12.0 * amount / 20.0);
+    float most = 0.0f;
+    for (int i = 0; i < n; ++i)
+    {
+        // Two gentle low-pass stages make the bottom; what is left is the top. Adding them back gives the input exactly.
+        double top[2], bottom[2];
+        float* ch[2] = { l, r };
+        for (int c = 0; c < 2; ++c)
+        {
+            lo1[c] += split * (ch[c][i] - lo1[c]); lo2[c] += split * (lo1[c] - lo2[c]);
+            bottom[c] = lo2[c]; top[c] = ch[c][i] - lo2[c];
+        }
+        const double t = std::max(std::fabs(top[0]), std::fabs(top[1])), a = std::max(std::fabs((double) l[i]), std::fabs((double) r[i]));
+        envTop += (t > envTop ? attack : release) * (t - envTop);
+        envAll += slow * (a - envAll);
+        // An "s" is when the top is most of the sound. Below that the de-esser does nothing at all.
+        const double share = envAll > 1e-5 ? envTop / envAll : 0.0;
+        const double x = std::clamp((share - 0.45) / 0.35, 0.0, 1.0), ess = x * x * (3.0 - 2.0 * x);
+        const double want = 1.0 + (deepest - 1.0) * ess;
+        gainTop += (want < gainTop ? attack : release) * (want - gainTop);
+        l[i] = (float) (bottom[0] + top[0] * gainTop); r[i] = (float) (bottom[1] + top[1] * gainTop);
+        most = std::min(most, (float) (20.0 * std::log10(std::max(1e-4, gainTop))));
+    }
+    float old = deEssed.load(std::memory_order_relaxed);
+    while (most < old && !deEssed.compare_exchange_weak(old, most, std::memory_order_relaxed)) {}
 }
 
 // ---------------- compressor ----------------

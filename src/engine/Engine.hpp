@@ -143,6 +143,10 @@ public:
     std::atomic<bool> analog { true };            // console and tape on (off: a clean digital mix, for comparing)
     std::atomic<float> masterTape { 0.3f };       // 0..1
     std::atomic<float> masterDrive { 0.0f };      // 0..1: the saturator on the whole mix
+    // Loud: up to 12 dB pushed into a soft clipper after the master fader (Airwindows ClipOnly2), which also
+    // catches any peak that would otherwise clip. takeLimited() says by how many dB the peaks were held back.
+    std::atomic<float> masterLoud { 0.0f };       // 0..1
+    float takeLimited() noexcept { return limited.exchange(0.0f, std::memory_order_relaxed); }
     float takeMasterHeat() noexcept { return masterStrip && masterStrip->drive ? masterStrip->drive->takeHeat() : 0.0f; }
     std::atomic<int> spacePreset { 7 };           // SpaceBrew factory preset for the shared reverb
     std::atomic<float> spaceReturn { 0.8f };      // fader-law level of the reverb in the mix
@@ -338,10 +342,23 @@ public:
 
         const float target = TrackShared::faderToGain(volume.load(std::memory_order_relaxed));   // 0.8 is unity, like the track faders
         float pkL = 0.0f, pkR = 0.0f;
+        const float push = std::pow(10.0f, 12.0f * std::clamp(masterLoud.load(std::memory_order_relaxed), 0.0f, 1.0f) / 20.0f);
+        float before = 0.0f;
         for (int i = 0; i < frames; ++i)
         {
-            master += 0.002f * (target - master);
-            left[i] = clip(left[i] * master); right[i] = clip(right[i] * master);
+            master += 0.002f * (target - master); loud += 0.002f * (push - loud);
+            left[i] *= master * loud; right[i] *= master * loud;
+            before = std::fmax(before, std::fmax(std::fabs(left[i]), std::fabs(right[i])));
+        }
+        if (masterStrip)
+        {
+            float* out[2] = { left, right };
+            masterStrip->clipper->process(out, out, frames);
+            if (before > 0.955f) raise(limited, 20.0f * std::log10(before / 0.955f));        // 0.955 is where ClipOnly2 holds the peaks
+        }
+        for (int i = 0; i < frames; ++i)
+        {
+            left[i] = clip(left[i]); right[i] = clip(right[i]);
             pkL = std::fmax(pkL, std::fabs(left[i])); pkR = std::fmax(pkR, std::fabs(right[i]));
         }
         uiBeats.store((double) pos / s.samplesPerBeat, std::memory_order_relaxed);
@@ -555,7 +572,8 @@ private:
     int64_t pos = 0, lastBeat = -1;
     long clickAge = -1;
     int clickDelay = 0;
-    float master = 0.0f;
+    float master = 0.0f, loud = 1.0f;
+    std::atomic<float> limited { 0.0f };
     float scratchL[kMaxBlock], scratchR[kMaxBlock];
     float busL[kMaxBlock], busR[kMaxBlock], cleanL[kMaxBlock], cleanR[kMaxBlock], sendL[kMaxBlock], sendR[kMaxBlock];
     std::unique_ptr<MasterStrip> masterStrip;
