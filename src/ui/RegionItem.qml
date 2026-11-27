@@ -29,6 +29,7 @@ Rectangle {
     width: Math.max(4, len * beatW - 2 - cutL + cutR)
     y: 4 + moveY; height: Theme.trackHeight - 8
     radius: Math.min(Theme.radius, 8); clip: true
+    visible: !region.muted          // a take that another take covers is kept, but only the one playing is shown
     border.width: selected ? 2 : 1; border.color: selected ? Theme.accent : Qt.darker(base, 1.35)
     gradient: Gradient {
         GradientStop { position: 0; color: Qt.lighter(root.base, 1.15) }
@@ -189,5 +190,21 @@ Rectangle {
             onTranslationChanged: if (active) live = Math.max(0, Math.min(root.width - root.fadeInW - 4, start - translation.x))
         }
         TapHandler { onDoubleTapped: App.setRegionFade(root.trackIndex, root.regionIndex, root.region.fadeInBeats || 0, 0) }
+    }
+
+    // ---- takes: when more than one take was recorded over this stretch, step through them ----
+    Rectangle {
+        visible: root.editable && (root.region.takes || 1) > 1 && root.width > 70
+        anchors { right: parent.right; rightMargin: 16 } y: 1; height: 14; width: takeRow.width + 8; radius: 4; color: "#55000000"
+        Row {
+            id: takeRow; anchors.centerIn: parent; spacing: 4
+            Text { text: "◀"; color: "#ffffff"; font.pixelSize: 8; anchors.verticalCenter: parent.verticalCenter
+                Accessible.role: Accessible.Button; Accessible.name: "Previous take"
+                TapHandler { margin: 6; onTapped: App.nextTake(root.trackIndex, root.regionIndex, -1) } }
+            Text { text: "take " + (root.region.take || 1) + "/" + (root.region.takes || 1); color: "#ffffff"; font.family: Theme.uiFont; font.pixelSize: 9; font.bold: true }
+            Text { text: "▶"; color: "#ffffff"; font.pixelSize: 8; anchors.verticalCenter: parent.verticalCenter
+                Accessible.role: Accessible.Button; Accessible.name: "Next take"
+                TapHandler { margin: 6; onTapped: App.nextTake(root.trackIndex, root.regionIndex, 1) } }
+        }
     }
 }

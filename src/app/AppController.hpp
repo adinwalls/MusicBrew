@@ -63,6 +63,8 @@ class AppController : public QObject
     Q_PROPERTY(bool metronome READ metronome WRITE setMetronome NOTIFY metronomeChanged)
     Q_PROPERTY(QVariantList tracks READ tracks NOTIFY tracksChanged)
     Q_PROPERTY(double songBeats READ songBeats NOTIFY tracksChanged)
+    Q_PROPERTY(double punchStart READ punchStart NOTIFY punchChanged)   // beats; -1: no punch range
+    Q_PROPERTY(double punchEnd READ punchEnd NOTIFY punchChanged)
     Q_PROPERTY(double gridOffset READ gridOffset NOTIFY tracksChanged)
     Q_PROPERTY(QString songKey READ songKey NOTIFY keyChanged)             // "A minor", or empty if not known
     Q_PROPERTY(QString songKeyShort READ songKeyShort NOTIFY keyChanged)   // "A min"
@@ -259,6 +261,11 @@ public:
     Q_INVOKABLE void moveRegion(int track, int index, double startBeat, int toTrack);
     Q_INVOKABLE void trimRegion(int track, int index, double startBeat, double endBeat);
     Q_INVOKABLE void removeRegion(int track, int index);
+    Q_INVOKABLE void nextTake(int track, int index, int step);      // switch to another take recorded over the same stretch
+    Q_INVOKABLE void setPunch(double fromBeat, double toBeat);      // record only inside this stretch
+    Q_INVOKABLE void clearPunch();
+    double punchStart() const { return punchA; }
+    double punchEnd() const { return punchB; }
     Q_INVOKABLE void splitAtPlayhead(int track = -1, int index = -1);
     Q_INVOKABLE void setRegionFade(int track, int index, double inBeats, double outBeats);
     Q_INVOKABLE void copyRegion(int track, int index, bool cut = false);
@@ -281,6 +288,7 @@ signals:
     void metronomeChanged();
     void tracksChanged();
     void snapChanged();
+    void punchChanged();
     void keyChanged();
     void messageChanged();
     void selectedTrackChanged();
@@ -335,6 +343,10 @@ private:
     QVariantList heats;
     std::vector<double> trackHeat;
     void finishTake();
+    int placeTake(musicbrew::Track& t, musicbrew::Region take);
+    std::vector<int> takesAt(const musicbrew::Track& t, int index) const;
+    int takeNumberOf(const musicbrew::Track& t, int index) const { const auto g = takesAt(t, index); for (size_t i = 0; i < g.size(); ++i) if (g[i] == index) return (int) i + 1; return 1; }
+    double punchA = -1.0, punchB = -1.0;
     void updateInput();
     double songLength = 64.0;
     bool exporting = false, snapOn = true, stemsMode = false;

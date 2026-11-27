@@ -161,10 +161,22 @@ void AppController::record()
     takeTrack = selected;
     takeL.clear(); takeR.clear();
     taking = true;
+    const QString onto = QString::fromStdString(session.tracks[(size_t) takeTrack].name);
+    if (punchA >= 0.0 && punchB > punchA)      // punch in: the song plays from a bar before, and only the marked stretch is recorded
+    {
+        const double spb = engine.sampleRate() * 60.0 / session.tempo, pre = std::max(0.0, punchA - 4.0);
+        engine.punchFrom.store((int64_t) std::llround(punchA * spb)); engine.punchTo.store((int64_t) std::llround(punchB * spb));
+        engine.seek(pre); returnBeat = pre;
+        engine.startRecording(punchA - pre < 3.99 ? 4 : 0);   // a count-in only when there is no bar of song to lead in
+        wasPlaying = true; emit playingChanged();
+        say(QStringLiteral("Punching in on “%1”: recording only inside the marked stretch. It stops by itself.").arg(onto));
+        return;
+    }
+    engine.punchFrom.store(-1); engine.punchTo.store(-1);
     returnBeat = engine.positionBeats();
     engine.startRecording(4);                                 // one bar of clicks, then the song and the take start together
     wasPlaying = true; emit playingChanged();
-    say(QStringLiteral("Count-in… recording onto “%1”. Press Space or the record button to stop.").arg(QString::fromStdString(session.tracks[(size_t) takeTrack].name)));
+    say(QStringLiteral("Count-in… recording onto “%1”. Press Space or the record button to stop.").arg(onto));
 }
 
 void AppController::finishTake()
@@ -175,13 +187,22 @@ void AppController::finishTake()
     float l[8192], r[8192];
     for (size_t n; (n = engine.readCaptured(l, r, 8192)) > 0;) { takeL.insert(takeL.end(), l, l + n); takeR.insert(takeR.end(), r, r + n); }
     updateInput();
-    const int64_t start = engine.recordStart();
+    int64_t start = engine.recordStart();
+    const int64_t punchFrom = engine.punchFrom.exchange(-1), punchTo = engine.punchTo.exchange(-1);
     // What was played along to left the speakers late and came back through the input later still:
     // drop that much from the front so the take lines up with what was heard.
     // On top of the delays PipeWire reports, the input always arrives one buffer behind the output
     // (measured by feeding the click back into the input: 256 samples at a 256-sample buffer).
     const size_t shift = std::min(takeL.size(), (size_t) std::llround(latency * engine.sampleRate()) + (size_t) std::max(0, output.bufferFrames()));
     takeL.erase(takeL.begin(), takeL.begin() + (long) shift); takeR.erase(takeR.begin(), takeR.begin() + (long) shift);
+    if (start >= 0 && punchFrom >= 0 && punchTo > punchFrom)      // a punched take is cut to its range exactly
+    {
+        const size_t front = std::min(takeL.size(), (size_t) std::max<int64_t>(0, punchFrom - start));
+        takeL.erase(takeL.begin(), takeL.begin() + (long) front); takeR.erase(takeR.begin(), takeR.begin() + (long) front);
+        const size_t keep = std::min(takeL.size(), (size_t) (punchTo - punchFrom));
+        takeL.resize(keep); takeR.resize(keep);
+        start = std::max(start, punchFrom);
+    }
     if (start < 0 || takeL.size() < (size_t) (0.25 * engine.sampleRate()) || takeTrack < 0 || takeTrack >= (int) session.tracks.size())
     { takeL.clear(); takeR.clear(); say(QStringLiteral("Nothing was recorded.")); return; }
 
@@ -210,10 +231,11 @@ void AppController::finishTake()
     clip->left = std::move(takeL); clip->right = std::move(takeR);
     takeL.clear(); takeR.clear();
     remember();
-    session.tracks[(size_t) takeTrack].regions.push_back({ clip, (double) start / engine.samplesPerBeat() });
+    const int older = placeTake(session.tracks[(size_t) takeTrack], { clip, (double) start / engine.samplesPerBeat() });
     alignNote.clear();
     sessionChanged();
     say(peak < 0.003 ? QStringLiteral("Recorded %1 s, but it is silent. Check the input in your system's sound settings.").arg(seconds, 0, 'f', 1)
+                     : older > 0 ? QStringLiteral("Recorded %1 s as a new take; the one before is kept underneath. Use the ◀ ▶ on the clip to switch takes.").arg(seconds, 0, 'f', 1)
                      : alignNote.isEmpty() ? QStringLiteral("Recorded %1 s onto “%2”%3. Ctrl+Z undoes it.").arg(seconds, 0, 'f', 1).arg(QString::fromStdString(session.tracks[(size_t) takeTrack].name),
                                                                          clip->path.empty() ? QStringLiteral(" (could not write the take to disk, so it will not be saved)") : QString())
                                            : QStringLiteral("Recorded %1 s. ").arg(seconds, 0, 'f', 1) + alignNote);
@@ -527,6 +549,95 @@ void AppController::trimRegion(int track, int index, double startBeat, double en
     sessionChanged();
 }
 
+// ---------------- takes ----------------
+
+// Puts a new take on a track. Whatever was playing in the same stretch is kept but silenced: clips that
+// stick out past the take are cut at its edges first, so only the covered part gives way. Returns how many
+// clips were covered.
+int AppController::placeTake(musicbrew::Track& t, musicbrew::Region take)
+{
+    const double spb = engine.sampleRate() * 60.0 / session.tempo;
+    const int64_t a = (int64_t) std::llround(take.startBeat * spb), b = a + take.frames(), least = (int64_t) (0.02 * engine.sampleRate());
+    std::vector<musicbrew::Region> made;
+    int covered = 0;
+    for (const musicbrew::Region& r : t.regions)
+    {
+        const int64_t start = (int64_t) std::llround(r.startBeat * spb), end = start + r.frames();
+        if (r.muted || end <= a + least || start >= b - least) { made.push_back(r); continue; }
+        ++covered;
+        auto piece = [&](int64_t from, int64_t to, bool muted)      // the part of r between two song positions
+        {
+            if (to - from < least) return;
+            musicbrew::Region p = r;
+            p.offset = r.offset + (from - start); p.length = to - from; p.startBeat = (double) from / spb;
+            if (from > start) p.fadeIn = 0.0;
+            if (to < end) p.fadeOut = 0.0;
+            p.muted = muted; p.aligned.reset(); p.alignedFor = 0;
+            made.push_back(p);
+        };
+        piece(start, std::min(end, a), false);                       // what sticks out before the take keeps playing
+        piece(std::max(start, a), std::min(end, b), true);           // what the take covers is kept, silenced
+        piece(std::max(start, b), end, false);                       // what sticks out after keeps playing
+    }
+    made.push_back(take);
+    t.regions = std::move(made);
+    return covered;
+}
+
+// The takes that share a clip's stretch of song: every clip on the track that overlaps it by more than half of the shorter one.
+std::vector<int> AppController::takesAt(const musicbrew::Track& t, int index) const
+{
+    std::vector<int> group;
+    if (index < 0 || index >= (int) t.regions.size()) return group;
+    const double spb = engine.sampleRate() * 60.0 / session.tempo;
+    const auto& me = t.regions[(size_t) index];
+    const int64_t a = (int64_t) std::llround(me.startBeat * spb), b = a + me.frames();
+    for (int i = 0; i < (int) t.regions.size(); ++i)
+    {
+        const auto& r = t.regions[(size_t) i];
+        const int64_t c = (int64_t) std::llround(r.startBeat * spb), d = c + r.frames();
+        if (i == index || std::min(b, d) - std::max(a, c) > std::min(b - a, d - c) / 2) group.push_back(i);
+    }
+    return group;
+}
+
+// Switches to the next (or previous) take in a clip's stretch of song.
+void AppController::nextTake(int track, int index, int step)
+{
+    if (taking || exporting || track < 0 || track >= (int) session.tracks.size()) return;
+    auto& t = session.tracks[(size_t) track];
+    const std::vector<int> group = takesAt(t, index);
+    if (group.size() < 2) return;
+    remember();
+    size_t at = 0;
+    for (size_t i = 0; i < group.size(); ++i) if (group[i] == index) at = i;
+    const size_t pick = (at + group.size() + (size_t) (step < 0 ? group.size() - 1 : 1)) % group.size();
+    for (size_t i = 0; i < group.size(); ++i) t.regions[(size_t) group[i]].muted = i != pick;
+    sessionChanged();
+    say(QStringLiteral("Take %1 of %2.").arg(pick + 1).arg(group.size()));
+}
+
+// ---------------- punch in ----------------
+
+void AppController::setPunch(double fromBeat, double toBeat)
+{
+    if (taking) return;
+    if (toBeat < fromBeat) std::swap(fromBeat, toBeat);
+    fromBeat = std::max(0.0, fromBeat); toBeat = std::min(toBeat, songLength);
+    if (toBeat - fromBeat < 0.5) { clearPunch(); return; }
+    punchA = fromBeat; punchB = toBeat;
+    emit punchChanged();
+    say(QStringLiteral("Punch in set. Press R: the song plays from a bar before, and only the marked stretch is recorded. Double-click the ruler to clear it."));
+}
+
+void AppController::clearPunch()
+{
+    if (punchA < 0.0) return;
+    punchA = punchB = -1.0;
+    emit punchChanged();
+    say(QStringLiteral("Punch in cleared."));
+}
+
 // Cuts in two whichever clips on the selected track lie under the playhead (or just the picked clip).
 void AppController::splitAtPlayhead(int track, int index)
 {
@@ -543,7 +654,7 @@ void AppController::splitAtPlayhead(int track, int index)
     {
         const musicbrew::Region& r = list[(size_t) i];
         const int64_t start = (int64_t) std::llround(r.startBeat * spb), into = cut - start;
-        if ((index >= 0 && i != index) || into < least || into > r.frames() - least) { made.push_back(r); continue; }
+        if (r.muted || (index >= 0 && i != index) || into < least || into > r.frames() - least) { made.push_back(r); continue; }
         if (!any) { remember(); any = true; }
         musicbrew::Region left = r, right = r;
         left.length = into; left.fadeOut = 0.0;
@@ -955,6 +1066,7 @@ std::vector<float> AppController::trackMono(const musicbrew::Track& t) const
     std::vector<float> mono((size_t) std::max<int64_t>(1, (int64_t) std::llround(songLength * spb)), 0.0f);
     for (const auto& r : t.regions)
     {
+        if (r.muted) continue;
         const auto& clip = r.playClip();
         const int64_t start = (int64_t) std::llround(r.startBeat * spb), off = r.playOffset(), n = std::min<int64_t>(r.playFrames(), (int64_t) mono.size() - start);
         for (int64_t i = 0; i < n; ++i) mono[(size_t) (start + i)] += 0.5f * (clip->left[(size_t) (off + i)] + clip->right[(size_t) (off + i)]);
@@ -987,10 +1099,11 @@ void AppController::alignDoubles()
         if (t.sync <= 0) { for (auto& r : t.regions) { r.aligned.reset(); r.alignedFor = 0; } continue; }
         uint64_t leadSig = 1469598103934665603ull;
         auto mix = [](uint64_t& sig, uint64_t v) { sig = (sig ^ v) * 1099511628211ull; };
-        for (const auto& r : lead->regions) { mix(leadSig, (uint64_t) (uintptr_t) r.clip.get()); mix(leadSig, (uint64_t) std::llround(r.startBeat * spb / 48.0)); mix(leadSig, (uint64_t) r.offset); mix(leadSig, (uint64_t) r.frames()); }
+        for (const auto& r : lead->regions) { if (r.muted) continue; mix(leadSig, (uint64_t) (uintptr_t) r.clip.get()); mix(leadSig, (uint64_t) std::llround(r.startBeat * spb / 48.0)); mix(leadSig, (uint64_t) r.offset); mix(leadSig, (uint64_t) r.frames()); }
         std::vector<float> leadMono;
         for (auto& r : t.regions)
         {
+            if (r.muted) continue;
             uint64_t sig = leadSig;
             mix(sig, (uint64_t) (uintptr_t) r.clip.get()); mix(sig, (uint64_t) std::llround(r.startBeat * spb / 48.0)); mix(sig, (uint64_t) r.offset); mix(sig, (uint64_t) r.frames()); mix(sig, (uint64_t) t.sync + 7);
             if (sig == r.alignedFor) continue;
@@ -1216,7 +1329,8 @@ void AppController::sessionChanged()
             const int first = std::clamp((int) std::floor((double) r.playOffset() / total * peaks.size()), 0, (int) peaks.size() - 1);
             const int count = std::clamp((int) std::ceil((double) r.playFrames() / total * peaks.size()), 1, (int) peaks.size() - first);
             regions.append(QVariantMap { { "startBeat", r.startBeat }, { "lengthBeats", lengthBeats }, { "name", QString::fromStdString(r.clip->name) + (r.aligned ? QStringLiteral("  ·  in sync") : QString()) },
-                                         { "peaks", count == peaks.size() ? peaks : peaks.mid(first, count) }, { "audio", true },
+                                         { "peaks", count == peaks.size() ? peaks : peaks.mid(first, count) }, { "audio", true }, { "muted", r.muted },
+                                         { "takes", (int) takesAt(t, (int) (&r - t.regions.data())).size() }, { "take", takeNumberOf(t, (int) (&r - t.regions.data())) },
                                          { "fadeInBeats", r.fadeIn * session.tempo / 60.0 }, { "fadeOutBeats", r.fadeOut * session.tempo / 60.0 },
                                          { "beforeBeats", (double) r.offset / spb }, { "afterBeats", (double) ((int64_t) r.clip->frames() - r.offset - r.frames()) / spb } });
         }
@@ -1554,6 +1668,7 @@ bool AppController::saveTo(const QString& folder, bool recovery)
             if (r.length > 0) ro["lengthSeconds"] = (double) r.length / engine.sampleRate();
             if (r.fadeIn > 0.0) ro["fadeInSeconds"] = r.fadeIn;
             if (r.fadeOut > 0.0) ro["fadeOutSeconds"] = r.fadeOut;
+            if (r.muted) ro["muted"] = true;
             regions.append(ro);
         }
         if (!regions.isEmpty()) o["regions"] = regions;
@@ -1679,6 +1794,7 @@ void AppController::openSong(const QString& path)
                     musicbrew::Region reg { clips[file], std::max(0.0, r.value("startBeat").toDouble()) };
                     reg.offset = std::clamp<int64_t>((int64_t) std::llround(r.value("offsetSeconds").toDouble(0.0) * engine.sampleRate()), 0, std::max<int64_t>(0, (int64_t) clips[file]->frames() - 1));
                     reg.length = std::max<int64_t>(0, (int64_t) std::llround(r.value("lengthSeconds").toDouble(0.0) * engine.sampleRate()));
+                    reg.muted = r.value("muted").toBool(false);
                     reg.fadeIn = std::max(0.0, r.value("fadeInSeconds").toDouble(0.0)); reg.fadeOut = std::max(0.0, r.value("fadeOutSeconds").toDouble(0.0));
                     t.regions.push_back(reg);
                 }

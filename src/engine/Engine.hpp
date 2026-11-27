@@ -165,6 +165,9 @@ public:
         countInRequest.store(countInBeats, std::memory_order_relaxed);
         playing.store(true, std::memory_order_relaxed);
     }
+    // Punch: with a range set, a take is only captured between these song positions (in samples), and the
+    // song stops shortly after the range ends. -1: no range.
+    std::atomic<int64_t> punchFrom { -1 }, punchTo { -1 };
     void stopRecording() noexcept { recordArmed.store(false, std::memory_order_relaxed); countInRequest.store(0, std::memory_order_relaxed); }
     bool isRecording() const noexcept { return recordActive.load(std::memory_order_relaxed); }
     bool isRecordArmed() const noexcept { return recordArmed.load(std::memory_order_relaxed); }
@@ -275,7 +278,9 @@ public:
 
         if (run && countInLeft == 0)
         {
-            if (done < frames && recordArmed.load(std::memory_order_relaxed) && !recordActive.load(std::memory_order_relaxed))
+            const int64_t from = punchFrom.load(std::memory_order_relaxed), to = punchTo.load(std::memory_order_relaxed);
+            if (done < frames && recordArmed.load(std::memory_order_relaxed) && !recordActive.load(std::memory_order_relaxed)
+                && (from < 0 || pos + (frames - done) > from))
             {
                 recordStartPos.store(pos, std::memory_order_relaxed);
                 recordActive.store(true, std::memory_order_relaxed);
@@ -287,6 +292,14 @@ public:
                 mixTracks(s, anySolo, done, n, true);
                 if (metronome.load(std::memory_order_relaxed)) startClicks(s, n, done);
                 pos += n; done += n;
+                // A punched take ends a quarter of a second after its range (the input arrives late, so it must run on a little).
+                if (to >= 0 && recordActive.load(std::memory_order_relaxed) && pos >= to + (int64_t) (0.25 * sr))
+                {
+                    recordArmed.store(false, std::memory_order_relaxed);
+                    playing.store(false, std::memory_order_relaxed);
+                    if (done < frames) mixTracks(s, anySolo, done, frames - done, false);
+                    break;
+                }
                 if (pos >= s.loopLength)
                 {
                     pos = 0; lastBeat = -1;

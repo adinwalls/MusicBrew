@@ -302,7 +302,22 @@ Window {
             Rectangle {   // click the ruler to move the playhead to that beat
                 id: ruler; width: parent.width; height: 30; color: Theme.header
                 Accessible.role: Accessible.Slider; Accessible.name: "Song position"
-                TapHandler { onTapped: (pt) => App.seek(App.snapBeat((pt.position.x + win.scrollX) / win.barWidth * 4, win.barWidth / 4, pt.modifiers & Qt.ShiftModifier)) }
+                TapHandler {
+                    onTapped: (pt) => App.seek(App.snapBeat((pt.position.x + win.scrollX) / win.barWidth * 4, win.barWidth / 4, pt.modifiers & Qt.ShiftModifier))
+                    onDoubleTapped: App.clearPunch()
+                }
+                DragHandler {      // drag along the ruler to mark a stretch to punch in on
+                    id: punchDrag
+                    target: null
+                    property real from: 0
+                    property real to: 0
+                    function beatAt(x) { return App.snapBeat((x + win.scrollX) / win.barWidth * 4, win.barWidth / 4, false) }
+                    onActiveChanged: {
+                        if (active) { from = beatAt(centroid.pressPosition.x); to = from; }
+                        else App.setPunch(from, to)
+                    }
+                    onCentroidChanged: if (active) to = beatAt(centroid.position.x)
+                }
                 HoverHandler { cursorShape: Qt.PointingHandCursor }
             }
             Repeater {
@@ -313,6 +328,20 @@ Window {
                     Rectangle { width: 1; height: parent.height; color: Theme.grid }
                     Text { x: 6; y: 8; text: index * win.barStep + 1; color: index * win.barStep < win.songBars ? Theme.subText : Theme.label; font.family: Theme.uiFont; font.pixelSize: 11 }
                 }
+            }
+            Rectangle {      // the punch range: only this stretch is recorded
+                readonly property real a: punchDrag.active ? Math.min(punchDrag.from, punchDrag.to) : App.punchStart
+                readonly property real b: punchDrag.active ? Math.max(punchDrag.from, punchDrag.to) : App.punchEnd
+                visible: b > a && a >= 0
+                x: a / 4 * win.barWidth - win.scrollX; width: (b - a) / 4 * win.barWidth; y: 0; height: parent.height
+                color: "#c8321e"; opacity: 0.16
+                Rectangle { width: parent.width; height: 26; color: "#c8321e"; opacity: 2.2 }
+                Rectangle { width: 1; height: parent.height; color: "#c8321e"; opacity: 4 }
+                Rectangle { anchors.right: parent.right; width: 1; height: parent.height; color: "#c8321e"; opacity: 4 }
+            }
+            Text {
+                visible: App.punchEnd > App.punchStart && App.punchStart >= 0 && !punchDrag.active
+                x: App.punchStart / 4 * win.barWidth - win.scrollX + 5; y: 13; text: "PUNCH"; color: "#ffffff"; font.family: Theme.uiFont; font.pixelSize: 8; font.bold: true; font.letterSpacing: 1
             }
             Rectangle { y: 30; width: parent.width; height: 1; color: Theme.border }
             Rectangle {   // the timeline sits below the bar: shadow under the ruler

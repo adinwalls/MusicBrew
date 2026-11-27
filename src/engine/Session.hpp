@@ -15,6 +15,7 @@ struct Region
     double startBeat = 0.0;
     int64_t offset = 0;      // samples trimmed off the front of the clip
     int64_t length = 0;      // samples played; 0: to the end of the clip
+    bool muted = false;      // a take that is kept but not the one playing (another take covers this stretch)
     double fadeIn = 0.0, fadeOut = 0.0;   // seconds, set by the user (a trimmed or split edge always gets a few milliseconds)
     int64_t frames() const { const int64_t rest = std::max<int64_t>(0, (int64_t) clip->frames() - offset); return length > 0 ? std::min(length, rest) : rest; }
     // A double that has been lined up with its lead plays this instead: the same stretch of song, re-timed.
@@ -96,6 +97,7 @@ struct Session
             rt.chain[0] = t.level; rt.chain[1] = t.tune; rt.chain[2] = t.insert; rt.chain[3] = t.eq; rt.chain[4] = t.comp; rt.chain[5] = t.space;
             for (const auto& r : t.regions)
             {
+                if (r.muted) continue;
                 RegionRT x;
                 x.clip = r.playClip();
                 x.start = (int64_t) std::llround(r.startBeat * s->samplesPerBeat);
