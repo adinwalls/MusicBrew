@@ -79,6 +79,10 @@ class AppController : public QObject
     Q_PROPERTY(QString songName READ songName NOTIFY songChanged)       // empty: not saved yet
     Q_PROPERTY(bool modified READ modified NOTIFY songChanged)
     Q_PROPERTY(QString version READ version CONSTANT)
+    // Where recording comes from: the inputs the system offers ("System default" first) and which is chosen.
+    Q_PROPERTY(QStringList inputNames READ inputNames NOTIFY inputsChanged)
+    Q_PROPERTY(int inputIndex READ inputIndex WRITE setInputIndex NOTIFY inputsChanged)
+    Q_PROPERTY(bool inputListening READ inputListening WRITE setInputListening NOTIFY inputsChanged)   // keep the input open to show its level
     Q_PROPERTY(QObject* dropbox READ dropbox CONSTANT)                    // sign-in, folder and sync status, for the settings page
     Q_PROPERTY(QVariantList songs READ songs NOTIFY songsChanged)       // [{name, path, when}], newest first
     Q_PROPERTY(QString songsFolder READ songsFolder CONSTANT)
@@ -211,6 +215,11 @@ public:
     Q_INVOKABLE bool deleteSong(const QString& path);       // moves a saved song to the wastebasket
     Q_INVOKABLE void openSong(const QString& path);
     QObject* dropbox() const { return cloud; }
+    QStringList inputNames() const;
+    int inputIndex() const;
+    void setInputIndex(int index);
+    bool inputListening() const { return listening; }
+    void setInputListening(bool on);
     QString version() const { return QStringLiteral(MB_VERSION); }
     bool saveTo(const QString& folder, bool recovery = false);    // any folder; used by saveSong(), autosave and the tests
     Q_INVOKABLE bool recover();             // opens what autosave kept, if MusicBrew did not close properly last time
@@ -288,6 +297,7 @@ signals:
     void metronomeChanged();
     void tracksChanged();
     void snapChanged();
+    void inputsChanged();
     void punchChanged();
     void keyChanged();
     void messageChanged();
@@ -347,6 +357,8 @@ private:
     std::vector<int> takesAt(const musicbrew::Track& t, int index) const;
     int takeNumberOf(const musicbrew::Track& t, int index) const { const auto g = takesAt(t, index); for (size_t i = 0; i < g.size(); ++i) if (g[i] == index) return (int) i + 1; return 1; }
     double punchA = -1.0, punchB = -1.0;
+    bool listening = false;
+    int inputsSeen = -1;
     void updateInput();
     double songLength = 64.0;
     bool exporting = false, snapOn = true, stemsMode = false;

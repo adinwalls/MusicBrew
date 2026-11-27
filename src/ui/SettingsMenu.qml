@@ -11,8 +11,8 @@ Item {
     readonly property var box: App.dropbox
     signal aboutAsked()
     property bool codeAsked: false         // the browser has been sent to Dropbox; waiting for the code
-    function open() { visible = true }
-    function close() { codeField.focus = false; keyField.focus = false; folderField.focus = false; visible = false; if (parent) parent.forceActiveFocus() }
+    function open() { visible = true; App.inputListening = true }
+    function close() { App.inputListening = false; codeField.focus = false; keyField.focus = false; folderField.focus = false; visible = false; if (parent) parent.forceActiveFocus() }
     MouseArea { anchors.fill: parent; onClicked: root.close() }
 
     component Heading: Text { color: Theme.label; font.family: Theme.uiFont; font.pixelSize: 11; font.bold: true; font.letterSpacing: 1.8 }
@@ -60,6 +60,29 @@ Item {
                 Row2 { label: "Look"; Segment { labels: ["Light", "Dark"]; current: App.dark ? 1 : 0; onPicked: (i) => App.dark = (i === 1) } }
                 Row2 { label: "Controls sized for"; Segment { labels: ["Mouse", "Touch"]; current: App.touch ? 1 : 0; onPicked: (i) => App.touch = (i === 1) } }
                 Row2 { label: "Clips snap to the grid"; Segment { labels: ["Off", "On"]; current: App.snap ? 1 : 0; onPicked: (i) => App.snap = (i === 1) } }
+                Rectangle { width: parent.width; height: 1; color: Theme.border }
+
+                Heading { text: "RECORD FROM" }
+                Rectangle {      // step through the inputs the system offers
+                    id: inputBox
+                    readonly property var names: App.inputNames
+                    width: parent.width; height: Math.round(32 * Theme.unit); radius: 6; color: Theme.lcd; border.width: 1; border.color: "#000000"
+                    Accessible.role: Accessible.SpinBox; Accessible.name: "Record from: " + names[App.inputIndex]
+                    function go(d) { App.inputIndex = (App.inputIndex + d + names.length) % names.length }
+                    Text { anchors.centerIn: parent; width: parent.width - 50; horizontalAlignment: Text.AlignHCenter; elide: Text.ElideRight; text: inputBox.names[App.inputIndex] || ""; color: Theme.lcdText; font.family: Theme.lcdFont; font.pixelSize: Math.round(13 * Theme.unit) }
+                    Text { x: 10; anchors.verticalCenter: parent.verticalCenter; text: "◀"; color: Theme.lcdText; font.pixelSize: 12; TapHandler { margin: 10; onTapped: inputBox.go(-1) } }
+                    Text { anchors { right: parent.right; rightMargin: 10; verticalCenter: parent.verticalCenter } text: "▶"; color: Theme.lcdText; font.pixelSize: 12; TapHandler { margin: 10; onTapped: inputBox.go(1) } }
+                }
+                Rectangle {      // its level, live while Settings is open
+                    width: parent.width; height: 8; radius: 4; color: Theme.dark ? "#0b1512" : "#bdb9af"
+                    Accessible.role: Accessible.ProgressBar; Accessible.name: "Input level"
+                    Rectangle {
+                        height: parent.height; radius: 4
+                        width: parent.width * Math.max(0, Math.min(1, App.inputLevel <= 0.0001 ? 0 : (20 * Math.log(App.inputLevel) / Math.LN10 + 60) / 60))
+                        color: App.inputLevel > 0.89 ? "#FF5A4D" : App.inputLevel > 0.5 ? "#E0A72E" : "#58D68D"
+                    }
+                }
+                Note { text: App.audioStatus.indexOf("off") >= 0 ? "The audio is off, so there is no input to show." : "Sing or play: the bar should move, and stay out of the red. Set the input's own gain on your interface or in the system's sound settings." }
                 Rectangle { width: parent.width; height: 1; color: Theme.border }
 
                 Heading { text: "DROPBOX" }

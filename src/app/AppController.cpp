@@ -61,6 +61,7 @@ AppController::AppController(bool startAudio, QObject* parent) : QObject(parent)
     }
     sessionChanged();
     dirty = false;
+    output.setInputTarget(s.value("audio/input").toString().toStdString());
     if (startAudio) output.start(48000, 256);
 
     // The interface polls the engine about 30 times a second; the audio thread never calls into Qt.
@@ -76,6 +77,7 @@ AppController::AppController(bool startAudio, QObject* parent) : QObject(parent)
         // Drive lights: quick up, slow down, so a hot moment stays readable.
         mHeat = std::max((double) engine.takeMasterHeat(), mHeat * 0.95);
         mLimited = std::max((double) engine.takeLimited(), mLimited * 0.9);
+        if ((int) output.inputs().size() != inputsSeen) { inputsSeen = (int) output.inputs().size(); emit inputsChanged(); }     // an interface was plugged in or pulled out
         heats.clear(); trackHeat.resize(session.tracks.size(), 0.0);
         for (size_t i = 0; i < session.tracks.size(); ++i)
         {
@@ -348,7 +350,8 @@ void AppController::updateInput()
     for (const auto& t : session.tracks) monitor = monitor || t.shared->monitor.load();
     if (monitor && output.running() && !output.startInput()) { monitor = false; say(QStringLiteral("Could not open the audio input.")); }
     engine.monitorOn.store(monitor && output.inputRunning());
-    if (!monitor && !taking) output.stopInput();
+    if (listening && !monitor && output.running()) output.startInput();          // Settings is showing the input's level
+    if (!monitor && !taking && !listening) output.stopInput();
 }
 
 void AppController::setTrackMonitor(int index, bool on)
@@ -547,6 +550,40 @@ void AppController::trimRegion(int track, int index, double startBeat, double en
     r.offset = a; r.length = b >= total ? 0 : b - a;
     r.startBeat = clipStart + (double) a / spb;
     sessionChanged();
+}
+
+// ---------------- the input ----------------
+
+QStringList AppController::inputNames() const
+{
+    QStringList out { QStringLiteral("System default") };
+    for (const auto& in : output.inputs()) out << QString::fromStdString(in.second);
+    return out;
+}
+int AppController::inputIndex() const
+{
+    const auto list = output.inputs();
+    for (size_t i = 0; i < list.size(); ++i) if (list[i].first == output.inputTarget()) return (int) i + 1;
+    return 0;
+}
+void AppController::setInputIndex(int index)
+{
+    if (taking) return;
+    const auto list = output.inputs();
+    const std::string target = index >= 1 && index <= (int) list.size() ? list[(size_t) index - 1].first : std::string();
+    if (target == output.inputTarget()) return;
+    output.setInputTarget(target);
+    QSettings().setValue("audio/input", QString::fromStdString(target));
+    if (output.inputRunning()) { output.stopInput(); updateInput(); }       // open it again on the new input
+    emit inputsChanged();
+    say(QStringLiteral("Recording from: %1.").arg(inputNames().value(inputIndex())));
+}
+void AppController::setInputListening(bool on)
+{
+    if (on == listening) return;
+    listening = on;
+    updateInput();
+    emit inputsChanged();
 }
 
 // ---------------- takes ----------------
