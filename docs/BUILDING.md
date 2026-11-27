@@ -179,8 +179,13 @@ The same three commands as on Pop!_OS, run inside the container. Then load it as
 4. The metronome, your own audio files and the dropout counter all work as before.
 5. Both themes, Touch mode, Xorg and Wayland.
 
-Known limits for now: one style (rock); one Drummer region covering the whole song;
-audio files do not follow the tempo.
+   - **Sections**: press **+ Sections** in the Drummer editor, then, with the playhead where a new part starts,
+     **Split here**. Each section has its own name on a strip above the timeline (◀ ▶ beside the name step through
+     Intro, Verse, Chorus, Bridge...) and its own Feel pad position, and the drummer plays a fill into each new
+     section. **Join** joins the section at the playhead back to the one before.
+   - On the **Swirly** kit the percussion button becomes **Brush stir**: the circular brush sweep on the snare.
+
+Known limits for now: one style (rock; hip-hop and pop are being auditioned); audio files do not follow the tempo.
 
 ## Doubles (a second take kept in time with the lead)
 
@@ -230,6 +235,8 @@ MusicBrew yet: marking single phrases for Pull.
 **EQ** (Airwindows EQ): *Low cut* rolls off everything below the frequency shown (Off at the bottom of its
 travel; for a voice try 80 to 100 Hz). *Low* is below about 200 Hz, *Mid* the body of the sound, *High* above about
 4 kHz, each up to 12 dB either way. *Output* is a level trim. With everything centred it changes nothing.
+**De-ess** turns down harsh "s" and "t" sounds only while they happen (above about 4.5 kHz); the lamp beside it
+flickers when it is working. Off at zero. Turn it up until the esses stop poking out, then stop: too much gives a lisp.
 
 **Compressor** (Airwindows Pressure4): *Squeeze* is how hard, *Speed* how fast it lets go, *Output* a level trim.
 The loudness is matched before and after, so more Squeeze makes the track denser, not louder. The meter shows the
@@ -237,7 +244,8 @@ gain reduction; a few dB on the loud lines is plenty for a vocal.
 
 **SpaceBrew** in the rack gives one track a reverb and echo of its own. ◀ ▶ step through the same 27 spaces as the
 mixer's Space display, with your note about each; *Reverb* is how much. **Echo** switches on the delay: *Time*,
-*Repeats*, *Echo* (its level) and **Ping-pong**. This is separate from the *Space* knob in the mixer, which sends
+*Repeats*, *Echo* (its level) and **Ping-pong**. **Sync** sets the echo to a beat of the song
+(Free, 1/16, 1/8, dotted 1/8, 1/4, dotted 1/4 or 1/2) and it then follows the tempo. This is separate from the *Space* knob in the mixer, which sends
 the track to the one reverb every track shares; use either or both. Each SpaceBrew in the rack uses about 16 MB.
 
 **VoxBrew**, the harmonizer:
@@ -259,8 +267,14 @@ the track to the one reverb every track shares; use either or both. Each SpaceBr
 3. Press Space or the record button to stop. The take becomes a region. It also ends by itself at the end of the song. **Ctrl+Z** undoes it.
 
 - **Where to start:** click the ruler to move the playhead first; the take starts there.
-- **Which input:** MusicBrew records from the system's default input. Choose it in your system sound settings
-  (or `pavucontrol`, or Helvum / qpwgraph to patch a specific input to "MusicBrew input").
+- **Which input:** the gear (Settings) has **Record from**: step through the system default and every input
+  PipeWire offers. While Settings is open, the bar under it shows that input's level without recording, so you
+  can set the gain on your interface (aim for peaks around three quarters of the bar).
+- **Takes:** record over the same spot again and the new take sits on top of the old one instead of beside it. The
+  clip shows "take 2/3" with ◀ ▶ to switch which take plays; the others are kept, silent, until you delete them.
+- **Punch in:** drag along the ruler to mark a range (it is labelled PUNCH), then press record. Playback
+  starts one bar before the range, recording happens only inside it, and it stops by itself just after. The punch
+  becomes a new take over that range. Double-click the ruler to clear it.
 - **Hearing yourself:** MusicBrew does not play the input back (that would add delay). Use your interface's direct
   monitoring, or take one headphone off.
 - **Timing:** the take is moved earlier by the delays PipeWire reports plus one buffer, so it lines up with what you
@@ -325,6 +339,9 @@ Press the mixer button (the three faders beside the metronome) or **X**.
   The saturator is a tube stage (Airwindows Tube2), chosen for its warmth and air.
 - **What "Analog" is:** every channel runs through an Airwindows Console8 channel and the mix through the Console8
   bus, which is what gives the glue as tracks add up; ToTape8 is the tape. All by Chris Johnson (MIT).
+- **Loud** (master): a knob that pushes the finished mix into a clean clipper (Airwindows ClipOnly2) so it comes
+  out louder without going over. The lamp beside it lights when peaks are being shaved; if it is lit all the time,
+  back it off. At zero it does nothing. Exports go through it too.
 - Mixer settings are saved with the song.
 
 Listen for: flip **Analog** off and on with a full mix playing; raise the master Tape to hear it thicken; turn a
@@ -343,6 +360,14 @@ Click the song name under "MusicBrew" (top left), or press Ctrl+S or Ctrl+O:
   or send it to someone, copy that folder. `build/musicbrew path/to/Song.musicbrew` opens one from anywhere.
 - Saved: tempo, metronome, every track's name, level, mute and solo, audio regions, and for a Drummer the drummer and
   groove, Feel pad, Time, Swing, Fills, percussion and kit piece levels.
+
+**Undo and redo:** Ctrl+Z undoes and Ctrl+Shift+Z redoes almost everything: moving, trimming, splitting and
+deleting clips, fades, knobs and faders (one drag is one step), adding and removing tracks and effects, drummer
+changes, tempo and key. 100 steps are kept while the song is open.
+
+**Autosave:** every 30 seconds a recovery copy of unsaved work is written. If MusicBrew or the computer goes down,
+the next start opens that copy and says when it was kept; save it to keep it. Saving or closing normally
+removes the copy.
 
 To delete a saved song, open the song menu and click the **×** on its row, then click it again to confirm. It goes
 to the system wastebasket. The song that is open cannot be deleted.
