@@ -1510,8 +1510,12 @@ void AppController::withKits(QStringList ids, std::function<void()> then)
         std::string error;
         std::map<QString, std::shared_ptr<const musicbrew::DrumKit>> loaded;
         for (const QString& id : missing)
-            if (auto k = musicbrew::DrumKit::load(std::vector<std::string> { dir.filePath(id).toStdString(), dir.filePath("percussion").toStdString() }, rate, error))
+        {
+            // Each kit loads with the hand percussion; the brush kit brings its own instead, the stir of the brush on the snare.
+            const QString extra = dir.exists(id + QStringLiteral("-stir")) ? id + QStringLiteral("-stir") : QStringLiteral("percussion");
+            if (auto k = musicbrew::DrumKit::load(std::vector<std::string> { dir.filePath(id).toStdString(), dir.filePath(extra).toStdString() }, rate, error))
                 loaded[id] = k;
+        }
         QMetaObject::invokeMethod(this, [this, loaded, missing, error, then] {
             loading = false; emit busyChanged();
             if (loaded.size() != (size_t) missing.size()) { say(QStringLiteral("Could not load the drum kit: %1").arg(QString::fromStdString(error))); return; }
@@ -2205,6 +2209,7 @@ void AppController::setDrumPercussion(bool on)
 QString AppController::percussionOf(const musicbrew::Track& t) const
 {
     if (!library || t.groove < 0) return QStringLiteral("Percussion");
+    if (t.kitId == "swirly") return QStringLiteral("Brush stir");
     QString p = QString::fromStdString(library->drummers[(size_t) library->grooves[(size_t) t.groove].drummer].percussion);
     return p.isEmpty() ? QStringLiteral("Percussion") : p.left(1).toUpper() + p.mid(1);
 }

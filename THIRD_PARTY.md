@@ -12,7 +12,7 @@ MusicBrew is meant to stay closed-source-capable, so everything here is permissi
 | TuneBrew engine (`engines/tune-brew/src/TuneEngine.hpp` and the headers it includes) | git submodule | Adin Walls | Adin's own; used here under his own terms |
 | Signalsmith Stretch and Signalsmith Linear (time-stretching for lining up vocal doubles) | `vendor/signalsmith/`, unmodified, from signalsmith-stretch commit 88061fd and linear 0.6.6 | Geraint Luff / Signalsmith Audio Ltd | MIT (`vendor/signalsmith/LICENSE-stretch.txt`, `LICENSE-linear.txt`) |
 | Big Rusty Drums | `resources/kits/big-rusty/` | Karoryfer Samples | CC0 1.0 |
-| Swirly Drums | `resources/kits/swirly/` (licence file included) | Karoryfer Samples | CC0 1.0 |
+| Swirly Drums, and its brush stir | `resources/kits/swirly/`, `resources/kits/swirly-stir/` (licence files included) | Karoryfer Samples | CC0 1.0 |
 | Unruly Drums | `resources/kits/unruly/` (licence file included) | Karoryfer Samples | CC0 1.0 |
 | MuldjordKit 3.0 | `resources/kits/muldjord/` (its README included) | Lars Muldjord, drumgizmo.org | CC BY 4.0. Credit required: "Drum samples provided by DrumGizmo.org", also on music released with it |
 | DRSKit 2.1 | `resources/kits/drs/` (its README included) | Deva and Lars Muldjord with DRSDrums, drumgizmo.org | CC BY 4.0. Credit required, as above |

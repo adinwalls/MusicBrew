@@ -1,0 +1,8 @@
+name Brush stir
+source Karoryfer Samples, Swirly Drums 1.104
+licence CC0 1.0
+piece shaker_down pan 0 gain 0.19 lead 0.06 velocity linear
+piece shaker_up pan 0 gain 0.19 lead 0.06 velocity linear
+piece cabasa_soft pan 0 gain 0.19 lead 0.06 velocity linear
+piece cabasa_hard pan 0 gain 0.19 lead 0.06 velocity linear
+piece tambourine pan 0 gain 0.19 lead 0.06 velocity linear
