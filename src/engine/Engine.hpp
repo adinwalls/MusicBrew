@@ -97,7 +97,7 @@ struct TrackRT
     std::shared_ptr<const DrumKit> kit;      // drum tracks only
     std::shared_ptr<DrumShared> drums;
     std::vector<HitRT> hits;                 // sorted by start
-    std::shared_ptr<Insert> chain[6];        // the track's effects in the order the sound passes through them
+    std::shared_ptr<Insert> chain[7];        // the track's effects in the order the sound passes through them
 };
 
 struct Snapshot

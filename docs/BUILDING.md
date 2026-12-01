@@ -204,9 +204,9 @@ takes a few seconds; the pointer shows it is busy). There is no pitch matching t
 
 ## Effects: the rack
 
-Select an audio track and the **Effects** rack appears under the timeline. It has six slots, and the sound passes
+Select an audio track and the **Effects** rack appears under the timeline. It has seven slots, and the sound passes
 through them from top to bottom: **LevelBrew** (vocal rider), **TuneBrew** (pitch correction), **VoxBrew**
-(harmonizer), **EQ**, **Compressor**, **SpaceBrew** (reverb and echo). Click a
+(harmonizer), **AmpBrew** (guitar amp), **EQ**, **Compressor**, **SpaceBrew** (reverb and echo). Click a
 **+** slot to add that effect; click a slot to show its controls; the lamp switches it off and on; × removes it.
 After pulling this version, run `git submodule update --init --recursive` once (LevelBrew and TuneBrew are linked repositories).
 
@@ -231,6 +231,20 @@ voice follows the raw pitch and steps from note to note on slides and wide vibra
 *Keep it human* knobs are bypassed while it is on. The display shows the note it is pulling to and how far off it was sung. Its delay (about 49 ms) is made
 up automatically. The start of each note is not corrected: the engine needs a moment to find the pitch. Not in
 MusicBrew yet: marking single phrases for Pull.
+
+**AmpBrew** (first version, to be tuned by ear) is two small valve amps played at once, in a tweed cabinet: a
+small guitar amp on the left and a small bass amp on the right, the bass amp trailing the guitar amp so the two
+pull against each other. Plug the guitar straight into the interface, add AmpBrew to the track and press **IN**
+on the track to play through it.
+
+- *Drive*: how hard both amps are pushed, from just breaking up to flat out. The loudness is held roughly level,
+  so it adds grit, not volume. The bar on the grille cloth shows how hard the amps are working.
+- *Blend*: 0 is the guitar amp alone, 100 the bass amp alone, 50 both in full.
+- *Tension*: how far the bass amp trails, 0 to 150 ms (it starts at 60, a slapback).
+- *Tone*: darker or brighter speakers. *Width*: 100 puts one amp on each side, 0 both in the middle.
+- *Level*: output trim.
+
+Both amps are MusicBrew's own code (no captured or sampled amplifiers). It comes before the EQ and compressor.
 
 **EQ** (Airwindows EQ): *Low cut* rolls off everything below the frequency shown (Off at the bottom of its
 travel; for a voice try 80 to 100 Hz). *Low* is below about 200 Hz, *Mid* the body of the sound, *High* above about

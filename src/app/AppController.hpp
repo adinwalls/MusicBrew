@@ -6,6 +6,7 @@
 #include "../engine/VoxInsert.hpp"
 #include "Dropbox.hpp"
 #include "../engine/TrackEffects.hpp"
+#include "../engine/Amp.hpp"
 #include <QObject>
 #include <QString>
 #include <QStringList>
@@ -40,6 +41,7 @@ class AppController : public QObject
     Q_PROPERTY(QVariantMap levelCurve READ levelCurve NOTIFY effectChanged)   // LevelBrew's picture: {seconds, level[], ride[]}
     Q_PROPERTY(QString tuneReadout READ tuneReadout NOTIFY tick)              // the note TuneBrew is pulling to, and how far off it was sung
     Q_PROPERTY(double rideDb READ rideDb NOTIFY tick)                         // what LevelBrew is doing right now
+    Q_PROPERTY(double ampHeat READ ampHeat NOTIFY tick)                       // how hard AmpBrew is being pushed, 0 to 1
     Q_PROPERTY(double compDb READ compDb NOTIFY tick)                         // the compressor's gain reduction            // what is being sung and what the voices sing
     // The mixer's master section.
     Q_PROPERTY(bool analog READ analog WRITE setAnalog NOTIFY mixerChanged)
@@ -128,6 +130,7 @@ public:
     QString tuneReadout() const;
     double rideDb() const { return rideNow; }
     double compDb() const { return compNow; }
+    double ampHeat() const { return heatNow; }
     int recordState() const { return engine.isCountingIn() ? 1 : (engine.isRecording() || (taking && engine.isRecordArmed())) ? 2 : 0; }
     double inputLevel() const { return inLevel; }
     int recordTrack() const { return taking ? takeTrack : -1; }
@@ -382,7 +385,7 @@ private:
     {
         musicbrew::Track track;
         float gain, pan, send, tape, drive; bool mute, solo;
-        struct Fx { bool enabled = true; std::vector<float> params; } fx[6];
+        struct Fx { bool enabled = true; std::vector<float> params; } fx[7];
         std::vector<float> kitGain; std::vector<bool> kitMute;
     };
     struct UndoState
@@ -410,7 +413,7 @@ private:
     QString leadNameOf(const musicbrew::Track& t) const;
     QString alignNote;
     void feedRiders();              // gives each LevelBrew its track's audio when that audio has changed
-    double rideNow = 0.0, compNow = 0.0;
+    double rideNow = 0.0, compNow = 0.0, heatNow = 0.0;
     const musicbrew::Track* effectTrack() const { return const_cast<AppController*>(this)->effectTrack(); }
     musicbrew::VoxInsert* vox() const;
     void setTrackValue(int index, const char* key, double v, std::atomic<float> musicbrew::TrackShared::* field, double lo);

@@ -24,7 +24,7 @@ Rectangle {
         for (var i = 0; i < rackList.length; ++i) if (rackList[i].present) return rackList[i].type;
         return "";
     }
-    readonly property var slotColours: ({ levelbrew: ["#2f8f6a", "#1c5a43"], tunebrew: ["#8a5fd0", "#5a3a96"], spacebrew: ["#2f9aa8", "#1b616b"], eq: ["#b8a23a", "#7a6a1e"], voxbrew: ["#3F7FD6", "#2c5fa8"], compressor: ["#c9772f", "#8a4a16"] })
+    readonly property var slotColours: ({ levelbrew: ["#2f8f6a", "#1c5a43"], tunebrew: ["#8a5fd0", "#5a3a96"], spacebrew: ["#2f9aa8", "#1b616b"], eq: ["#b8a23a", "#7a6a1e"], voxbrew: ["#3F7FD6", "#2c5fa8"], compressor: ["#c9772f", "#8a4a16"], amp: ["#b5483a", "#74261d"] })
     Rectangle { width: parent.width; height: 1; color: Theme.border }
     Rectangle { y: 1; width: parent.width; height: 1; color: Theme.dark ? "#14ffffff" : "#90ffffff" }
 
@@ -151,12 +151,12 @@ Rectangle {
             id: rack
             width: Math.round(140 * Math.min(root.u, 1.1)); spacing: 2
             Repeater {
-                model: 6
+                model: 7
                 Rectangle {
                     id: slotBox
                     readonly property var e: root.rackList[index] || ({ type: "", name: "", role: "", present: false, enabled: false })
                     readonly property var tint: root.slotColours[e.type] || ["#555555", "#333333"]
-                    width: rack.width; height: Math.floor((cols.height - 13) / 6); radius: Math.min(Theme.radius, 8)
+                    width: rack.width; height: Math.floor((cols.height - 15) / 7); radius: Math.min(Theme.radius, 8)
                     color: "transparent"
                     border.width: e.present ? (root.open === e.type ? 2 : 1) : 1
                     border.color: e.present && root.open === e.type ? Theme.accent : Theme.border
@@ -375,6 +375,55 @@ Rectangle {
             }
         }
 
+        // ---------------- AmpBrew's panel: a tweed cabinet, the control plate on the left and the grille cloth on the right ----------------
+        Item {
+            visible: root.open === "amp"
+            width: cols.width - rack.width - cols.spacing; height: parent.height
+            opacity: root.slot("amp").enabled ? 1 : 0.45
+            Rectangle {
+                id: cabinet
+                width: Math.min(parent.width, ampRow.width + 68 + Math.round(330 * Math.min(root.u, 1.1))); height: parent.height
+                color: "#8a5a26"; border.width: 1; border.color: "#2a1808"; clip: true
+                Image { anchors { fill: parent; margins: 1 } source: "qrc:/MusicBrew/textures/tweed.png"; fillMode: Image.Tile }
+                // the cabinet's rounded edges catch the light at the top and fall away at the bottom
+                Rectangle { anchors { fill: parent; margins: 1 } gradient: Gradient { GradientStop { position: 0; color: "#38fff2cc" } GradientStop { position: 0.12; color: "#00000000" } GradientStop { position: 0.85; color: "#00000000" } GradientStop { position: 1; color: "#66200c00" } } }
+                Row {
+                    anchors { fill: parent; margins: 16 } spacing: 14
+                    Rectangle {      // the control plate
+                        width: ampRow.width + 22; height: parent.height; radius: 5
+                        border.width: 1; border.color: "#1c1008"
+                        gradient: Gradient { GradientStop { position: 0; color: Theme.dark ? "#2e2018" : "#F1EBDA" } GradientStop { position: 1; color: Theme.dark ? "#1c130d" : "#DDD5C0" } }
+                        Heading { x: 11; y: 7; text: "AMPBREW" }
+                        Row {
+                            id: ampRow; x: 11; anchors { top: parent.top; topMargin: 26 } spacing: 2
+                            K { fxType: "amp"; k: 0; tint: "#FF6A4D" } K { fxType: "amp"; k: 1 } K { fxType: "amp"; k: 2; tint: "#E0A72E" }
+                            K { fxType: "amp"; k: 3 } K { fxType: "amp"; k: 4 } K { fxType: "amp"; k: 5; tint: "#3FA9D6" }
+                        }
+                    }
+                    Rectangle {      // the grille cloth
+                        width: parent.width - ampRow.width - 22 - parent.spacing; height: parent.height; radius: 3 // grille
+                        color: "#5a4030"; border.width: 1; border.color: "#1c1008"; clip: true
+                        Image { anchors { fill: parent; margins: 1 } source: "qrc:/MusicBrew/textures/grille.png"; fillMode: Image.Tile }
+                        Rectangle { anchors { fill: parent; margins: 1 } gradient: Gradient { GradientStop { position: 0; color: "#55000000" } GradientStop { position: 0.15; color: "#00000000" } GradientStop { position: 1; color: "#22000000" } } }
+                        Column {
+                            anchors { left: parent.left; right: parent.right; margins: 12; verticalCenter: parent.verticalCenter } spacing: 7
+                            Rectangle {
+                                width: parent.width; height: Math.round(16 * root.u); radius: 4; color: "#1a110b"; border.width: 1; border.color: "#000000"
+                                Accessible.role: Accessible.ProgressBar; Accessible.name: "How hard the amps are pushed: " + Math.round(App.ampHeat * 100) + " percent"
+                                Rectangle {
+                                    x: 2; anchors.verticalCenter: parent.verticalCenter
+                                    height: parent.height - 4; radius: 3; width: (parent.width - 4) * Math.max(0, Math.min(1, App.ampHeat))
+                                    color: App.ampHeat > 0.75 ? "#FF5A4D" : App.ampHeat > 0.5 ? "#FF8A3D" : App.ampHeat > 0.25 ? "#E0A72E" : "#58D68D"
+                                }
+                            }
+                            Text { width: parent.width; wrapMode: Text.WordWrap; color: "#F3E6C8"; font.family: Theme.uiFont; font.pixelSize: 10
+                                text: "Left: a small guitar amp. Right: a small bass amp, which trails by Tension. Blend at 0 is the guitar amp alone, at 100 the bass amp alone. The bar shows how hard they are pushed; Drive adds grit, not loudness." }
+                        }
+                    }
+                }
+            }
+        }
+
         // ---------------- the compressor's panel ----------------
         Row {
             visible: root.open === "compressor"
@@ -478,7 +527,7 @@ Rectangle {
         Text {
             visible: root.open === ""
             width: cols.width - rack.width - cols.spacing; height: parent.height; verticalAlignment: Text.AlignVCenter; horizontalAlignment: Text.AlignHCenter; wrapMode: Text.WordWrap
-            text: "No effects on this track yet. Add one from the rack on the left.\nThe sound passes through them from top to bottom: LevelBrew evens out the take, TuneBrew tunes it, VoxBrew adds harmonies, the EQ shapes its tone, the compressor holds it steady, SpaceBrew adds its own reverb and echo."
+            text: "No effects on this track yet. Add one from the rack on the left.\nThe sound passes through them from top to bottom: LevelBrew evens out the take, TuneBrew tunes it, VoxBrew adds harmonies, AmpBrew is the guitar amp, the EQ shapes its tone, the compressor holds it steady, SpaceBrew adds its own reverb and echo."
             color: Theme.subText; font.family: Theme.uiFont; font.pixelSize: 13
         }
     }

@@ -61,10 +61,11 @@ struct Track
     double loudness = 0.5, complexity = 0.5;
     // With sections, where the Feel pad sits in each one (same order as Session::sections; missing ones use the above).
     std::vector<std::pair<double, double>> sectionFeel;
-    // The track's effects. The sound passes through them in this order: rider, pitch correction, harmonizer, EQ, compressor, reverb and echo.
+    // The track's effects. The sound passes through them in this order: rider, pitch correction, harmonizer, amp, EQ, compressor, reverb and echo.
     std::shared_ptr<Insert> level;    // LevelBrew
     std::shared_ptr<Insert> tune;     // TuneBrew
     std::shared_ptr<Insert> insert;   // VoxBrew
+    std::shared_ptr<Insert> amp;      // AmpBrew
     std::shared_ptr<Insert> eq;       // the EQ
     std::shared_ptr<Insert> comp;     // the compressor
     std::shared_ptr<Insert> space;    // SpaceBrew on this track alone (the Space knob is the shared one)
@@ -104,7 +105,7 @@ struct Session
         {
             TrackRT rt;
             rt.shared = t.shared;
-            rt.chain[0] = t.level; rt.chain[1] = t.tune; rt.chain[2] = t.insert; rt.chain[3] = t.eq; rt.chain[4] = t.comp; rt.chain[5] = t.space;
+            rt.chain[0] = t.level; rt.chain[1] = t.tune; rt.chain[2] = t.insert; rt.chain[3] = t.amp; rt.chain[4] = t.eq; rt.chain[5] = t.comp; rt.chain[6] = t.space;
             for (const auto& r : t.regions)
             {
                 if (r.muted) continue;

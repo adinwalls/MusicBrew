@@ -5,6 +5,7 @@
 #include "../src/engine/Tempo.hpp"
 #include "../src/engine/TrackEffects.hpp"
 #include "../src/engine/Align.hpp"
+#include "../src/engine/Amp.hpp"
 #include <sndfile.h>
 #include <cstdio>
 #include <map>
@@ -906,6 +907,53 @@ int main()
         check(part(full, true) < part(off, true) - 7.0 && part(half, true) < part(off, true) - 3.0 && part(half, true) > part(full, true) + 1.5, "turning De-ess up brings the s down, further the higher it goes");
         check(std::fabs(part(full, false) - part(off, false)) < 0.3, "the sung part of the voice is left alone (within 0.3 dB)");
         check(meter < -6.0f, "its meter shows how far the s was turned down");
+    }
+
+    {   // ---- AmpBrew: two amps, one trailing the other ----
+        const int n = (int) (4 * sr);
+        std::vector<float> dry((size_t) n);
+        for (int i = 0; i < n; ++i)      // a struck chord every half second, at the level of a guitar plugged straight in
+        {
+            const double tt = (double) i / sr, since = std::fmod(tt, 0.5);
+            dry[(size_t) i] = tt < 0.5 ? 0.0f : (float) (0.12 * std::exp(-since * 5.0) * (std::sin(2 * M_PI * 110.0 * tt) + 0.7 * std::sin(2 * M_PI * 164.8 * tt) + 0.5 * std::sin(2 * M_PI * 220.0 * tt)));
+        }
+        struct Out { std::vector<float> l, r; };
+        auto run = [&](float drive, float blend, float tension, float width)
+        {
+            AmpInsert amp(sr);
+            amp.setParam(AmpInsert::pDrive, drive); amp.setParam(AmpInsert::pBlend, blend); amp.setParam(AmpInsert::pTension, tension); amp.setParam(AmpInsert::pWidth, width);
+            Out o { dry, dry };
+            for (int at = 0; at < n; at += 256) amp.process(o.l.data() + at, o.r.data() + at, std::min(256, n - at));
+            return o;
+        };
+        auto loud = [&](const std::vector<float>& x) { double e = 0.0; for (int i = (int) sr; i < n; ++i) e += (double) x[(size_t) i] * x[(size_t) i]; return 10.0 * std::log10(e / (n - sr) + 1e-20); };
+        auto crest = [&](const std::vector<float>& x) { double p = 0.0; for (int i = (int) sr; i < n; ++i) p = std::max(p, (double) std::fabs(x[(size_t) i])); return 20.0 * std::log10(p + 1e-20) - loud(x); };
+        auto below = [&](const std::vector<float>& x, double hz)      // how much of the sound is under this frequency, in dB
+        {
+            const double k = 1.0 - std::exp(-2 * M_PI * hz / sr); double a = 0.0, b = 0.0, e = 0.0, all = 0.0;
+            for (int i = (int) sr; i < n; ++i) { a += k * (x[(size_t) i] - a); b += k * (a - b); e += b * b; all += (double) x[(size_t) i] * x[(size_t) i]; }
+            return 10.0 * std::log10(e / all + 1e-20);
+        };
+        auto onset = [&](const std::vector<float>& x) { for (int i = 0; i < n; ++i) if (std::fabs(x[(size_t) i]) > 0.01f) return i; return n; };
+        const Out soft = run(20, 50, 0, 0), hard = run(90, 50, 0, 0);
+        bool finite = true; for (float v : hard.l) finite = finite && std::isfinite(v);
+        check(finite, "AmpBrew flat out stays finite");
+        std::printf("      loudness at Drive 20: %.1f dB, at 90: %.1f dB\n", loud(soft.l), loud(hard.l));
+        check(std::fabs(loud(soft.l) - loud(hard.l)) < 4.0, "Drive adds grit, not loudness (within 4 dB from 20 to 90; the dry signal rises 28 dB over that travel)");
+        check(crest(hard.l) < crest(soft.l) - 3.0, "more Drive squashes the notes harder");
+        const Out guitar = run(65, 0, 0, 0), bass = run(65, 100, 0, 0);
+        std::printf("      under 150 Hz: bass amp %.1f dB, guitar amp %.1f dB of the whole\n", below(bass.l, 150.0), below(guitar.l, 150.0));
+        check(below(bass.l, 150.0) > below(guitar.l, 150.0) + 3.0, "the bass amp carries more bottom than the guitar amp");
+        const Out apart = run(65, 50, 60, 100);
+        const int gap = onset(apart.r) - onset(apart.l);
+        check(std::abs(gap - (int) (0.060 * sr)) < (int) (0.004 * sr), "at full Width the bass amp is on the right and trails by Tension");
+        const Out mono = run(65, 50, 60, 0);
+        double diff = 0.0; for (int i = 0; i < n; ++i) diff = std::max(diff, (double) std::fabs(mono.l[(size_t) i] - mono.r[(size_t) i]));
+        check(diff < 1e-6, "at Width 0 both amps sit in the middle");
+        AmpInsert quiet(sr); std::vector<float> zl((size_t) sr, 0.0f), zr = zl;
+        for (int at = 0; at + 256 <= (int) sr; at += 256) quiet.process(zl.data() + at, zr.data() + at, 256);
+        double hum = 0.0; for (float v : zl) hum = std::max(hum, (double) std::fabs(v));
+        check(hum < 1e-6, "silence in, silence out");
     }
 
     {   // ---- the compressor: denser, not louder ----
