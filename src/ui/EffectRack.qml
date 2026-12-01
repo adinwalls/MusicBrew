@@ -387,15 +387,31 @@ Rectangle {
                 Image { anchors { fill: parent; margins: 1 } source: "qrc:/MusicBrew/textures/tweed.png"; fillMode: Image.Tile }
                 // the cabinet's rounded edges catch the light at the top and fall away at the bottom
                 Rectangle { anchors { fill: parent; margins: 1 } gradient: Gradient { GradientStop { position: 0; color: "#38fff2cc" } GradientStop { position: 0.12; color: "#00000000" } GradientStop { position: 0.85; color: "#00000000" } GradientStop { position: 1; color: "#66200c00" } } }
+                // the nameplate: a chromed badge of the 1950s kind, with our own name in our own lettering
+                Rectangle {
+                    id: badge
+                    anchors.horizontalCenter: parent.horizontalCenter; y: 6
+                    width: badgeName.width + 34; height: 26; radius: 7
+                    border.width: 1; border.color: "#3a3a3a"
+                    gradient: Gradient { GradientStop { position: 0; color: "#f4f4f2" } GradientStop { position: 0.45; color: "#b9bbbd" } GradientStop { position: 0.55; color: "#8c8f93" } GradientStop { position: 1; color: "#dcdcda" } }
+                    Accessible.role: Accessible.StaticText; Accessible.name: "AmpBrew"
+                    Rectangle {
+                        anchors { fill: parent; margins: 3 } radius: 4; color: "#141414"; border.width: 1; border.color: "#55000000"
+                        Column {
+                            anchors.centerIn: parent; spacing: -2
+                            Text { id: badgeName; text: "AMPBREW"; color: "#ecece8"; font.family: Theme.uiFont; font.pixelSize: 12; font.bold: true; font.letterSpacing: 3 }
+                            Text { anchors.horizontalCenter: parent.horizontalCenter; text: "TWIN VALVE AMPLIFIER"; color: "#b9bbbd"; font.family: Theme.uiFont; font.pixelSize: 5; font.letterSpacing: 1.2 }
+                        }
+                    }
+                }
                 Row {
-                    anchors { fill: parent; margins: 16 } spacing: 14
+                    anchors { fill: parent; leftMargin: 16; rightMargin: 16; bottomMargin: 14; topMargin: 38 } spacing: 14
                     Rectangle {      // the control plate
                         width: ampRow.width + 22; height: parent.height; radius: 5
                         border.width: 1; border.color: "#1c1008"
                         gradient: Gradient { GradientStop { position: 0; color: Theme.dark ? "#2e2018" : "#F1EBDA" } GradientStop { position: 1; color: Theme.dark ? "#1c130d" : "#DDD5C0" } }
-                        Heading { x: 11; y: 7; text: "AMPBREW" }
                         Row {
-                            id: ampRow; x: 11; anchors { top: parent.top; topMargin: 26 } spacing: 2
+                            id: ampRow; x: 11; anchors.verticalCenter: parent.verticalCenter; spacing: 2
                             K { fxType: "amp"; k: 0; tint: "#FF6A4D" } K { fxType: "amp"; k: 1 } K { fxType: "amp"; k: 2; tint: "#E0A72E" }
                             K { fxType: "amp"; k: 3 } K { fxType: "amp"; k: 4 } K { fxType: "amp"; k: 5; tint: "#3FA9D6" }
                         }
