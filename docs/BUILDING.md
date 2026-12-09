@@ -1,5 +1,8 @@
 # Building and running MusicBrew
 
+**Just want to use MusicBrew?** Install the `.deb` from the Releases page: see the [README](../README.md).
+This page is for building it from source. Making a release is in [RELEASING.md](RELEASING.md).
+
 Tested on Ubuntu 24.04, the base of Pop!_OS 24.04 (Qt 6.4, PipeWire 1.0). Sections 1 to 3 are for Pop!_OS and
 Ubuntu; for the Ayaneo or any other Bazzite machine, go to [Bazzite](#bazzite-ayaneo-and-other-handhelds).
 
@@ -185,7 +188,11 @@ The same three commands as on Pop!_OS, run inside the container. Then load it as
      section. **Join** joins the section at the playhead back to the one before.
    - On the **Swirly** kit the percussion button becomes **Brush stir**: the circular brush sweep on the snare.
 
-Known limits for now: one style (rock; hip-hop and pop are being auditioned); audio files do not follow the tempo.
+   - **Styles**: rock, plus 35 hip-hop and 15 pop grooves. They are in the **Mood** filter as *Hip-hop slow jam*,
+     *Hip-hop head nod*, *Hip-hop bounce*, *Hip-hop double time*, *Pop ballad* and *Pop upbeat*. The hip-hop ones
+     were chosen for the **808** kit. (These 50 were picked without an audition and are open to change.)
+
+Known limits for now: audio files do not follow the tempo.
 
 ## Doubles (a second take kept in time with the lead)
 

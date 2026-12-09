@@ -23,6 +23,15 @@
 #include <map>
 #include <thread>
 
+// Where the kits, grooves and demo live: beside an installed program (/usr/bin/musicbrew finds /usr/share/musicbrew),
+// or in the source folder when run straight from a build.
+static QDir sharedFolder(const char* name, const char* inSource)
+{
+    const QDir installed(QCoreApplication::applicationDirPath() + QStringLiteral("/../share/musicbrew/") + QLatin1String(name));
+    return installed.exists() ? installed : QDir(QString::fromUtf8(inSource));
+}
+
+
 AppController::AppController(bool startAudio, QObject* parent) : QObject(parent)
 {
     // Dropbox: songs go up when saved and come down when they have changed elsewhere.
@@ -56,7 +65,8 @@ AppController::AppController(bool startAudio, QObject* parent) : QObject(parent)
     engine.setMasterStrip(musicbrew::makeMasterStrip(48000.0, musicbrew::Engine::kMaxBlock));   // console bus, tape and the Space reverb
     {
         std::string error;
-        library = musicbrew::DrummerLibrary::load(QDir(QStringLiteral(MB_DRUMMER_DIR)).filePath("rock.txt").toStdString(), error);
+        const QDir grooves = sharedFolder("drummer", MB_DRUMMER_DIR);
+        library = musicbrew::DrummerLibrary::loadAll({ grooves.filePath("rock.txt").toStdString(), grooves.filePath("hiphop.txt").toStdString(), grooves.filePath("pop.txt").toStdString() }, error);
         if (!library) say(QStringLiteral("The Drummer could not load its grooves: %1").arg(QString::fromStdString(error)));
     }
     sessionChanged();
@@ -1512,7 +1522,7 @@ void AppController::withKits(QStringList ids, std::function<void()> then)
     if (loading) return;
     loading = true; emit busyChanged();
     say(QStringLiteral("Loading the drum kit…"));
-    const QDir dir(QStringLiteral(MB_KITS_DIR));
+    const QDir dir = sharedFolder("kits", MB_KITS_DIR);
     const double rate = engine.sampleRate();
     if (loader.joinable()) loader.join();
     // Decoding a kit takes a few seconds, so it happens off the interface thread.
@@ -2182,9 +2192,11 @@ void AppController::pickGroove(int index)
     remember();
     auto* t = drummerTrack();
     if (!t || index < 0 || index >= (int) library->grooves.size() || index == t->groove) return;
+    const bool intoHipHop = library->grooves[(size_t) index].style == "hiphop" && library->grooves[(size_t) t->groove].style != "hiphop";
     t->groove = index;
     perform(*t);
     emit drummerChanged();
+    if (intoHipHop && t->kitId != "808") say(QStringLiteral("A hip-hop groove. These were chosen for the 808 kit: step the kit chooser beside Kit pieces to 808."));
 }
 
 void AppController::setDrumPad(double loudness, double complexity)
@@ -2255,6 +2267,14 @@ void AppController::setDrumTime(int v)
     t->style.time = v; perform(*t); emit drummerChanged();
 }
 
+QString AppController::grooveStyle() const
+{
+    const int g = groove();
+    if (g < 0 || !library) return QString();
+    const std::string& s = library->grooves[(size_t) g].style;
+    return s == "hiphop" ? QStringLiteral("hip-hop") : QString::fromStdString(s);
+}
+
 QString AppController::grooveTitle() const
 {
     const int g = groove();
@@ -2306,7 +2326,7 @@ void AppController::setKitMute(int track, int channel, bool on)
 void AppController::loadStemsDemo()
 {
     session.tracks.clear();
-    const QDir dir(QStringLiteral(MB_DEMO_DIR));
+    const QDir dir = sharedFolder("demo", MB_DEMO_DIR);
     const char* parts[][2] = { { "drums_kick.flac", "Kick" }, { "drums_snare.flac", "Snare" }, { "drums_hihat.flac", "Hi-hat" }, { "drums_toms.flac", "Toms" } };
     int ok = 0;
     for (const auto& p : parts)

@@ -56,7 +56,7 @@ Rectangle {
                 }
             }
         }
-            text: "Bars 1–16 · rock"; color: Theme.subText; font.family: Theme.uiFont; font.pixelSize: 12
+            text: "Bars 1–16 · " + App.grooveStyle; color: Theme.subText; font.family: Theme.uiFont; font.pixelSize: 12
         }
         Rectangle {   // the mood filter: a small dropdown instead of a panel of its own
             id: moodButton

@@ -1,5 +1,7 @@
 cmake_minimum_required(VERSION 3.21)
-project(MusicBrew VERSION 0.0.1 LANGUAGES CXX)
+# The version of a release comes from its tag (the release workflow passes it in); a build from source says 0.1.0.
+set(MB_RELEASE_VERSION "0.1.0" CACHE STRING "The version number this build reports and is packaged as")
+project(MusicBrew VERSION ${MB_RELEASE_VERSION} LANGUAGES CXX)
 
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -90,3 +92,29 @@ qt_add_executable(dropbox-test tests/dropbox_test.cpp src/app/Dropbox.cpp src/ap
 set_target_properties(dropbox-test PROPERTIES AUTOMOC ON)
 target_link_libraries(dropbox-test PRIVATE Qt6::Core Qt6::Gui Qt6::Network)
 add_test(NAME dropbox COMMAND ${CMAKE_SOURCE_DIR}/tests/dropbox_test.sh ${CMAKE_BINARY_DIR})
+
+# ---- Installing and packaging (see docs/RELEASING.md) ----
+# "cmake --install" lays the program out the way Linux expects; "cpack" in the build folder wraps that into a .deb.
+include(GNUInstallDirs)
+install(TARGETS musicbrew RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR})
+install(DIRECTORY resources/kits resources/drummer resources/demo DESTINATION ${CMAKE_INSTALL_DATADIR}/musicbrew)
+install(FILES packaging/musicbrew.desktop DESTINATION ${CMAKE_INSTALL_DATADIR}/applications)
+foreach(size 48 64 128 256 512)
+    install(FILES packaging/icons/musicbrew-${size}.png DESTINATION ${CMAKE_INSTALL_DATADIR}/icons/hicolor/${size}x${size}/apps RENAME musicbrew.png)
+endforeach()
+install(FILES THIRD_PARTY.md packaging/copyright DESTINATION ${CMAKE_INSTALL_DATADIR}/doc/musicbrew)
+
+set(CPACK_GENERATOR DEB)
+set(CPACK_PACKAGE_NAME musicbrew)
+set(CPACK_PACKAGE_VERSION ${PROJECT_VERSION})
+set(CPACK_PACKAGE_CONTACT "Adin Walls")
+set(CPACK_PACKAGE_DESCRIPTION_SUMMARY "A recording studio that is fun to use")
+set(CPACK_PACKAGE_DESCRIPTION "MusicBrew records and mixes songs: audio tracks, a Drummer, vocal tuning and harmonies, a guitar amp, and an analog-style mixer.")
+set(CPACK_PACKAGING_INSTALL_PREFIX /usr)
+set(CPACK_DEBIAN_FILE_NAME DEB-DEFAULT)
+set(CPACK_DEBIAN_PACKAGE_SECTION sound)
+set(CPACK_DEBIAN_PACKAGE_SHLIBDEPS ON)      # works out the libraries it needs from the program itself
+# What that cannot see: the pieces Qt loads while running, and PipeWire itself.
+set(CPACK_DEBIAN_PACKAGE_DEPENDS "qml6-module-qtquick, qml6-module-qtquick-window, qml6-module-qtquick-shapes, qml6-module-qtqml-workerscript, qt6-qpa-plugins, qt6-wayland, pipewire")
+set(CPACK_STRIP_FILES ON)
+include(CPack)

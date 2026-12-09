@@ -1,15 +1,104 @@
+<p align="center"><img src="packaging/icons/musicbrew-128.png" alt="" width="96"></p>
+
 # MusicBrew
 
-GarageBand-style DAW for Pop!_OS, with an intuitive Drummer and an analog-style sound engine. See [docs/DESIGN.md](docs/DESIGN.md).
+**A recording studio that is fun to use.** Record your voice and instruments, add a drummer who plays like a
+real person, tune and harmonise vocals, plug your guitar into a vintage amp, and mix it all on a warm,
+analog-style desk. Simple enough to start a song in a minute; deep enough to finish it.
 
-## Status
+![MusicBrew with a Drummer track](docs/screenshots/drummer.png)
 
-Milestone M0 (app skeleton) is in: a Qt 6 window in both themes, a transport and metronome running through PipeWire. See [docs/BUILDING.md](docs/BUILDING.md) to build and run it.
+> **MusicBrew is for Pop!_OS 24.04 only, for now.** We are keeping it to one system on purpose, so every
+> tester has the same experience and every problem gets found and fixed quickly. Other systems will come later.
+>
+> **It is an early test version.** Things will change, and some things will break. Save often, and tell us what you find.
 
-**Updating an existing copy** (the middle command fetches SpaceBrew and VoxBrew, which are linked repositories):
+## Install
+
+You need a computer running **Pop!_OS 24.04**.
+
+1. **Download.** Go to [Releases](../../releases/latest) and download the file ending in `.deb`
+   (for example `musicbrew_0.1.0_amd64.deb`).
+2. **Install.** Open your Downloads folder and double-click the file, then press **Install**.
+3. **Open.** Press the Super key, type **MusicBrew**, and press Enter.
+
+That's it.
+
+<details>
+<summary>Double-clicking did nothing?</summary>
+
+Open the **Terminal** app, paste this line, and press Enter. It asks for your password.
 
 ```bash
-git pull
-git submodule update --init --recursive
-cmake --build build
+sudo apt install ~/Downloads/musicbrew_*.deb
 ```
+</details>
+
+**To update:** download the newest `.deb` from [Releases](../../releases/latest) and install it the same way.
+Your songs are not touched.
+
+**To remove:** open Terminal and run `sudo apt remove musicbrew`. Your songs stay in your Music folder.
+
+## Your first song in five minutes
+
+1. Open MusicBrew and press **Add a Drummer**. Press **Space** to play. Drag the dot on the **Feel** pad:
+   up is louder, right is busier.
+2. Plug in a microphone or guitar. Press the red **Record** button, wait for the count-in, and play.
+   Press **Space** to stop.
+3. Click your new track. The **Effects** rack appears underneath: click a **+** to add tuning, harmonies,
+   a guitar amp, EQ, compression or reverb.
+4. Press **X** for the mixer. Set the levels, add some **Space**.
+5. Click the song name (top left) to **save**, or **Export mix** to make a file you can share.
+
+**Use headphones** while recording, so the drums are not picked up by your microphone.
+
+## What's inside
+
+| | |
+|---|---|
+| **Drummer** | Eight drummers and more than 260 grooves played by real people, in rock, hip-hop and pop. One pad sets how loud and how busy. Seven kits, from big rock drums to brushes to an 808. Song sections, each with its own feel and a fill into the next. |
+| **Recording** | Count-in, takes stacked on one clip, punch in over a mistake, and a choice of input with a level bar. |
+| **Editing** | Move, trim, split, copy and fade clips. Snap to the beat. Undo and redo for nearly everything. |
+| **Vocals** | **TuneBrew** tunes a voice with one knob, from gentle to robot. **VoxBrew** adds harmonies in key. **LevelBrew** evens out a take. **Doubles** line a second take up with the lead. |
+| **Guitar** | **AmpBrew**: two small valve amps side by side, a guitar amp and a bass amp, in a tweed cabinet. |
+| **Mixing** | EQ with a de-esser, a compressor, **SpaceBrew** reverb and echo, and an analog-style desk with tape, a tube Drive and a Loud knob on the master. |
+| **Songs** | Finds the tempo and key of a track you drop in. Autosave, with recovery after a crash. Export the mix or every track. Optional Dropbox sync. |
+
+![AmpBrew in the effects rack](docs/screenshots/ampbrew.png)
+
+## Handy keys
+
+| Key | What it does |
+|---|---|
+| **Space** | Play and stop |
+| **R** | Record |
+| **X** | Mixer |
+| **M** | Metronome |
+| **S** | Split the clip at the playhead |
+| **Ctrl+Z** / **Ctrl+Shift+Z** | Undo / redo |
+| **Ctrl+S** | Save |
+| **Ctrl+E** | Export the mix |
+| **+** / **−** | Zoom in and out |
+
+## Where things are kept
+
+- **Your songs:** the `MusicBrew` folder inside your **Music** folder. Each song is one folder ending in
+  `.musicbrew`, with all its audio inside. To back a song up or send it to someone, copy that folder.
+- **Deleted songs** go to the wastebasket, not away for good.
+
+## Found a problem?
+
+Please tell us. The most useful report says: what you did, what you expected, what happened instead, and the
+version number (gear icon, then **About and credits**). Open an [issue](../../issues) or message Adin directly.
+
+## Credits
+
+MusicBrew stands on the generous work of others, listed in full under the gear icon, **About and credits**,
+and in [THIRD_PARTY.md](THIRD_PARTY.md).
+
+If you release music made with the **Muldjord** or **DRS** drum kits, their licence asks you to include this
+line in your credits: *Drum samples provided by DrumGizmo.org*.
+
+---
+
+<sub>For developers: [building from source](docs/BUILDING.md) · [making a release](docs/RELEASING.md) · [design notes](docs/DESIGN.md)</sub>

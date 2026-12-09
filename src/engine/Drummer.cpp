@@ -9,12 +9,16 @@
 namespace musicbrew
 {
 
-std::shared_ptr<const DrummerLibrary> DrummerLibrary::load(const std::string& path, std::string& error)
+bool DrummerLibrary::readInto(DrummerLibrary& out, const std::string& path, std::string& error)
 {
     std::ifstream f(path);
-    if (!f) { error = "Could not open " + path; return nullptr; }
-    auto lib = std::make_shared<DrummerLibrary>();
+    if (!f) { error = "Could not open " + path; return false; }
+    DrummerLibrary* lib = &out;
     std::vector<Hit>* target = nullptr;
+    std::vector<Hit> spare;               // a second fill for a drummer who already has one
+    std::string style;
+    int who = -1;                          // the drummer the lines belong to
+    const size_t groovesBefore = lib->grooves.size();
     int lineNo = 0;
     for (std::string line; std::getline(f, line);)
     {
@@ -25,41 +29,65 @@ std::shared_ptr<const DrummerLibrary> DrummerLibrary::load(const std::string& pa
         auto rest = [&] { std::string r; std::getline(in >> std::ws, r); return r; };
         if (key == "h")
         {
-            if (target == nullptr) { error = "A hit before any drummer or groove, line " + std::to_string(lineNo); return nullptr; }
+            if (target == nullptr) { error = "A hit before any drummer or groove, line " + std::to_string(lineNo); return false; }
             Hit h; std::string piece, flags;
             in >> h.beat >> piece >> h.rel >> h.cxMin >> flags;
             const int p = pieceFromName(piece);
-            if (in.fail() || p < 0) { error = "Unreadable hit on line " + std::to_string(lineNo); return nullptr; }
+            if (in.fail() || p < 0) { error = "Unreadable hit on line " + std::to_string(lineNo); return false; }
             h.piece = (uint8_t) p;
             h.backbeat = flags.find('b') != std::string::npos;
             h.keeperOnOne = flags.find('k') != std::string::npos;
             target->push_back(h);
         }
-        else if (key == "style") lib->style = rest();
+        else if (key == "style") { style = rest(); if (lib->style.empty()) lib->style = style; }
         else if (key == "drummer")
         {
             Drummer d; in >> d.id; d.name = rest();
-            lib->drummers.push_back(d);
+            who = -1;
+            for (size_t i = 0; i < lib->drummers.size(); ++i) if (lib->drummers[i].id == d.id) who = (int) i;
+            if (who < 0) { lib->drummers.push_back(d); who = (int) lib->drummers.size() - 1; }
             target = nullptr;
         }
-        else if (key == "about" && !lib->drummers.empty()) lib->drummers.back().about = rest();
-        else if (key == "percussion" && !lib->drummers.empty()) lib->drummers.back().percussion = rest();
-        else if (key == "fill" && !lib->drummers.empty()) target = &lib->drummers.back().fill;
-        else if (key == "groove" && !lib->drummers.empty())
+        else if (key == "about" && who >= 0) { if (lib->drummers[(size_t) who].about.empty()) lib->drummers[(size_t) who].about = rest(); }
+        else if (key == "percussion" && who >= 0) { if (lib->drummers[(size_t) who].percussion.empty()) lib->drummers[(size_t) who].percussion = rest(); }
+        else if (key == "fill" && who >= 0) { spare.clear(); target = lib->drummers[(size_t) who].fill.empty() ? &lib->drummers[(size_t) who].fill : &spare; }
+        else if (key == "groove" && who >= 0)
         {
             Groove g; in >> g.id >> g.bpm;
-            g.drummer = (int) lib->drummers.size() - 1;
-            lib->drummers.back().grooves.push_back((int) lib->grooves.size());
+            g.drummer = who; g.style = style;
+            lib->drummers[(size_t) who].grooves.push_back((int) lib->grooves.size());
             lib->grooves.push_back(g);
             target = &lib->grooves.back().hits;
         }
-        else if (key == "mood" && !lib->grooves.empty()) lib->grooves.back().mood = rest();
+        else if (key == "mood" && lib->grooves.size() > groovesBefore) lib->grooves.back().mood = rest();
     }
-    if (lib->grooves.empty()) { error = "No grooves in " + path; return nullptr; }
+    if (lib->grooves.size() == groovesBefore) { error = "No grooves in " + path; return false; }
+    return true;
+}
+
+void DrummerLibrary::countMoods()
+{
+    moods.clear();
     std::map<std::string, int> count;
-    for (const auto& g : lib->grooves) if (!g.mood.empty()) ++count[g.mood];
-    for (const auto& [m, n] : count) lib->moods.push_back(m);
-    std::stable_sort(lib->moods.begin(), lib->moods.end(), [&](const std::string& a, const std::string& b) { return count[a] > count[b]; });
+    for (const auto& g : grooves) if (!g.mood.empty()) ++count[g.mood];
+    for (const auto& [m, n] : count) moods.push_back(m);
+    std::stable_sort(moods.begin(), moods.end(), [&](const std::string& a, const std::string& b) { return count[a] > count[b]; });
+}
+
+std::shared_ptr<const DrummerLibrary> DrummerLibrary::load(const std::string& path, std::string& error)
+{
+    return loadAll({ path }, error);
+}
+
+std::shared_ptr<const DrummerLibrary> DrummerLibrary::loadAll(const std::vector<std::string>& paths, std::string& error)
+{
+    auto lib = std::make_shared<DrummerLibrary>();
+    for (size_t i = 0; i < paths.size(); ++i)
+    {
+        std::string why;
+        if (!readInto(*lib, paths[i], why) && i == 0) { error = why; return nullptr; }
+    }
+    lib->countMoods();
     return lib;
 }
 

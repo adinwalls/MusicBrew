@@ -104,6 +104,7 @@ class AppController : public QObject
     Q_PROPERTY(bool drumPercussion READ drumPercussion WRITE setDrumPercussion NOTIFY drummerChanged)
     Q_PROPERTY(QString percussionName READ percussionName NOTIFY drummerChanged)
     Q_PROPERTY(QString grooveTitle READ grooveTitle NOTIFY drummerChanged)
+    Q_PROPERTY(QString grooveStyle READ grooveStyle NOTIFY drummerChanged)   // "rock", "hip-hop" or "pop"
     Q_PROPERTY(QStringList kitNames READ kitNames CONSTANT)                 // the kits a Drummer can play
     Q_PROPERTY(int drumKit READ drumKit WRITE setDrumKit NOTIFY drummerChanged)
     Q_PROPERTY(double drumFills READ drumFills WRITE setDrumFills NOTIFY drummerChanged)
@@ -201,6 +202,7 @@ public:
     void setDrumPercussion(bool on);
     QString percussionName() const;   // "Shaker", "Cabasa" or "Tambourine" for the selected Drummer track
     QString grooveTitle() const;
+    QString grooveStyle() const;
     QStringList kitNames() const;
     int drumKit() const;
     void setDrumKit(int index);

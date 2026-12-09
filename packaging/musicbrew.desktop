@@ -1,0 +1,11 @@
+[Desktop Entry]
+Type=Application
+Name=MusicBrew
+GenericName=Recording Studio
+Comment=Record and mix songs
+Exec=musicbrew %f
+Icon=musicbrew
+Terminal=false
+Categories=AudioVideo;Audio;Music;
+Keywords=music;record;daw;studio;drums;guitar;vocals;
+StartupWMClass=musicbrew

@@ -909,6 +909,28 @@ int main()
         check(meter < -6.0f, "its meter shows how far the s was turned down");
     }
 
+    {   // ---- the Drummer's three styles load as one library ----
+        std::string why;
+        const std::string dir = std::string(MB_SOURCE_DIR) + "/resources/drummer/";
+        auto rock = DrummerLibrary::load(dir + "rock.txt", why);
+        auto all = DrummerLibrary::loadAll({ dir + "rock.txt", dir + "hiphop.txt", dir + "pop.txt" }, why);
+        check(rock && all, "rock, hip-hop and pop load together");
+        if (rock && all)
+        {
+            int hip = 0, pop = 0, empty = 0; bool same = true;
+            for (const auto& g : all->grooves) { hip += g.style == "hiphop"; pop += g.style == "pop"; empty += g.style != "rock" && (g.hits.empty() || g.mood.empty()); }
+            for (size_t i = 0; i < rock->grooves.size(); ++i) same = same && all->grooves[i].id == rock->grooves[i].id && all->grooves[i].drummer == rock->grooves[i].drummer;
+            std::printf("      hip-hop %d, pop %d, incomplete %d\n", hip, pop, empty);
+            check(hip == 35 && pop == 15 && empty == 0, "35 hip-hop and 15 pop grooves, each with hits and a mood");
+            check(all->drummers.size() == rock->drummers.size() && same, "no new drummer cards, and every rock groove keeps its place (saved songs still open)");
+            bool fills = true; for (size_t i = 0; i < rock->drummers.size(); ++i) fills = fills && all->drummers[i].fill.size() == rock->drummers[i].fill.size();
+            check(fills, "each drummer keeps their own fill");
+            int g = -1; for (size_t i = 0; i < all->grooves.size(); ++i) if (all->grooves[i].style == "hiphop" && g < 0) g = (int) i;
+            const auto pattern = all->perform(g, 0.6, 0.6, 16);
+            check(pattern && pattern->hits.size() > 100, "a hip-hop groove plays 16 bars");
+        }
+    }
+
     {   // ---- AmpBrew: two amps, one trailing the other ----
         const int n = (int) (4 * sr);
         std::vector<float> dry((size_t) n);
