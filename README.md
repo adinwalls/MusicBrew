@@ -8,17 +8,17 @@ analog-style desk. Simple enough to start a song in a minute; deep enough to fin
 
 ![MusicBrew with a Drummer track](docs/screenshots/drummer.png)
 
-> **MusicBrew is for Pop!_OS 24.04 only, for now.** We are keeping it to one system on purpose, so every
+> **MusicBrew is for Pop!_OS only (26.04 and 24.04), for now.** We are keeping it to one system on purpose, so every
 > tester has the same experience and every problem gets found and fixed quickly. Other systems will come later.
 >
 > **It is an early test version.** Things will change, and some things will break. Save often, and tell us what you find.
 
 ## Install
 
-You need a computer running **Pop!_OS 24.04**.
+You need a computer running **Pop!_OS 26.04 or 24.04**. Not sure which? Open **Settings** > **System** > **About**.
 
-1. **Download.** Go to [Releases](../../releases/latest) and download the file ending in `.deb`
-   (for example `musicbrew_0.1.0_amd64.deb`).
+1. **Download.** Go to [Releases](../../releases/latest) and download the `.deb` file with your Pop!_OS version
+   in its name (for example `musicbrew_0.1.1_pop-os-26.04_amd64.deb`). The other one will refuse to install.
 2. **Install.** Open your Downloads folder and double-click the file, then press **Install**.
 3. **Open.** Press the Super key, type **MusicBrew**, and press Enter.
 
