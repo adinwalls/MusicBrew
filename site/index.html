@@ -82,7 +82,7 @@ summary::before{content:"";flex:none;width:10px;height:10px;border-radius:50%;ba
 summary .one{font-weight:400;font-size:15px;color:var(--sub);display:block}
 summary .chev{margin-left:auto;flex:none;width:12px;height:12px;border-right:2px solid var(--sub);border-bottom:2px solid var(--sub);transform:rotate(45deg);transition:transform .2s}
 details[open] summary .chev{transform:rotate(-135deg)}
-.body{display:grid;grid-template-columns:1.25fr 1fr;gap:20px;padding:4px 16px 18px;align-items:start}
+.body{display:grid;grid-template-columns:1fr 1.5fr;gap:20px;padding:4px 16px 18px;align-items:start}
 .body p{margin:0 0 10px;font-size:16px}
 .body ul{margin:0;padding-left:18px;color:var(--sub);font-size:15px}
 .media{border-radius:calc(var(--r) - 2px);overflow:hidden;border:1px solid var(--line);background:#0b1512}
@@ -98,6 +98,7 @@ details[open] summary .chev{transform:rotate(-135deg)}
 .follow h2{font-size:30px;margin:6px 0 8px}
 .follow p{max-width:52ch;margin:0 auto 18px;color:var(--sub)}
 .follow .cta{justify-content:center}
+.follow .mail{margin:16px auto 0;font-size:15px}.follow .mail span{color:var(--fg);font-family:var(--mono);user-select:all}
 footer{padding:24px 0 48px;border-top:1px solid var(--line);color:var(--sub);font-size:14px}
 footer p{margin:0 0 6px;max-width:80ch}
 @media (prefers-reduced-motion:reduce){*{transition:none!important;scroll-behavior:auto!important}}
@@ -116,9 +117,9 @@ footer p{margin:0 0 6px;max-width:80ch}
 
 <main>
 <section class="hero">
-  <p class="eyebrow">A DAW for Linux · work in progress</p>
+  <p class="eyebrow">A recording studio for Pop!_OS · early test version</p>
   <h1>The music studio I have always wanted, built one brew at a time.</h1>
-  <p class="lede">Open it, pick a drummer, press record. Warm analog sound on every channel, a wood-and-copper interface, and a band that plays along. I'm building it in the open, and you're invited.</p>
+  <p class="lede">Open it, pick a drummer, press record. Tune and harmonise your vocals, plug your guitar into a valve amp, and mix it on a warm, analog-style desk. I'm building it in the open, and you're invited.</p>
   <div class="cta">
     <a class="btn" href="#follow">Follow the journey</a>
     <a class="btn ghost" href="#now">See what works today</a>
@@ -143,7 +144,7 @@ footer p{margin:0 0 6px;max-width:80ch}
 
 <section class="feat" id="now" aria-labelledby="now-h">
   <h2 id="now-h">Working today <span class="tag now">In the app</span></h2>
-  <p class="sub">Tap any point to see it. Pictures are design renders of the app; real screenshots are on the way.</p>
+  <p class="sub">Tap any point to see it. Screenshots are from the current test build (0.1.2).</p>
   <div class="tools"><button type="button" data-toggle="#now">Expand all</button></div>
   <ul class="list">
 
@@ -151,61 +152,92 @@ footer p{margin:0 0 6px;max-width:80ch}
       <summary><span>The Drummer<span class="one">Pick a drummer, hit play, get a real-feeling drum part.</span></span><i class="chev"></i></summary>
       <div class="body">
         <div>
-          <p>Eight drummers, each built from a real player's groove. One pad does the steering: left to right is simple to busy, bottom to top is soft to loud, and the drummer keeps their own style as you move.</p>
-          <ul><li>Moods, grooves, swing, half and double time, fills</li><li>Big Rusty Drums rock kit and an 808 electronic kit</li></ul>
+          <p>Eight drummers and more than 260 grooves played by real people, in rock, hip-hop and pop. One pad does the steering: left to right is simple to busy, bottom to top is soft to loud.</p>
+          <ul><li>Song sections, each with its own feel and a fill into the next</li><li>Moods, swing, half and double time</li></ul>
         </div>
-        <div class="media"><img data-art="media/04-drummer" src="media/04-drummer-dark.jpg" alt="The Drummer editor with the loud and busy pad" loading="lazy"></div>
+        <div class="media"><img data-art="media/app-drummer" src="media/app-drummer-dark.jpg" alt="The Drummer editor with a Verse and Chorus section and the Feel pad" loading="lazy"></div>
       </div>
     </details></li>
 
     <li><details>
-      <summary><span>Kit mixer and percussion<span class="one">Switch kit pieces on and off, add shaker, tambourine or cabasa.</span></span><i class="chev"></i></summary>
+      <summary><span>Seven kits and a kit mixer<span class="one">From big rock drums to brushes to an 808.</span></span><i class="chev"></i></summary>
       <div class="body">
         <div>
-          <p>Mute the snare, push the hi-hat, or let a shaker ride along. Every part of the kit is its own channel, so the drummer plays what the song needs and nothing more.</p>
+          <p>Swap the kit and the groove stays the same. Every kit piece is a switch with its own level, and each drummer brings their own shaker, tambourine or cabasa.</p>
         </div>
-        <div class="media"><img data-art="media/concept-kit-mixer" src="media/concept-kit-mixer-dark.jpg" alt="Concept art of the kit mixer with per-piece levels" loading="lazy"></div>
+        <div class="media"><img data-art="media/app-kit" src="media/app-kit-dark.jpg" alt="Kit pieces with level sliders and the kit chooser" loading="lazy"></div>
       </div>
     </details></li>
 
     <li><details>
-      <summary><span>Record and edit<span class="one">Record in the window, hear yourself through effects, fix it later.</span></span><i class="chev"></i></summary>
+      <summary><span>Record and edit<span class="one">Count-in, takes, punch in, and editing that stays out of your way.</span></span><i class="chev"></i></summary>
       <div class="body">
         <div>
-          <p>Record straight into a track while monitoring through your effects. Undo a bad take, then drag clips in time or onto another track, trim both edges without losing audio, and delete what you don't need. Full-length songs, saved and reopened, exported when you're done.</p>
+          <p>Pick your input and watch its level, record with a count-in, stack takes on one clip and punch in over a mistake. Then move, trim, split, copy and fade clips, snapped to the beat.</p>
+          <ul><li>Undo and redo for nearly everything</li><li>Zoom and scroll the timeline</li></ul>
         </div>
-        <div class="media"><img data-art="media/01-full-interface" src="media/01-full-interface-dark.jpg" alt="The MusicBrew timeline with drummer and audio tracks" loading="lazy"></div>
+        <div class="media"><img data-art="media/app-song" src="media/app-song-dark.jpg" alt="A song with guitar, bass, vocal and Drummer tracks" loading="lazy"></div>
       </div>
     </details></li>
 
     <li><details>
-      <summary><span>Tempo from a dropped file<span class="one">Drop in a song and the grid locks to its beat.</span></span><i class="chev"></i></summary>
+      <summary><span>Finds the tempo and key<span class="one">Drop in a track and the song lines up around it.</span></span><i class="chev"></i></summary>
       <div class="body">
         <div>
-          <p>Drop a long audio file on an empty song and MusicBrew works out the tempo and where the bars fall. The click, count-in, ruler and Drummer all follow, and clips snap to the grid (hold Shift to place freely).</p>
+          <p>Drop an audio file on an empty song and MusicBrew works out the tempo, the bar lines and the key. The click, the ruler and the Drummer follow, and the vocal tools tune to that key.</p>
         </div>
-        <div class="media"><img data-art="media/concept-tempo" src="media/concept-tempo-dark.jpg" alt="Concept art of a dropped song with detected bar lines" loading="lazy"></div>
+        <div class="media"><img data-art="media/app-tempo" src="media/app-tempo-dark.jpg" alt="The display showing the key and tempo found from a dropped track" loading="lazy"></div>
       </div>
     </details></li>
 
     <li><details>
-      <summary><span>Analog-style sound on every channel<span class="one">Warm and glued together before you touch a knob.</span></span><i class="chev"></i></summary>
+      <summary><span>Vocal tools<span class="one">Tune, harmonise and even out a voice.</span></span><i class="chev"></i></summary>
       <div class="body">
         <div>
-          <p>Every channel and the master carry console- and tape-inspired processing, with a Drive saturator you can turn up when you want grit. It is meant to sound finished by default.</p>
-          <ul><li>Built on open-source Airwindows DSP</li><li>Mixer screen with meters and tape reels</li></ul>
+          <p>TuneBrew tunes a voice with one knob, from gentle to robot. VoxBrew adds harmonies in the song's key. LevelBrew evens out a take. Doubles line a second take up with the lead.</p>
         </div>
-        <div class="media"><img data-art="media/concept-mixer" src="media/concept-mixer-dark.jpg" alt="Concept art of the mixer with Drive knobs and tape reels" loading="lazy"></div>
+        <div class="media"><img data-art="media/app-vocals" src="media/app-vocals-dark.jpg" alt="TuneBrew, LevelBrew and VoxBrew on a vocal track" loading="lazy"></div>
       </div>
     </details></li>
 
     <li><details>
-      <summary><span>Effect rack, reverb and vocal harmonies<span class="one">Built-in effects, including automatic harmonies for vocals.</span></span><i class="chev"></i></summary>
+      <summary><span>AmpBrew guitar and bass amp<span class="one">Two small valve amps side by side in a tweed cabinet.</span></span><i class="chev"></i></summary>
       <div class="body">
         <div>
-          <p>An effect rack lives in the app, with my own SpaceBrew delay and reverb (a set of rooms, plates and halls with friendly names) and VoxBrew, which adds automatic harmonies to a voice.</p>
+          <p>Plug in and play through it live. One side is a guitar amp, the other a bass amp, and Blend moves between them. Drive adds grit without adding loudness.</p>
         </div>
-        <div class="media"><img data-art="media/concept-rack" src="media/concept-rack-dark.jpg" alt="Concept art of the effect rack with SpaceBrew and VoxBrew" loading="lazy"></div>
+        <div class="media"><img data-art="media/app-amp" src="media/app-amp-dark.jpg" alt="AmpBrew in the effects rack on a guitar track" loading="lazy"></div>
+      </div>
+    </details></li>
+
+    <li><details>
+      <summary><span>An analog-style mixing desk<span class="one">Warm and glued together before you touch a knob.</span></span><i class="chev"></i></summary>
+      <div class="body">
+        <div>
+          <p>Every channel has console- and tape-inspired processing, a Drive, and a Space send. The master has tape reels, a tube Drive, VU meters and a Loud knob.</p>
+          <ul><li>Built on open-source Airwindows DSP</li></ul>
+        </div>
+        <div class="media"><img data-art="media/app-mixer" src="media/app-mixer-dark.jpg" alt="The mixer with channel strips, VU meters and tape reels" loading="lazy"></div>
+      </div>
+    </details></li>
+
+    <li><details>
+      <summary><span>Effects on every track<span class="one">EQ, compression, reverb and echo.</span></span><i class="chev"></i></summary>
+      <div class="body">
+        <div>
+          <p>An EQ with a de-esser, a compressor, and SpaceBrew, my own reverb and echo with rooms, plates and halls under friendly names. Each one says in plain words what it does.</p>
+        </div>
+        <div class="media"><img data-art="media/app-effects" src="media/app-effects-dark.jpg" alt="EQ, Compressor and SpaceBrew on a bass track" loading="lazy"></div>
+      </div>
+    </details></li>
+
+    <li><details>
+      <summary><span>Your songs are safe<span class="one">Autosave, recovery, export and optional Dropbox sync.</span></span><i class="chev"></i></summary>
+      <div class="body">
+        <div>
+          <p>MusicBrew saves as you work and brings a song back after a crash. Export the mix as one file, or every track as its own file to hand to someone else. Dropbox sync is there if you want it.</p>
+        </div>
+        <div class="media"><img data-art="media/app-menu" src="media/app-menu-dark.jpg" alt="The song menu with Save, Export mix and Export tracks" loading="lazy"></div>
       </div>
     </details></li>
 
@@ -215,7 +247,7 @@ footer p{margin:0 0 6px;max-width:80ch}
         <div>
           <p>Dark: riveted copper, bottle-green panels, amber glow. Light: blonde ash wood, ceramic white, orange accents. The wood and copper strips are cut from photographs of the real materials. Use the Theme button above to flip this page too.</p>
         </div>
-        <div class="media"><img src="media/00-overview-dark-and-light.jpg" alt="MusicBrew in its dark Copper Kettle and light Studio White themes" loading="lazy"></div>
+        <div class="media"><img src="media/app-themes.jpg" alt="MusicBrew split down the middle: Copper Kettle on the left, Studio White on the right" loading="lazy"></div>
       </div>
     </details></li>
   </ul>
@@ -239,10 +271,10 @@ footer p{margin:0 0 6px;max-width:80ch}
     </details></li>
 
     <li><details>
-      <summary><span>AI-built plugin chains<span class="one">Say what you're recording; watch a rack build itself.</span></span><i class="chev"></i></summary>
+      <summary><span>AI-built effect chains<span class="one">Say what you're recording; watch a rack build itself.</span></span><i class="chev"></i></summary>
       <div class="body">
         <div>
-          <p>Describe the sound, and the assistant assembles, explains and animates an effect chain on a console-style rack, using your own settings as the starting point. Every change is undoable.</p>
+          <p>Describe the sound, and the assistant assembles, explains and animates an effect chain from the tools above. Every change is undoable.</p>
           <span class="badge">Design preview, not built yet</span>
         </div>
         <div class="media"><img data-art="media/06-assistant" src="media/06-assistant-dark.jpg" alt="Design preview of the assistant panel" loading="lazy"></div>
@@ -250,17 +282,12 @@ footer p{margin:0 0 6px;max-width:80ch}
     </details></li>
 
     <li><details>
-      <summary><span>Guitar and bass amps<span class="one">Tone you can dial in with big brass knobs.</span></span><i class="chev"></i></summary>
+      <summary><span>A Drummer that follows you<span class="one">Lock the drums to your guitar, in more styles.</span></span><i class="chev"></i></summary>
       <div class="body">
-        <div><p>Amps, cabinets, pedals and a tuner, drawn in MusicBrew's own look, aimed at being light on CPU.</p></div>
-        <div class="media"><img data-art="media/concept-amp" src="media/concept-amp-dark.jpg" alt="Concept art of a guitar amp panel" loading="lazy"></div>
-      </div>
-    </details></li>
-
-    <li><details>
-      <summary><span>A smarter Drummer<span class="one">Follow your guitar, build sections, more styles.</span></span><i class="chev"></i></summary>
-      <div class="body">
-        <div><p>Lock kick and snare to a recorded track, add Intro/Verse/Chorus sections with fills into each change, and grow the roster of styles and drummers. Convert any Drummer part to editable MIDI.</p></div>
+        <div>
+          <p>Line kick and snare up with a recorded track, play busier when you do, grow the roster of styles and drummers, and turn any Drummer part into editable MIDI.</p>
+          <span class="badge">Concept art</span>
+        </div>
         <div class="media"><img data-art="media/concept-follow" src="media/concept-follow-dark.jpg" alt="Concept art of the Drummer following a guitar track" loading="lazy"></div>
       </div>
     </details></li>
@@ -268,23 +295,32 @@ footer p{margin:0 0 6px;max-width:80ch}
     <li><details>
       <summary><span>MIDI, piano roll and loops<span class="one">Write notes, play a keyboard, drag in loops that match your key.</span></span><i class="chev"></i></summary>
       <div class="body">
-        <div><p>MIDI tracks, a piano roll, a basic synth and sampler, the computer keyboard as a piano, and a loop browser that matches tempo and key.</p></div>
+        <div>
+          <p>MIDI tracks, a piano roll, a basic synth and sampler, the computer keyboard as a piano, and a loop browser that matches tempo and key.</p>
+          <span class="badge">Concept art</span>
+        </div>
         <div class="media"><img data-art="media/concept-piano" src="media/concept-piano-dark.jpg" alt="Concept art of the piano roll" loading="lazy"></div>
       </div>
     </details></li>
 
     <li><details>
-      <summary><span>Touch mode<span class="one">The same app, comfortable on a tablet or handheld.</span></span><i class="chev"></i></summary>
+      <summary><span>Touch mode, finished<span class="one">The same app, comfortable on a tablet or handheld.</span></span><i class="chev"></i></summary>
       <div class="body">
-        <div><p>Bigger targets, pinch-zoom timeline, on-screen keys and pads. Desktop never loses density or shortcuts; touch simply adapts it.</p></div>
-        <div class="media"><img data-art="media/concept-touch" src="media/concept-touch-dark.jpg" alt="Concept art of the touch layout" loading="lazy"></div>
+        <div>
+          <p>A first version is already in the app: one switch makes every control bigger. Still to come are pinch-zoom on the timeline, on-screen keys and pads, and layouts for small screens.</p>
+          <span class="badge">Screenshot of the first version</span>
+        </div>
+        <div class="media"><img data-art="media/app-touch" src="media/app-touch-dark.jpg" alt="The app with Touch switched on, showing larger controls" loading="lazy"></div>
       </div>
     </details></li>
 
     <li><details>
-      <summary><span>Plugins, automation and easy install<span class="one">Host LV2 and CLAP plugins, automate anything, install in one step.</span></span><i class="chev"></i></summary>
+      <summary><span>Plugins, automation and more systems<span class="one">Host LV2 and CLAP plugins, automate anything.</span></span><i class="chev"></i></summary>
       <div class="body">
-        <div><p>Open plugin support, automation lanes, templates and a first-run tutorial, then packaged builds (.deb and Flatpak) so installing is a click, not a compile.</p></div>
+        <div>
+          <p>Open plugin support, automation lanes, templates and a first-run tutorial. MusicBrew runs on Pop!_OS 26.04 and 24.04 for now; other Linux systems come later.</p>
+          <span class="badge">Concept art</span>
+        </div>
         <div class="media"><img data-art="media/concept-plugins" src="media/concept-plugins-dark.jpg" alt="Concept art of automation and the plugin list" loading="lazy"></div>
       </div>
     </details></li>
@@ -295,15 +331,15 @@ footer p{margin:0 0 6px;max-width:80ch}
   <h2>Come build it with me</h2>
   <p>I'll share progress, sounds and decisions as they happen, and I'd love to hear what you want from a DAW.</p>
   <div class="cta">
-    <!-- TODO Adin: replace # with your Patreon / mailing list / YouTube links -->
-    <a class="btn" href="#" id="follow-main">Follow on Patreon</a>
-    <a class="btn ghost" href="#">Get updates by email</a>
+    <a class="btn" href="https://www.patreon.com/c/adinwalls" target="_blank" rel="noopener">Follow on Patreon</a>
+    <a class="btn ghost" href="mailto:adin@adinwalls.com">Email me</a>
   </div>
+  <p class="mail">Or write to <span>adin@adinwalls.com</span></p>
 </section>
 </main>
 
 <footer>
-  <p>MusicBrew is an early work in progress for Linux (built and tested on Pop!_OS 24.04). Features marked Planned may change or never ship.</p>
+  <p>MusicBrew is an early test version for Pop!_OS 26.04 and 24.04. Features marked Planned may change or never ship.</p>
   <p>Analog-style processing is inspired by classic consoles and tape, and built on Airwindows (MIT) by Chris Johnson. Drum grooves are learned from the Groove MIDI Dataset (Google Magenta, CC BY 4.0); the Big Rusty Drums kit is by Karoryfer (CC0). Full list in THIRD_PARTY.md.</p>
 </footer>
 </div>
