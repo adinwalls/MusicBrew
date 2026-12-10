@@ -1,6 +1,10 @@
 # Building and running MusicBrew
 
-Tested on Ubuntu 24.04, the base of Pop!_OS 24.04 (Qt 6.4, PipeWire 1.0).
+**Just want to use MusicBrew?** Install the `.deb` from the Releases page: see the [README](../README.md).
+This page is for building it from source. Making a release is in [RELEASING.md](RELEASING.md).
+
+Tested on Ubuntu 24.04, the base of Pop!_OS 24.04 (Qt 6.4, PipeWire 1.0). Sections 1 to 3 are for Pop!_OS and
+Ubuntu; for the Ayaneo or any other Bazzite machine, go to [Bazzite](#bazzite-ayaneo-and-other-handhelds).
 
 ## 1. Install what it needs (once)
 
@@ -30,7 +34,8 @@ git submodule update --init --recursive
 cmake --build build
 ```
 
-The middle command fetches SpaceBrew and VoxBrew, which live in their own repositories and are linked into this one.
+The middle command fetches SpaceBrew, VoxBrew, LevelBrew and TuneBrew, which live in their own repositories and are
+linked into this one.
 If you forget it, the build stops and prints the command to run.
 
 ## 3. Run
@@ -44,12 +49,114 @@ build/musicbrew song.wav take.flac  # or open your own audio files, one track ea
 You can also drag audio files (WAV, FLAC, OGG, AIFF, MP3) from the file manager onto the window,
 or press **Add a Drummer** on the empty screen (the kit takes a few seconds to load the first time).
 
-Keys: **Space** play / stop, **Return** back to the start, **M** metronome, **R** arm record (no recording yet).
+Keys: **Space** play / stop, **Return** back to the start, **M** metronome, **R** record, **X** mixer.
 
 Other options: `--theme light` or `--theme dark`, `--touch`, `--no-audio`, `--play`,
 `--screenshot file.png`, `--quit-after 5000`.
 
 To force a display type: `QT_QPA_PLATFORM=wayland build/musicbrew` or `QT_QPA_PLATFORM=xcb build/musicbrew`.
+
+## Bazzite (Ayaneo and other handhelds)
+
+Bazzite's system is read-only, so nothing is installed onto it. MusicBrew is built and run inside a **Distrobox**: a
+small Fedora container that shares your home folder, screen and sound with the system. Distrobox comes with Bazzite.
+Do all of this in **Desktop Mode**, in a terminal (Ptyxis or Konsole).
+
+*Not yet tested on a Bazzite machine: these steps were written from Bazzite's and Fedora's documentation. Tell me
+the exact message if any step fails.*
+
+### Build (once)
+
+1. Make the container and step inside it. The first time takes a few minutes while it downloads Fedora.
+
+   ```bash
+   distrobox create --name musicbrew --image registry.fedoraproject.org/fedora:latest --yes
+   distrobox enter musicbrew
+   ```
+
+   The prompt changes to show `musicbrew`. Everything in steps 2 to 4 is typed inside it.
+
+2. Install what the build needs (inside the container; this does not touch Bazzite itself):
+
+   ```bash
+   sudo dnf install -y git gcc-c++ cmake ninja-build pkgconf-pkg-config \
+     qt6-qtbase-devel qt6-qtdeclarative-devel qt6-qtwayland \
+     pipewire-devel libsndfile-devel libsamplerate-devel
+   ```
+
+3. Sign in to GitHub (the repository is private). Still inside the container:
+
+   ```bash
+   sudo dnf install -y gh
+   gh auth login
+   ```
+
+   Choose **GitHub.com**, **HTTPS**, **Yes** (authenticate Git), **Login with a web browser**. It shows a code:
+   open `github.com/login/device` on any device where you are signed in to GitHub, type the code and approve.
+   You only do this once. (If `git clone` ever asks for a username, press Ctrl+C and do this step.)
+
+4. Get the code and build it. It lands in `MusicBrew` in your home folder.
+
+   ```bash
+   cd ~
+   git clone --recursive https://github.com/adinwalls/MusicBrew.git
+   cd MusicBrew
+   cmake -S . -B build -G Ninja
+   cmake --build build
+   ```
+
+5. Leave the container with `exit`.
+
+### Load (run it)
+
+From a normal terminal (outside the container):
+
+```bash
+distrobox enter musicbrew -- ~/MusicBrew/build/musicbrew --touch
+```
+
+`--touch` starts in the Touch profile; leave it off for mouse and keyboard. Add `--demo` to start with a Drummer.
+
+To get an icon in the application menu instead of typing that, run this once (outside the container):
+
+```bash
+mkdir -p ~/.local/share/applications
+cat > ~/.local/share/applications/musicbrew.desktop <<EOF
+[Desktop Entry]
+Type=Application
+Name=MusicBrew
+Comment=Make a song
+Exec=distrobox enter musicbrew -- $HOME/MusicBrew/build/musicbrew --touch
+Terminal=false
+Categories=AudioVideo;Audio;
+EOF
+```
+
+MusicBrew then appears in the menu under Multimedia. To start it from **Game Mode**, find MusicBrew in the menu in
+Desktop Mode, right-click it and choose **Add to Steam**; it then shows under Non-Steam games.
+
+### Update
+
+```bash
+distrobox enter musicbrew
+cd ~/MusicBrew
+git pull
+git submodule update --init --recursive
+cmake --build build
+exit
+```
+
+The same three commands as on Pop!_OS, run inside the container. Then load it as above.
+
+### If something goes wrong on Bazzite
+
+- **No sound, or "Audio off" in the corner:** MusicBrew uses the system's PipeWire through the container. Check that
+  sound works in another app, then start MusicBrew again. Choose the output and input in the system's sound settings.
+- **The window does not appear:** try `distrobox enter musicbrew -- env QT_QPA_PLATFORM=xcb ~/MusicBrew/build/musicbrew`.
+- **`dnf` cannot find a package:** Fedora may have renamed it. Send me the line and I will correct this page.
+- **Start again from scratch:** `distrobox rm musicbrew --force` removes the container (your `MusicBrew` folder and
+  your songs in `~/Music/MusicBrew` stay), then repeat *Build*.
+- **Songs** are saved in `~/Music/MusicBrew`, the same place as on Pop!_OS, so a song folder copied between machines opens on either.
 
 ## What to check (milestone M3: the Drummer)
 
@@ -63,7 +170,10 @@ To force a display type: `QT_QPA_PLATFORM=wayland build/musicbrew` or `QT_QPA_PL
      played up to a full shuffle. **Fills**: none, short (last two beats), a full bar, or a fill every 4 bars instead of 8.
    - **Kit pieces**: Kick, Snare, Hi-hat, Toms, Cymbals and the drummer's own percussion (Shaker, Tambourine or
      Cabasa), each a button to switch it on or off with its level slider above (double-click resets).
-     The ◀ ▶ chooser beside the heading swaps the kit: **Big Rusty** (acoustic) or **808** (electronic). The
+     The ◀ ▶ chooser beside the heading swaps the kit: **Big Rusty** (big 1980s rock kit), **Virtuosity** (natural jazz kit, sticks), **Swirly** (small kit played with brushes), **Unruly** (rough and
+     lo-fi), **Muldjord** (rock and metal), **DRS** (handmade kit, jazz to rock) or **808** (electronic). All are
+     matched in loudness. *Muldjord and DRS come from DrumGizmo.org under a licence that asks for a credit: if you
+     release music made with either, include "Drum samples provided by DrumGizmo.org" in its credits.* The
      groove stays the same, and the choice is saved with the song.
    - **Now playing** shows the drummer and groove; ◀ ▶ step through the grooves.
    - **Mood** (top right): your audition names as a filter across all drummers; ◀ ▶ then step only through that mood.
@@ -72,13 +182,94 @@ To force a display type: `QT_QPA_PLATFORM=wayland build/musicbrew` or `QT_QPA_PL
 4. The metronome, your own audio files and the dropout counter all work as before.
 5. Both themes, Touch mode, Xorg and Wayland.
 
-Known limits for now: one style (rock); one Drummer region covering the whole song;
-audio files do not follow the tempo.
+   - **Sections**: press **+ Sections** in the Drummer editor, then, with the playhead where a new part starts,
+     **Split here**. Each section has its own name on a strip above the timeline (◀ ▶ beside the name step through
+     Intro, Verse, Chorus, Bridge...) and its own Feel pad position, and the drummer plays a fill into each new
+     section. **Join** joins the section at the playhead back to the one before.
+   - On the **Swirly** kit the percussion button becomes **Brush stir**: the circular brush sweep on the snare.
 
-## Effects: VoxBrew
+   - **Styles**: rock, plus 35 hip-hop and 15 pop grooves. They are in the **Mood** filter as *Hip-hop slow jam*,
+     *Hip-hop head nod*, *Hip-hop bounce*, *Hip-hop double time*, *Pop ballad* and *Pop upbeat*. The hip-hop ones
+     were chosen for the **808** kit. (These 50 were picked without an audition and are open to change.)
 
-Select an audio track and the **Effects** rack appears under the timeline. Click **+ VoxBrew** to put the harmonizer
-on that track.
+Known limits for now: audio files do not follow the tempo.
+
+## Doubles (a second take kept in time with the lead)
+
+1. Select the vocal track and press **+ Double** (beside the track's name above the effect rack). A sub-track appears
+   under it, marked ↳. If the lead has TuneBrew, the double gets the same tuning.
+2. Record the second take onto the double (select it, **R**), or drag or paste a clip onto it.
+3. It lines itself up: each syllable is moved onto the lead's timing without changing its pitch. The clip is marked
+   "in sync" and the status line says how far out it was and how much of it matched.
+4. **Off / Loose / Tight / Locked** sets how closely it follows: as sung, halfway, most of the way (the default), or
+   fully. The take itself is kept, so you can change this at any time.
+5. **+ Double** again adds another double of the same lead.
+
+Where the double sings something the lead does not (an ad-lib, a missed line), that part is left where it was. It
+lines up again by itself when you move or trim either clip, re-record the lead, or reopen the song (a long take
+takes a few seconds; the pointer shows it is busy). There is no pitch matching to the lead: use TuneBrew on the double.
+
+## Effects: the rack
+
+Select an audio track and the **Effects** rack appears under the timeline. It has seven slots, and the sound passes
+through them from top to bottom: **LevelBrew** (vocal rider), **TuneBrew** (pitch correction), **VoxBrew**
+(harmonizer), **AmpBrew** (guitar amp), **EQ**, **Compressor**, **SpaceBrew** (reverb and echo). Click a
+**+** slot to add that effect; click a slot to show its controls; the lamp switches it off and on; × removes it.
+After pulling this version, run `git submodule update --init --recursive` once (LevelBrew and TuneBrew are linked repositories).
+
+**LevelBrew** reads the whole take before the song plays and rides its level like a hand on the fader: quiet lines
+come up, loud ones come down. The picture shows the take in grey and the ride as a line (above the middle: turned
+up). *Strength* is how much of the unevenness it takes out, *Range* the most it will ever move, *Speed* how quickly
+it follows the singer, *Output* a level trim. NOW shows what it is doing at the playhead. It re-reads the take by
+itself when you record, move or trim a clip. It rides the recorded audio only, not the live input.
+
+**TuneBrew** pulls each sung note to the nearest note of the song's key (the KEY in the display; with no key yet it
+tunes to the nearest semitone). One knob does it: **Tune**, from *Gentle* through *Natural* (half way, where it
+starts) and *Firm* to *Hard*. As you turn it, the other knobs turn with it, so you can see what it is doing:
+
+- first more of the correction is applied (*Amount*) and it gets quicker (*Retune*);
+- then it stops sparing notes sung far off (*Flex*), long held notes (*Humanize*) and the start of each note (*Slides*);
+- past about 60 it starts to flatten the singer's own vibrato (*Vibrato*);
+- past 70 **Pull** comes in: TuneBrew's phrase pull over the whole track. At 100 every note snaps fully.
+
+Every knob can still be set by hand afterwards; Tune stays where it was. On the four *Keep it human* knobs, 0 is
+the hardest tuning and the least natural. The **Robot** lamp (off by default) is TuneBrew's Classic mode: the
+voice follows the raw pitch and steps from note to note on slides and wide vibrato, the stair-step sound; the
+*Keep it human* knobs are bypassed while it is on. The display shows the note it is pulling to and how far off it was sung. Its delay (about 49 ms) is made
+up automatically. The start of each note is not corrected: the engine needs a moment to find the pitch. Not in
+MusicBrew yet: marking single phrases for Pull.
+
+**AmpBrew** (first version, to be tuned by ear) is two small valve amps played at once, in a tweed cabinet: a
+small guitar amp on the left and a small bass amp on the right, the bass amp trailing the guitar amp so the two
+pull against each other. Plug the guitar straight into the interface, add AmpBrew to the track and press **IN**
+on the track to play through it.
+
+- *Drive*: how hard both amps are pushed, from just breaking up to flat out. The loudness is held roughly level,
+  so it adds grit, not volume. The bar on the grille cloth shows how hard the amps are working.
+- *Blend*: 0 is the guitar amp alone, 100 the bass amp alone, 50 both in full.
+- *Tension*: how far the bass amp trails, 0 to 150 ms (it starts at 60, a slapback).
+- *Tone*: darker or brighter speakers. *Width*: 100 puts one amp on each side, 0 both in the middle.
+- *Level*: output trim.
+
+Both amps are MusicBrew's own code (no captured or sampled amplifiers). It comes before the EQ and compressor.
+
+**EQ** (Airwindows EQ): *Low cut* rolls off everything below the frequency shown (Off at the bottom of its
+travel; for a voice try 80 to 100 Hz). *Low* is below about 200 Hz, *Mid* the body of the sound, *High* above about
+4 kHz, each up to 12 dB either way. *Output* is a level trim. With everything centred it changes nothing.
+**De-ess** turns down harsh "s" and "t" sounds only while they happen (above about 4.5 kHz); the lamp beside it
+flickers when it is working. Off at zero. Turn it up until the esses stop poking out, then stop: too much gives a lisp.
+
+**Compressor** (Airwindows Pressure4): *Squeeze* is how hard, *Speed* how fast it lets go, *Output* a level trim.
+The loudness is matched before and after, so more Squeeze makes the track denser, not louder. The meter shows the
+gain reduction; a few dB on the loud lines is plenty for a vocal.
+
+**SpaceBrew** in the rack gives one track a reverb and echo of its own. ◀ ▶ step through the same 27 spaces as the
+mixer's Space display, with your note about each; *Reverb* is how much. **Echo** switches on the delay: *Time*,
+*Repeats*, *Echo* (its level) and **Ping-pong**. **Sync** sets the echo to a beat of the song
+(Free, 1/16, 1/8, dotted 1/8, 1/4, dotted 1/4 or 1/2) and it then follows the tempo. This is separate from the *Space* knob in the mixer, which sends
+the track to the one reverb every track shares; use either or both. Each SpaceBrew in the rack uses about 16 MB.
+
+**VoxBrew**, the harmonizer:
 
 - **Song key** first: set the key and scale of the song. **Sound** steps through VoxBrew's presets (they keep your key).
 - **Harmony voices**: up to four, each a number of scale steps from what is sung (3rd up, 5th up, octave down...).
@@ -88,17 +279,23 @@ on that track.
 - The lamp on the rack slot switches the effect off and on; × removes it.
 - VoxBrew's delay (about 35 ms) is made up automatically, so the track stays in time.
 - Kept simple on purpose: automatic harmonies only (no MIDI-played voices or written-notes mode in MusicBrew).
-- Not yet: hearing it live while you sing. It works on a recorded or imported vocal.
+- **IN** on the track lets you hear it live while you sing.
 
 ## Recording
 
 1. Press the red record button (or **R**). If the selected track is not an audio track, a new one is added.
 2. You hear one bar of clicks, then the song starts and the take is recorded onto that track, shown growing in red.
-3. Press Space or the record button to stop. The take becomes a region. It also ends by itself at the end of the song. **Ctrl+Z** removes the last take.
+3. Press Space or the record button to stop. The take becomes a region. It also ends by itself at the end of the song. **Ctrl+Z** undoes it.
 
 - **Where to start:** click the ruler to move the playhead first; the take starts there.
-- **Which input:** MusicBrew records from the system's default input. Choose it in your system sound settings
-  (or `pavucontrol`, or Helvum / qpwgraph to patch a specific input to "MusicBrew input").
+- **Which input:** the gear (Settings) has **Record from**: step through the system default and every input
+  PipeWire offers. While Settings is open, the bar under it shows that input's level without recording, so you
+  can set the gain on your interface (aim for peaks around three quarters of the bar).
+- **Takes:** record over the same spot again and the new take sits on top of the old one instead of beside it. The
+  clip shows "take 2/3" with ◀ ▶ to switch which take plays; the others are kept, silent, until you delete them.
+- **Punch in:** drag along the ruler to mark a range (it is labelled PUNCH), then press record. Playback
+  starts one bar before the range, recording happens only inside it, and it stops by itself just after. The punch
+  becomes a new take over that range. Double-click the ruler to clear it.
 - **Hearing yourself:** MusicBrew does not play the input back (that would add delay). Use your interface's direct
   monitoring, or take one headphone off.
 - **Timing:** the take is moved earlier by the delays PipeWire reports plus one buffer, so it lines up with what you
@@ -115,20 +312,35 @@ on that track.
 2. **Tempo and grid:** the first long file dropped on an empty song sets the song's tempo and bar lines from its
    beat (the status line says what it found). Turn the click on with **M** and play to check it. If the high
    click is on the wrong beat, **[** and **]** move the bar lines by a beat; **{** and **}** move them by 5 ms.
-   **T** does the same from the selected track later. Changing the tempo never moves audio: clips stay where
+   **T** does the same from the selected track later.
+   **Key:** the same drop also works out the song's key and shows it in the display (KEY). Every VoxBrew
+   follows it. Key finding is a best guess, often a close call between a major key and its relative minor: if the
+   harmonies sound off, press **K** (or click KEY) to step through the four most likely keys while it plays.
+   **Shift+K** listens again from the selected track. Setting the key by hand on VoxBrew also sets the song's key. Changing the tempo never moves audio: clips stay where
    they are in time.
 3. Press **+ Audio**, then **+ VoxBrew** in the rack at the bottom and set the song key and sound.
 4. Press **IN** on that track to hear your voice through VoxBrew while you sing. Use headphones: through speakers
    it feeds back. What you hear is a little late (the effect needs time to find the pitch), which is normal; the
    recorded take is put back in time. Only one track is monitored at a time. The take itself is recorded dry, so
    you can change VoxBrew afterwards.
-5. Click the ruler where you want to start, press **R**, sing, press **Space**. Add another **+ Audio** track
+5. Click the ruler where you want to start, press **R**, sing, press **Space**. Stopping puts the playhead back
+   where you started, ready for another pass; **Return** goes to the start of the song. Add another **+ Audio** track
    for each new layer.
 6. **Edit the clips:** drag a clip to move it in time, or up and down onto another audio track. Drag its left or
    right edge to trim it (drag back out to get the audio back; nothing is deleted). Click a clip and press
    **Delete** to remove it. Clips, trims and the playhead snap to the grid (beats, or finer when the song is
    short enough to show them); hold **Shift** to place freely, **G** turns snap on and off.
-7. **Export:** song menu (the song name) > *Export mix*, or **Ctrl+E**. It writes what you hear as a 24-bit WAV in
+   **S** (or Ctrl+T) splits the clip under the playhead in two. Drag the small square at a clip's top corner
+   inwards for a **fade** in or out (double-click it to remove the fade); a trimmed or split edge always gets a
+   tiny fade of its own so it cannot click. **+** and **-** (keys, or the buttons at the bottom right of the
+   timeline) or Ctrl+wheel **zoom**; **0** shows the whole song again; the view follows the playhead as it plays.
+   **Ctrl+C** copies the clicked clip, **Ctrl+X** cuts it, **Ctrl+V** pastes at the playhead onto the selected
+   audio track (click the ruler to set where; a trimmed clip pastes trimmed).
+   A moved clip goes in whole grid steps from where it was, so it stays in time even if it has silence at its
+   front. **Ctrl+Z** undoes the last recording, move, trim, delete or tempo match (up to 50 steps).
+7. **Export:** song menu (the song name) > *Export mix*, or **Ctrl+E**. *Export tracks* (**Ctrl+Shift+E**) writes
+   every track as its own file in one folder, all starting at the song's start: the way to hand a session to
+   someone else. Muted and empty tracks are left out. It writes what you hear as a 24-bit WAV in
    `~/Music/MusicBrew/Exports`. Solo the vocal tracks first to export only the vocals, starting at the song's
    start so they line up with the file your collaborator has.
 
@@ -148,6 +360,9 @@ Press the mixer button (the three faders beside the metronome) or **X**.
   The saturator is a tube stage (Airwindows Tube2), chosen for its warmth and air.
 - **What "Analog" is:** every channel runs through an Airwindows Console8 channel and the mix through the Console8
   bus, which is what gives the glue as tracks add up; ToTape8 is the tape. All by Chris Johnson (MIT).
+- **Loud** (master): a knob that pushes the finished mix into a clean clipper (Airwindows ClipOnly2) so it comes
+  out louder without going over. The lamp beside it lights when peaks are being shaved; if it is lit all the time,
+  back it off. At zero it does nothing. Exports go through it too.
 - Mixer settings are saved with the song.
 
 Listen for: flip **Analog** off and on with a full mix playing; raise the master Tape to hear it thicken; turn a
@@ -167,6 +382,71 @@ Click the song name under "MusicBrew" (top left), or press Ctrl+S or Ctrl+O:
 - Saved: tempo, metronome, every track's name, level, mute and solo, audio regions, and for a Drummer the drummer and
   groove, Feel pad, Time, Swing, Fills, percussion and kit piece levels.
 
+**Undo and redo:** Ctrl+Z undoes and Ctrl+Shift+Z redoes almost everything: moving, trimming, splitting and
+deleting clips, fades, knobs and faders (one drag is one step), adding and removing tracks and effects, drummer
+changes, tempo and key. 100 steps are kept while the song is open.
+
+**Autosave:** every 30 seconds a recovery copy of unsaved work is written. If MusicBrew or the computer goes down,
+the next start opens that copy and says when it was kept; save it to keep it. Saving or closing normally
+removes the copy.
+
+To delete a saved song, open the song menu and click the **×** on its row, then click it again to confirm. It goes
+to the system wastebasket. The song that is open cannot be deleted.
+
+## Settings and Dropbox
+
+The gear at the top right (or **Ctrl+,**) opens Settings: Light or Dark, Mouse or Touch, snap, and Dropbox.
+**About and credits** at the bottom of Settings lists everyone whose work is inside MusicBrew, and the one credit
+that is yours to give: music released with the Muldjord or DRS kit must include "Drum samples provided by
+DrumGizmo.org" in its credits.
+
+### Dropbox: one-time setup (the app key)
+
+Dropbox only lets an app sign people in if the app is registered with them. That gives an *app key*: not a
+password, and not secret. You do this once, for MusicBrew as a whole, not per computer.
+
+1. Go to <https://www.dropbox.com/developers/apps> and press **Create app**.
+2. Choose **Scoped access**.
+3. Choose the access type:
+   - **App folder** (recommended): MusicBrew can only see its own folder, `Apps/<the app's name>`, in your Dropbox.
+   - **Full Dropbox**: lets you pick any existing folder in your Dropbox.
+4. Give it a name (Dropbox wants a unique one, and it may not contain the word "Dropbox"), for example `MusicBrew Adin`.
+5. On the **Permissions** tab tick `account_info.read`, `files.metadata.read`, `files.content.read` and
+   `files.content.write`, then press **Submit** at the bottom.
+6. On the **Settings** tab copy the **App key**. Leave the redirect URIs empty; MusicBrew does not use one.
+7. Give the key to MusicBrew, either way:
+   - paste it into Settings > Dropbox (kept on that computer), or
+   - build it in, so every build has it: `cmake -S . -B build -G Ninja -DMB_DROPBOX_APP_KEY=yourkey` then `cmake --build build`.
+
+A new Dropbox app is in "development" status, which limits how many people can sign in with it. Before MusicBrew
+is released to other people, apply for production status on the same page.
+
+### Dropbox: signing in and syncing
+
+1. Settings > **Sign in to Dropbox**. Your browser opens Dropbox; approve, and Dropbox shows a code.
+2. Paste the code into Settings and press **Connect**.
+3. Choose the folder: step through your folders, make a new one if you like, and press **Sync with this folder**.
+
+From then on:
+
+- A song goes up to Dropbox each time you save it, in the background. Songs that were already here go up too.
+- A song that was changed on another computer comes down the next time MusicBrew starts or syncs.
+- A song that is in Dropbox but not on this computer is listed in the song menu as "In Dropbox"; clicking it
+  downloads and opens it.
+- If the same song was changed on two computers, neither is overwritten: yours stays, and the other one appears
+  beside it as "*name* (from Dropbox *date*)".
+- If the song you have open was changed elsewhere and you have no unsaved changes, it is reloaded and the status
+  line says so.
+- Nothing is ever deleted in Dropbox from MusicBrew. A song you delete here stays in Dropbox and shows as "In Dropbox".
+- **Sync now** in Settings does a pass at once; the line under it says what happened, or what went wrong.
+
+Your sign-in is kept in `~/.config/MusicBrew/MusicBrew/dropbox-login.json`, readable only by your user (not in
+the system keyring). **Sign out** removes it. Songs still live in `~/Music/MusicBrew`; Dropbox holds a copy.
+Exports are not synced.
+
+*Tested against a stand-in for Dropbox (`tests/dropbox_test.sh`), not yet against the real service: try it first
+with a throwaway song in a test folder.*
+
 ## Tests
 
 ```bash
@@ -178,6 +458,7 @@ build/engine-test   # timing, regions, loop, faders, mute/solo, drum sampler, th
 ```
 src/engine/Engine.hpp        transport, track mixer, metronome; the real-time code (no allocation, locks or I/O)
 src/engine/Session.hpp       the song as the interface edits it; turned into an immutable snapshot for the audio thread
+src/engine/Align.*           lining a double up with its lead: the comparison and the re-timing (Signalsmith Stretch)
 src/engine/Insert.hpp         an effect on a track; VoxInsert.* is VoxBrew built in (engines/vox-brew)
 src/engine/Analog.*          the analog path: console and tape per channel, the bus, the Space reverb
 src/engine/analog/           the Airwindows effects it is built from (vendor/airwindows/, unmodified)
@@ -189,9 +470,15 @@ src/app/                     main() and AppController, the bridge between the en
 src/ui/*.qml                 the interface; Theme.qml holds every colour and size for both themes
 engines/space-brew/          SpaceBrew (git submodule): the Space reverb
 engines/vox-brew/            VoxBrew (git submodule): the harmonizer effect
+engines/level-brew/          LevelBrew (git submodule): the vocal rider; TrackEffects.* adapts it, TuneBrew and the compressor
+engines/tune-brew/           TuneBrew (git submodule): pitch correction
 resources/drummer/rock.txt   the Drummer's grooves: Adin's 218 kept auditions (tools/drummer/export_library.py)
 resources/kits/percussion/   shaker, cabasa and tambourine from Virtuosity Drums (Versilian Studios, CC0), tools/kits/build_percussion.py
 resources/kits/808/          electronic kit, synthesised by tools/kits/build_808.py (MusicBrew's own)
+resources/kits/virtuosity/   Virtuosity Drums (Versilian Studios, CC0), packed by tools/kits/build_virtuosity.py
+resources/kits/swirly/       Swirly Drums (Karoryfer Samples, CC0), packed by tools/kits/build_swirly.py
+resources/kits/unruly/       Unruly Drums (Karoryfer Samples, CC0), packed by tools/kits/build_unruly.py
+resources/kits/muldjord/     MuldjordKit and resources/kits/drs/ DRSKit (drumgizmo.org, CC BY 4.0), packed by tools/kits/build_drumgizmo.py
 resources/kits/big-rusty/    Big Rusty Drums (Karoryfer Samples, CC0), packed by tools/kits/build_kit.py
 resources/demo/              the demo groove (from the Groove MIDI Dataset, CC BY 4.0) and the four drum stems
 tests/engine_test.cpp        headless engine test

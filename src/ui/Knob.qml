@@ -55,6 +55,7 @@ Item {
         }
         DragHandler {
             target: null
+            dragThreshold: Theme.touch ? 4 : 0      // no dead zone: the control moves with the first pixel
             property real startNorm: 0
             onActiveChanged: if (active) startNorm = root.norm
             onTranslationChanged: if (active) root.moved(root.from + Math.max(0, Math.min(1, startNorm - translation.y / 200)) * (root.to - root.from))

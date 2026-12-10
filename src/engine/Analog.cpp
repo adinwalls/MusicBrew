@@ -10,6 +10,7 @@ std::unique_ptr<spacebrew::Stage> makeStage_Console8ChannelOut();
 std::unique_ptr<spacebrew::Stage> makeStage_Console8BussIn();
 std::unique_ptr<spacebrew::Stage> makeStage_Console8BussOut();
 std::unique_ptr<spacebrew::Stage> makeStage_ToTape8();
+std::unique_ptr<spacebrew::Stage> makeStage_ClipOnly2();
 std::unique_ptr<spacebrew::Stage> makeStage_Tube2();
 
 std::unique_ptr<DriveUnit> makeDriveUnit(double sampleRate)
@@ -90,7 +91,8 @@ std::unique_ptr<MasterStrip> makeMasterStrip(double sampleRate, int maxBlock)
     m->tape = makeStage_ToTape8();
     m->busOut = makeStage_Console8BussOut();
     m->drive = makeDriveUnit(sampleRate);
-    for (auto* st : { m->busIn.get(), m->tape.get(), m->busOut.get() }) st->prepare(sampleRate);
+    m->clipper = makeStage_ClipOnly2();
+    for (auto* st : { m->busIn.get(), m->tape.get(), m->busOut.get(), m->clipper.get() }) st->prepare(sampleRate);
     m->busOut->set(0, 0.5f);
     m->space.createAllSpaces();
     m->space.prepare(sampleRate, maxBlock);

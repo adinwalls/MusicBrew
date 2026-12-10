@@ -1,0 +1,19 @@
+name DRS
+source DRSKit 2.1 (drumgizmo.org)
+licence CC BY 4.0
+credit Drum samples provided by DrumGizmo.org
+piece kick pan 0 layers 5
+piece snare pan 0 layers 6
+piece rimshot pan 0 layers 3
+piece sidestick pan 0 layers 3
+piece hat_closed pan -0.35 layers 5
+piece hat_hard pan -0.35 layers 3
+piece hat_open pan -0.35 layers 4
+piece hat_pedal pan -0.35 layers 3
+piece tom_hi pan -0.25 layers 4
+piece tom_mid pan 0.15 layers 4
+piece tom_lo pan 0.4 layers 4
+piece crash pan -0.45 layers 3
+piece crash2 pan 0.45 layers 3
+piece ride pan 0.4 layers 4
+piece ride_bell pan 0.4 layers 3

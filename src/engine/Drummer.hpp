@@ -23,6 +23,7 @@ struct DrummerStyle
     double fills = 0.5;   // 0: none; then the last two beats, the whole last bar, and from 0.8 every 4 bars instead of 8
     double swing = 0.0;   // 0: the groove as played; 1: a full shuffle (the "and" pushed late to about 0.7 of the beat)
     int time = 0;         // -1 half time, 0 as played, 1 double time
+    bool endFill = false; // finish with a fill in the last bar, whatever the length (the lead into the next section)
 };
 
 struct DrummerLibrary
@@ -39,6 +40,7 @@ struct DrummerLibrary
     struct Groove
     {
         std::string id, mood;     // mood: Adin's name for it from the auditions (may be empty)
+        std::string style;        // "rock", "hiphop", "pop": the file it came from
         double bpm = 120.0;       // the tempo it was played at
         int drummer = 0;
         std::vector<Hit> hits;
@@ -56,6 +58,9 @@ struct DrummerLibrary
     std::vector<std::string> moods;   // every mood name, most used first
 
     static std::shared_ptr<const DrummerLibrary> load(const std::string& path, std::string& error);
+    // Several styles as one library: a drummer who appears in more than one file keeps one card (and their first fill)
+    // and gains the other styles' grooves. Files that are missing are skipped; the first must load.
+    static std::shared_ptr<const DrummerLibrary> loadAll(const std::vector<std::string>& paths, std::string& error);
 
     // The grooves of one drummer that carry `mood` (all of them when mood is empty).
     std::vector<int> groovesOf(int drummer, const std::string& mood) const;
@@ -72,6 +77,8 @@ struct DrummerLibrary
     double swingOf(int groove) const;
 
 private:
+    static bool readInto(DrummerLibrary& lib, const std::string& path, std::string& error);
+    void countMoods();
     void addPercussion(DrumPattern& p, const Groove& g, const Drummer& d, double loud, double cx, int bars, double swing) const;
 };
 

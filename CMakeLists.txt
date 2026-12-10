@@ -1,5 +1,7 @@
 cmake_minimum_required(VERSION 3.21)
-project(MusicBrew VERSION 0.0.1 LANGUAGES CXX)
+# The version of a release comes from its tag (the release workflow passes it in); a build from source says 0.1.0.
+set(MB_RELEASE_VERSION "0.1.0" CACHE STRING "The version number this build reports and is packaged as")
+project(MusicBrew VERSION ${MB_RELEASE_VERSION} LANGUAGES CXX)
 
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -8,7 +10,10 @@ if(NOT CMAKE_BUILD_TYPE)
     set(CMAKE_BUILD_TYPE Release)
 endif()
 
-find_package(Qt6 6.4 REQUIRED COMPONENTS Core Gui Qml Quick)
+find_package(Qt6 6.4 REQUIRED COMPONENTS Core Gui Qml Quick Network)
+
+# Dropbox sync needs the app key from Dropbox's developer site (see docs/BUILDING.md). Without one it can be typed into Settings.
+set(MB_DROPBOX_APP_KEY "" CACHE STRING "The Dropbox app key for built-in sync")
 find_package(PkgConfig REQUIRED)
 pkg_check_modules(PIPEWIRE REQUIRED IMPORTED_TARGET libpipewire-0.3)
 pkg_check_modules(SNDFILE REQUIRED IMPORTED_TARGET sndfile)
@@ -16,8 +21,8 @@ pkg_check_modules(SAMPLERATE REQUIRED IMPORTED_TARGET samplerate)
 
 qt_standard_project_setup()
 
-# SpaceBrew and VoxBrew are linked repositories (git submodules). Say so plainly if they are missing or out of date.
-foreach(need engines/space-brew/src/core/SpaceBrew.hpp engines/vox-brew/src/dsp/Harmonizer.cpp)
+# SpaceBrew, VoxBrew, LevelBrew and TuneBrew are linked repositories (git submodules). Say so plainly if they are missing or out of date.
+foreach(need engines/space-brew/src/core/SpaceBrew.hpp engines/vox-brew/src/dsp/Harmonizer.cpp engines/level-brew/src/LevelEngine.hpp engines/tune-brew/src/TuneEngine.hpp)
     if(NOT EXISTS ${CMAKE_SOURCE_DIR}/${need})
         message(FATAL_ERROR "\n${need} is missing.\nRun this in the MusicBrew folder, then build again:\n\n    git submodule update --init --recursive\n")
     endif()
@@ -27,13 +32,14 @@ endforeach()
 file(GLOB MB_SPACE_SOURCES engines/space-brew/src/spaces/*.cpp)
 file(GLOB MB_ANALOG_SOURCES src/engine/analog/*.cpp)
 file(GLOB MB_VOX_SOURCES engines/vox-brew/src/dsp/*.cpp)
-add_library(mbdsp STATIC ${MB_SPACE_SOURCES} ${MB_ANALOG_SOURCES} ${MB_VOX_SOURCES} src/engine/Analog.cpp src/engine/VoxInsert.cpp src/engine/Tempo.cpp)
+add_library(mbdsp STATIC ${MB_SPACE_SOURCES} ${MB_ANALOG_SOURCES} ${MB_VOX_SOURCES} src/engine/Analog.cpp src/engine/VoxInsert.cpp src/engine/Tempo.cpp src/engine/TrackEffects.cpp src/engine/Amp.cpp src/engine/Align.cpp)
 target_compile_options(mbdsp PRIVATE -w)
 set_target_properties(mbdsp PROPERTIES AUTOMOC OFF POSITION_INDEPENDENT_CODE ON)
 
 qt_add_executable(musicbrew
     src/app/main.cpp
     src/app/AppController.cpp src/app/AppController.hpp
+    src/app/Dropbox.cpp src/app/Dropbox.hpp
     src/audio/PipeWireOutput.cpp src/audio/PipeWireOutput.hpp
     src/engine/AudioClip.cpp src/engine/AudioClip.hpp
     src/engine/DrumKit.cpp src/engine/DrumKit.hpp
@@ -41,7 +47,7 @@ qt_add_executable(musicbrew
     src/engine/Engine.hpp src/engine/Session.hpp)
 
 set(MB_QML Main.qml Theme.qml SideStrip.qml RoundButton.qml RecordButton.qml Knob.qml LevelMeter.qml Segment.qml
-    TrackHeader.qml SmallToggle.qml RegionItem.qml PillButton.qml DrummerEditor.qml SongMenu.qml MixerView.qml Fader.qml VuMeter.qml TapeReels.qml MiniKnob.qml DriveTube.qml EffectRack.qml)
+    TrackHeader.qml SmallToggle.qml RegionItem.qml PillButton.qml DrummerEditor.qml SongMenu.qml SettingsMenu.qml AboutScreen.qml MixerView.qml Fader.qml VuMeter.qml TapeReels.qml MiniKnob.qml DriveTube.qml EffectRack.qml)
 set(MB_QML_FILES "")
 foreach(f ${MB_QML})
     set_source_files_properties(src/ui/${f} PROPERTIES QT_RESOURCE_ALIAS ${f})
@@ -56,7 +62,7 @@ foreach(f ${MB_FONTS})
     list(APPEND MB_FONT_FILES resources/fonts/${f})
 endforeach()
 
-set(MB_TEXTURES ash-left.png ash-right.png copper-left.png copper-right.png)
+set(MB_TEXTURES ash-left.png ash-right.png copper-left.png copper-right.png tweed.png grille.png)
 foreach(f ${MB_TEXTURES})
     set_source_files_properties(resources/textures/${f} PROPERTIES QT_RESOURCE_ALIAS textures/${f})
     list(APPEND MB_FONT_FILES resources/textures/${f})
@@ -69,7 +75,9 @@ qt_add_qml_module(musicbrew
     QML_FILES ${MB_QML_FILES}
     RESOURCES ${MB_FONT_FILES})
 
-target_link_libraries(musicbrew PRIVATE mbdsp Qt6::Core Qt6::Gui Qt6::Qml Qt6::Quick PkgConfig::PIPEWIRE PkgConfig::SNDFILE PkgConfig::SAMPLERATE)
+target_compile_definitions(musicbrew PRIVATE MB_VERSION="${PROJECT_VERSION}")
+target_compile_definitions(musicbrew PRIVATE MB_DROPBOX_APP_KEY="${MB_DROPBOX_APP_KEY}")
+target_link_libraries(musicbrew PRIVATE mbdsp Qt6::Core Qt6::Gui Qt6::Qml Qt6::Quick Qt6::Network PkgConfig::PIPEWIRE PkgConfig::SNDFILE PkgConfig::SAMPLERATE)
 target_compile_definitions(musicbrew PRIVATE MB_DEMO_DIR="${CMAKE_SOURCE_DIR}/resources/demo" MB_KITS_DIR="${CMAKE_SOURCE_DIR}/resources/kits" MB_DRUMMER_DIR="${CMAKE_SOURCE_DIR}/resources/drummer")
 
 # Headless engine test (no Qt, no audio device).
@@ -78,3 +86,35 @@ target_compile_definitions(engine-test PRIVATE MB_SOURCE_DIR="${CMAKE_SOURCE_DIR
 target_link_libraries(engine-test PRIVATE mbdsp PkgConfig::SNDFILE PkgConfig::SAMPLERATE pthread)
 enable_testing()
 add_test(NAME engine COMMAND engine-test)
+
+# Dropbox sync, driven from the command line against tests/mock_dropbox.py (see tests/dropbox_test.sh).
+qt_add_executable(dropbox-test tests/dropbox_test.cpp src/app/Dropbox.cpp src/app/Dropbox.hpp)
+set_target_properties(dropbox-test PROPERTIES AUTOMOC ON)
+target_link_libraries(dropbox-test PRIVATE Qt6::Core Qt6::Gui Qt6::Network)
+add_test(NAME dropbox COMMAND ${CMAKE_SOURCE_DIR}/tests/dropbox_test.sh ${CMAKE_BINARY_DIR})
+
+# ---- Installing and packaging (see docs/RELEASING.md) ----
+# "cmake --install" lays the program out the way Linux expects; "cpack" in the build folder wraps that into a .deb.
+include(GNUInstallDirs)
+install(TARGETS musicbrew RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR})
+install(DIRECTORY resources/kits resources/drummer resources/demo DESTINATION ${CMAKE_INSTALL_DATADIR}/musicbrew)
+install(FILES packaging/musicbrew.desktop DESTINATION ${CMAKE_INSTALL_DATADIR}/applications)
+foreach(size 48 64 128 256 512)
+    install(FILES packaging/icons/musicbrew-${size}.png DESTINATION ${CMAKE_INSTALL_DATADIR}/icons/hicolor/${size}x${size}/apps RENAME musicbrew.png)
+endforeach()
+install(FILES THIRD_PARTY.md packaging/copyright DESTINATION ${CMAKE_INSTALL_DATADIR}/doc/musicbrew)
+
+set(CPACK_GENERATOR DEB)
+set(CPACK_PACKAGE_NAME musicbrew)
+set(CPACK_PACKAGE_VERSION ${PROJECT_VERSION})
+set(CPACK_PACKAGE_CONTACT "Adin Walls")
+set(CPACK_PACKAGE_DESCRIPTION_SUMMARY "A recording studio that is fun to use")
+set(CPACK_PACKAGE_DESCRIPTION "MusicBrew records and mixes songs: audio tracks, a Drummer, vocal tuning and harmonies, a guitar amp, and an analog-style mixer.")
+set(CPACK_PACKAGING_INSTALL_PREFIX /usr)
+set(CPACK_DEBIAN_FILE_NAME DEB-DEFAULT)
+set(CPACK_DEBIAN_PACKAGE_SECTION sound)
+set(CPACK_DEBIAN_PACKAGE_SHLIBDEPS ON)      # works out the libraries it needs from the program itself
+# What that cannot see: the pieces Qt loads while running, and PipeWire itself.
+set(CPACK_DEBIAN_PACKAGE_DEPENDS "qml6-module-qtquick, qml6-module-qtquick-window, qml6-module-qtquick-shapes, qml6-module-qtqml-workerscript, qt6-qpa-plugins, qt6-wayland, pipewire")
+set(CPACK_STRIP_FILES ON)
+include(CPack)

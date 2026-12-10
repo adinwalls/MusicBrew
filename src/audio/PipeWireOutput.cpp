@@ -5,6 +5,9 @@
 #include <spa/param/audio/format-utils.h>
 #include <algorithm>
 #include <ctime>
+#include <cstring>
+#include <map>
+#include <mutex>
 #include <vector>
 
 namespace musicbrew
@@ -17,6 +20,29 @@ struct PipeWireOutput::Impl
     pw_stream* stream = nullptr;
     spa_hook listener {};
     pw_stream* capture = nullptr;
+    pw_registry* registry = nullptr;         // tells us which inputs exist
+    spa_hook registryListener {};
+    mutable std::mutex sourcesLock;
+    std::map<uint32_t, std::pair<std::string, std::string>> sources;
+
+    static void onGlobal(void* data, uint32_t id, uint32_t, const char* type, uint32_t, const spa_dict* props)
+    {
+        if (props == nullptr || std::strcmp(type, PW_TYPE_INTERFACE_Node) != 0) return;
+        const char* cls = spa_dict_lookup(props, PW_KEY_MEDIA_CLASS);
+        const char* name = spa_dict_lookup(props, PW_KEY_NODE_NAME);
+        if (cls == nullptr || name == nullptr || std::strncmp(cls, "Audio/Source", 12) != 0) return;     // real and virtual sources
+        const char* shown = spa_dict_lookup(props, PW_KEY_NODE_DESCRIPTION);
+        if (shown == nullptr) shown = spa_dict_lookup(props, PW_KEY_NODE_NICK);
+        auto* self = static_cast<Impl*>(data);
+        std::lock_guard<std::mutex> lock(self->sourcesLock);
+        self->sources[id] = { name, shown != nullptr ? shown : name };
+    }
+    static void onGlobalRemove(void* data, uint32_t id)
+    {
+        auto* self = static_cast<Impl*>(data);
+        std::lock_guard<std::mutex> lock(self->sourcesLock);
+        self->sources.erase(id);
+    }
     std::vector<float> inLeft, inRight;
     std::vector<float> left, right;          // sized once in start(); never resized on the audio thread
     double lastCallback = 0.0, lastDuration = 0.0;
@@ -129,6 +155,19 @@ bool PipeWireOutput::start(int sampleRate, int bufferFrames)
     const auto flags = (pw_stream_flags) (PW_STREAM_FLAG_AUTOCONNECT | PW_STREAM_FLAG_MAP_BUFFERS | PW_STREAM_FLAG_RT_PROCESS);
     if (pw_stream_connect(impl->stream, PW_DIRECTION_OUTPUT, PW_ID_ANY, flags, params, 1) < 0)
     { err = "Could not connect to PipeWire. Is it running?"; stop(); return false; }
+    // Listen for the inputs the system has, so one can be chosen in Settings.
+    static const pw_registry_events kRegistryEvents = [] {
+        pw_registry_events e {};
+        e.version = PW_VERSION_REGISTRY_EVENTS;
+        e.global = Impl::onGlobal;
+        e.global_remove = Impl::onGlobalRemove;
+        return e;
+    }();
+    if (pw_core* core = pw_stream_get_core(impl->stream))
+    {
+        impl->registry = pw_core_get_registry(core, PW_VERSION_REGISTRY, 0);
+        if (impl->registry != nullptr) pw_registry_add_listener(impl->registry, &impl->registryListener, &kRegistryEvents, impl);
+    }
     if (pw_thread_loop_start(impl->loop) < 0) { err = "Could not start the PipeWire loop."; stop(); return false; }
     isRunning.store(true);
     engine.setAudioRunning(true);
@@ -151,6 +190,7 @@ bool PipeWireOutput::startInput()
     pw_properties* props = pw_properties_new(PW_KEY_MEDIA_TYPE, "Audio", PW_KEY_MEDIA_CATEGORY, "Capture",
                                              PW_KEY_MEDIA_ROLE, "Production", PW_KEY_APP_NAME, "MusicBrew",
                                              PW_KEY_NODE_NAME, "MusicBrew input", PW_KEY_NODE_LATENCY, latency.c_str(), nullptr);
+    if (!target.empty()) pw_properties_set(props, PW_KEY_TARGET_OBJECT, target.c_str());      // a chosen input, not the system's default
     impl->capture = pw_stream_new_simple(pw_thread_loop_get_loop(impl->loop), "MusicBrew input", props, &kCaptureEvents, impl);
     bool ok = impl->capture != nullptr;
     if (ok)
@@ -204,12 +244,22 @@ void PipeWireOutput::stop()
     stopInput();
     if (impl->loop != nullptr) pw_thread_loop_stop(impl->loop);
     engine.setAudioRunning(false);
+    if (impl->registry != nullptr) { spa_hook_remove(&impl->registryListener); pw_proxy_destroy((pw_proxy*) impl->registry); }
     if (impl->stream != nullptr) pw_stream_destroy(impl->stream);
     if (impl->loop != nullptr) pw_thread_loop_destroy(impl->loop);
     delete impl;
     impl = nullptr;
     isRunning.store(false);
     streamState.store(0);
+}
+
+std::vector<std::pair<std::string, std::string>> PipeWireOutput::inputs() const
+{
+    std::vector<std::pair<std::string, std::string>> out;
+    if (impl == nullptr) return out;
+    std::lock_guard<std::mutex> lock(impl->sourcesLock);
+    for (const auto& [id, names] : impl->sources) out.push_back(names);
+    return out;
 }
 
 std::string PipeWireOutput::state() const

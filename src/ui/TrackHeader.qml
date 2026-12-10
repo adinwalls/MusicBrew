@@ -20,9 +20,13 @@ Rectangle {
     Rectangle { width: 3; height: parent.height - 1; color: Theme.accent; visible: root.selected }
     TapHandler { onTapped: App.selectedTrack = root.index }
 
+    Text {   // a double hangs under its lead
+        visible: !!root.track.double
+        x: 9; y: 9; text: "↳"; color: Theme.subText; font.pixelSize: 18
+    }
     Rectangle {   // colour badge
         id: badge
-        x: 10; y: 9; width: 26; height: 26; radius: 13
+        x: root.track.double ? 26 : 10; y: 9; width: 26; height: 26; radius: 13
         color: root.track.kind === "drums" ? Theme.drumRegion : Theme.audioRegion
         border.width: 1; border.color: "#30000000"
         Text { anchors.centerIn: parent; text: (root.track.name || "?").substring(0, 2).toUpperCase(); color: "#ffffff"; font.family: Theme.uiFont; font.pixelSize: 10; font.bold: true }
@@ -72,6 +76,7 @@ Rectangle {
             }
             DragHandler {
                 target: null
+                dragThreshold: Theme.touch ? 4 : 0
                 onCentroidChanged: if (active) App.setTrackVolume(root.index, Math.max(0, Math.min(1, centroid.position.x / fader.width)))
             }
             TapHandler {

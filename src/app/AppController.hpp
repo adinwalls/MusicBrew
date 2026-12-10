@@ -4,6 +4,9 @@
 #include "../audio/PipeWireOutput.hpp"
 #include "../engine/Session.hpp"
 #include "../engine/VoxInsert.hpp"
+#include "Dropbox.hpp"
+#include "../engine/TrackEffects.hpp"
+#include "../engine/Amp.hpp"
 #include <QObject>
 #include <QString>
 #include <QStringList>
@@ -31,11 +34,21 @@ class AppController : public QObject
     Q_PROPERTY(QVariantMap effect READ effect NOTIFY effectChanged)             // {} or {type, name, enabled, values[]}
     Q_PROPERTY(QVariantList effectSpecs READ effectSpecs CONSTANT)              // [{name, min, max, def, unit, kind}] by parameter number
     Q_PROPERTY(QStringList effectPresets READ effectPresets CONSTANT)
-    Q_PROPERTY(QString effectReadout READ effectReadout NOTIFY tick)            // what is being sung and what the voices sing
+    Q_PROPERTY(QString effectReadout READ effectReadout NOTIFY tick)
+    // The rack: every effect a track can have, in the order the sound passes through them:
+    // [{type, name, role, about, present, enabled, knobs: [{name, min, max, def, unit, value}]}]
+    Q_PROPERTY(QVariantList rack READ rack NOTIFY effectChanged)
+    Q_PROPERTY(QVariantMap levelCurve READ levelCurve NOTIFY effectChanged)   // LevelBrew's picture: {seconds, level[], ride[]}
+    Q_PROPERTY(QString tuneReadout READ tuneReadout NOTIFY tick)              // the note TuneBrew is pulling to, and how far off it was sung
+    Q_PROPERTY(double rideDb READ rideDb NOTIFY tick)                         // what LevelBrew is doing right now
+    Q_PROPERTY(double ampHeat READ ampHeat NOTIFY tick)                       // how hard AmpBrew is being pushed, 0 to 1
+    Q_PROPERTY(double compDb READ compDb NOTIFY tick)                         // the compressor's gain reduction            // what is being sung and what the voices sing
     // The mixer's master section.
     Q_PROPERTY(bool analog READ analog WRITE setAnalog NOTIFY mixerChanged)
     Q_PROPERTY(double masterTape READ masterTape WRITE setMasterTape NOTIFY mixerChanged)
     Q_PROPERTY(double masterDrive READ masterDrive WRITE setMasterDrive NOTIFY mixerChanged)
+    Q_PROPERTY(double masterLoud READ masterLoud WRITE setMasterLoud NOTIFY mixerChanged)   // 0..1: up to 12 dB into the limiter
+    Q_PROPERTY(double masterLimited READ masterLimited NOTIFY tick)      // dB the limiter is holding the peaks back by
     Q_PROPERTY(double masterHeat READ masterHeat NOTIFY tick)            // estimated distortion, percent
     Q_PROPERTY(QVariantList trackHeats READ trackHeats NOTIFY tick)
     Q_PROPERTY(double spaceReturn READ spaceReturn WRITE setSpaceReturn NOTIFY mixerChanged)
@@ -52,7 +65,12 @@ class AppController : public QObject
     Q_PROPERTY(bool metronome READ metronome WRITE setMetronome NOTIFY metronomeChanged)
     Q_PROPERTY(QVariantList tracks READ tracks NOTIFY tracksChanged)
     Q_PROPERTY(double songBeats READ songBeats NOTIFY tracksChanged)
+    Q_PROPERTY(double punchStart READ punchStart NOTIFY punchChanged)   // beats; -1: no punch range
+    Q_PROPERTY(double punchEnd READ punchEnd NOTIFY punchChanged)
     Q_PROPERTY(double gridOffset READ gridOffset NOTIFY tracksChanged)
+    Q_PROPERTY(QString songKey READ songKey NOTIFY keyChanged)             // "A minor", or empty if not known
+    Q_PROPERTY(QString songKeyShort READ songKeyShort NOTIFY keyChanged)   // "A min"
+    Q_PROPERTY(QStringList keyChoices READ keyChoices NOTIFY keyChanged)   // every key the song might be, most likely first
     Q_PROPERTY(bool snap READ snap WRITE setSnap NOTIFY snapChanged)
     Q_PROPERTY(QVariantList trackLevels READ trackLevels NOTIFY tick)
     Q_PROPERTY(QString message READ message NOTIFY messageChanged)
@@ -62,6 +80,12 @@ class AppController : public QObject
     // Songs are folders named <name>.musicbrew in the user's Music/MusicBrew folder.
     Q_PROPERTY(QString songName READ songName NOTIFY songChanged)       // empty: not saved yet
     Q_PROPERTY(bool modified READ modified NOTIFY songChanged)
+    Q_PROPERTY(QString version READ version CONSTANT)
+    // Where recording comes from: the inputs the system offers ("System default" first) and which is chosen.
+    Q_PROPERTY(QStringList inputNames READ inputNames NOTIFY inputsChanged)
+    Q_PROPERTY(int inputIndex READ inputIndex WRITE setInputIndex NOTIFY inputsChanged)
+    Q_PROPERTY(bool inputListening READ inputListening WRITE setInputListening NOTIFY inputsChanged)   // keep the input open to show its level
+    Q_PROPERTY(QObject* dropbox READ dropbox CONSTANT)                    // sign-in, folder and sync status, for the settings page
     Q_PROPERTY(QVariantList songs READ songs NOTIFY songsChanged)       // [{name, path, when}], newest first
     Q_PROPERTY(QString songsFolder READ songsFolder CONSTANT)
     // The Drummer editor, for the selected track when it is a Drummer track.
@@ -73,11 +97,14 @@ class AppController : public QObject
     Q_PROPERTY(int drummer READ drummer NOTIFY drummerChanged)
     Q_PROPERTY(QVariantList grooves READ grooves NOTIFY drummerChanged)
     Q_PROPERTY(int groove READ groove NOTIFY drummerChanged)
+    Q_PROPERTY(QVariantList sections READ sections NOTIFY tracksChanged)
+    Q_PROPERTY(int sectionIndex READ sectionIndex NOTIFY drummerChanged)
     Q_PROPERTY(double drumLoudness READ drumLoudness NOTIFY drummerChanged)
     Q_PROPERTY(double drumComplexity READ drumComplexity NOTIFY drummerChanged)
     Q_PROPERTY(bool drumPercussion READ drumPercussion WRITE setDrumPercussion NOTIFY drummerChanged)
     Q_PROPERTY(QString percussionName READ percussionName NOTIFY drummerChanged)
     Q_PROPERTY(QString grooveTitle READ grooveTitle NOTIFY drummerChanged)
+    Q_PROPERTY(QString grooveStyle READ grooveStyle NOTIFY drummerChanged)   // "rock", "hip-hop" or "pop"
     Q_PROPERTY(QStringList kitNames READ kitNames CONSTANT)                 // the kits a Drummer can play
     Q_PROPERTY(int drumKit READ drumKit WRITE setDrumKit NOTIFY drummerChanged)
     Q_PROPERTY(double drumFills READ drumFills WRITE setDrumFills NOTIFY drummerChanged)
@@ -99,6 +126,12 @@ public:
     QVariantList effectSpecs() const;
     QStringList effectPresets() const;
     QString effectReadout() const;
+    QVariantList rack() const;
+    QVariantMap levelCurve() const;
+    QString tuneReadout() const;
+    double rideDb() const { return rideNow; }
+    double compDb() const { return compNow; }
+    double ampHeat() const { return heatNow; }
     int recordState() const { return engine.isCountingIn() ? 1 : (engine.isRecording() || (taking && engine.isRecordArmed())) ? 2 : 0; }
     double inputLevel() const { return inLevel; }
     int recordTrack() const { return taking ? takeTrack : -1; }
@@ -110,6 +143,9 @@ public:
     double masterDrive() const { return engine.masterDrive.load(); }
     void setMasterDrive(double v);
     double masterHeat() const { return mHeat; }
+    double masterLoud() const { return engine.masterLoud.load(); }
+    void setMasterLoud(double v);
+    double masterLimited() const { return mLimited; }
     QVariantList trackHeats() const { return heats; }
     double spaceReturn() const { return engine.spaceReturn.load(); }
     void setSpaceReturn(double v);
@@ -154,13 +190,20 @@ public:
     int drummer() const;
     QVariantList grooves() const;
     int groove() const { auto* t = drummerTrack(); return t ? t->groove : -1; }
-    double drumLoudness() const { auto* t = drummerTrack(); return t ? t->loudness : 0.5; }
-    double drumComplexity() const { auto* t = drummerTrack(); return t ? t->complexity : 0.5; }
+    double drumLoudness() const { auto* t = drummerTrack(); const int sec = sectionIndex(); return !t ? 0.5 : sec >= 0 && sec < (int) t->sectionFeel.size() ? t->sectionFeel[(size_t) sec].first : t->loudness; }
+    double drumComplexity() const { auto* t = drummerTrack(); const int sec = sectionIndex(); return !t ? 0.5 : sec >= 0 && sec < (int) t->sectionFeel.size() ? t->sectionFeel[(size_t) sec].second : t->complexity; }
+    // Sections of the song (verse, chorus...): [{name, startBar, bars}], and which one the playhead is in (-1: none).
+    QVariantList sections() const;
+    int sectionIndex() const;
+    Q_INVOKABLE void splitSection();            // a new section from the playhead's bar
+    Q_INVOKABLE void renameSection(int step);   // the playhead's section: next or previous name
+    Q_INVOKABLE void removeSection();           // join the playhead's section to the one before
     bool drumPercussion() const { auto* t = drummerTrack(); return t && t->percussion; }
     void setDrumPercussion(bool on);
     QString percussionName() const;   // "Shaker", "Cabasa" or "Tambourine" for the selected Drummer track
     QString grooveTitle() const;
-    QStringList kitNames() const { return { QStringLiteral("Big Rusty"), QStringLiteral("808") }; }
+    QString grooveStyle() const;
+    QStringList kitNames() const;
     int drumKit() const;
     void setDrumKit(int index);
     double drumFills() const { auto* t = drummerTrack(); return t ? t->style.fills : 0.5; }
@@ -182,8 +225,18 @@ public:
     // Saves under `name` in the songs folder (the current name if empty). Returns false, with a message, on failure.
     Q_INVOKABLE bool saveSong(const QString& name = QString());
     Q_INVOKABLE bool songExists(const QString& name) const;
+    Q_INVOKABLE bool deleteSong(const QString& path);       // moves a saved song to the wastebasket
     Q_INVOKABLE void openSong(const QString& path);
-    bool saveTo(const QString& folder);    // any folder; used by saveSong() and the tests
+    QObject* dropbox() const { return cloud; }
+    QStringList inputNames() const;
+    int inputIndex() const;
+    void setInputIndex(int index);
+    bool inputListening() const { return listening; }
+    void setInputListening(bool on);
+    QString version() const { return QStringLiteral(MB_VERSION); }
+    bool saveTo(const QString& folder, bool recovery = false);    // any folder; used by saveSong(), autosave and the tests
+    Q_INVOKABLE bool recover();             // opens what autosave kept, if MusicBrew did not close properly last time
+    QString autosaveFolder() const;
     Q_INVOKABLE void setKitVolume(int track, int channel, double v);
     Q_INVOKABLE void setKitMute(int track, int channel, bool on);
     // Adds a Drummer track (loading the kit the first time), playing `drummer`'s first groove.
@@ -197,8 +250,11 @@ public:
     Q_INVOKABLE void setTrackMute(int index, bool on);
     Q_INVOKABLE void setTrackSolo(int index, bool on);
     Q_INVOKABLE void addEffect(const QString& type);
-    Q_INVOKABLE void removeEffect();
-    Q_INVOKABLE void setEffectEnabled(bool on);
+    Q_INVOKABLE void removeEffect(const QString& type);
+    Q_INVOKABLE void setEffectEnabled(const QString& type, bool on);
+    Q_INVOKABLE void addDouble();                           // a second take under the selected vocal, kept in time with it
+    Q_INVOKABLE void setDoubleSync(int level);              // 0 off, 1 loose, 2 tight, 3 locked
+    Q_INVOKABLE void setRackKnob(const QString& type, int knob, double value);   // LevelBrew and the compressor
     Q_INVOKABLE void setEffectParam(int param, double value);
     Q_INVOKABLE void loadEffectPreset(int index);
     Q_INVOKABLE QString effectText(int param, double value) const;   // "3rd up", "-3.0 dB", "A", ...
@@ -209,11 +265,17 @@ public:
     Q_INVOKABLE void addAudioTrack();
     // Starts a take on the selected audio track (or a new one) after a one-bar count-in; again to stop.
     Q_INVOKABLE void record();
-    Q_INVOKABLE void seek(double beats) { engine.seek(std::clamp(beats, 0.0, songLength - 0.001)); }
+    Q_INVOKABLE void seek(double beats) { returnBeat = std::clamp(beats, 0.0, songLength - 0.001); engine.seek(returnBeat); }
     Q_INVOKABLE void setTrackMonitor(int index, bool on);   // hear the input through this track and its effect
     Q_INVOKABLE void exportMix(const QString& file = QString());   // what you hear, as a WAV file
     Q_INVOKABLE void matchTempo(int track = -1);
+    Q_INVOKABLE void findSongKey(int track = -1);          // works out the key from the audio on a track
+    Q_INVOKABLE void nextKey();                             // switches to the next key the song might be
+    QString songKey() const;
+    QString songKeyShort() const;
+    QStringList keyChoices() const;
     Q_INVOKABLE void nudgeGrid(int beats, double ms);
+    Q_INVOKABLE double snapMove(double start, double deltaBeats, double pixelsPerBeat, bool free = false) const;
     Q_INVOKABLE double snapBeat(double beat, double pixelsPerBeat, bool free = false) const;
     bool snap() const { return snapOn; }
     void setSnap(bool on);
@@ -221,10 +283,22 @@ public:
     Q_INVOKABLE void moveRegion(int track, int index, double startBeat, int toTrack);
     Q_INVOKABLE void trimRegion(int track, int index, double startBeat, double endBeat);
     Q_INVOKABLE void removeRegion(int track, int index);
+    Q_INVOKABLE void nextTake(int track, int index, int step);      // switch to another take recorded over the same stretch
+    Q_INVOKABLE void setPunch(double fromBeat, double toBeat);      // record only inside this stretch
+    Q_INVOKABLE void clearPunch();
+    double punchStart() const { return punchA; }
+    double punchEnd() const { return punchB; }
+    Q_INVOKABLE void splitAtPlayhead(int track = -1, int index = -1);
+    Q_INVOKABLE void setRegionFade(int track, int index, double inBeats, double outBeats);
+    Q_INVOKABLE void copyRegion(int track, int index, bool cut = false);
+    Q_INVOKABLE void pasteRegion();                         // at the playhead, on the selected audio track
+    Q_INVOKABLE void redo();
     Q_INVOKABLE void undoTake();                            // removes the last recording
     double songBeats() const { return songLength; }
     bool exportNow(const QString& file);
-    Q_INVOKABLE void rewind() { engine.rewind(); }
+    Q_INVOKABLE void exportStems(const QString& folder = QString());   // every track as its own WAV file
+    bool exportStemsNow(const QString& folder);
+    Q_INVOKABLE void rewind() { returnBeat = 0.0; engine.rewind(); }
     Q_INVOKABLE void togglePlay() { setPlaying(!playing()); }
 
 signals:
@@ -236,6 +310,9 @@ signals:
     void metronomeChanged();
     void tracksChanged();
     void snapChanged();
+    void inputsChanged();
+    void punchChanged();
+    void keyChanged();
     void messageChanged();
     void selectedTrackChanged();
     void busyChanged();
@@ -267,6 +344,10 @@ private:
     void withKits(QStringList ids, std::function<void()> then);   // runs `then` once those kits are loaded (now, if they are)
     void markChanged();                                 // marks the song as changed since it was last saved
     void setClean(const QString& songName);
+    Dropbox* cloud = nullptr;
+    QTimer autosaveTimer;
+    long changes = 0, changesKept = 0;       // autosave runs when the song has changed since it last ran
+    void autosave();
     QString name;
     bool dirty = false;
     QString percussionOf(const musicbrew::Track& t) const;                  // regenerates the track's region from its groove and pad
@@ -278,18 +359,63 @@ private:
     bool isDark = true, isTouch = false;
     // The take being recorded: where it goes and the samples drained from the engine so far.
     bool taking = false, wasPlaying = false;
+    double returnBeat = -1.0;       // where the playhead goes back to when the song stops
     int takeTrack = -1, takeNumber = 0;
     std::vector<float> takeL, takeR;
-    double inLevel = 0.0, mHeat = 0.0;
+    double inLevel = 0.0, mHeat = 0.0, mLimited = 0.0;
     QVariantList heats;
     std::vector<double> trackHeat;
     void finishTake();
+    void performInto(musicbrew::Track& t);
+    int sectionAt(double beat) const;
+    double editBeat() const;
+    void sectionsChangedNow();
+    int sectionSeen = -1;
+    int placeTake(musicbrew::Track& t, musicbrew::Region take);
+    std::vector<int> takesAt(const musicbrew::Track& t, int index) const;
+    int takeNumberOf(const musicbrew::Track& t, int index) const { const auto g = takesAt(t, index); for (size_t i = 0; i < g.size(); ++i) if (g[i] == index) return (int) i + 1; return 1; }
+    double punchA = -1.0, punchB = -1.0;
+    bool listening = false;
+    int inputsSeen = -1;
     void updateInput();
     double songLength = 64.0;
-    bool exporting = false, snapOn = true;
-    std::shared_ptr<const musicbrew::AudioClip> lastTake;
+    bool exporting = false, snapOn = true, stemsMode = false;
+    QString stemLabel;
+    // Undo: the whole song as it was. Tracks are copied (clips and effects are shared, so that is cheap); the
+    // settings that live in shared, audio-thread-safe places (faders, effect knobs, kit levels) are copied out by value.
+    struct TrackState
+    {
+        musicbrew::Track track;
+        float gain, pan, send, tape, drive; bool mute, solo;
+        struct Fx { bool enabled = true; std::vector<float> params; } fx[7];
+        std::vector<float> kitGain; std::vector<bool> kitMute;
+    };
+    struct UndoState
+    {
+        std::vector<TrackState> tracks;
+        std::vector<musicbrew::Section> sections;
+        double tempo, gridOffset; int keyRoot; bool keyMinor; std::vector<std::pair<int, bool>> keyChoices;
+        float volume, masterTape, masterDrive, spaceReturn, masterLoud; int spacePreset; bool analog;
+    };
+    std::vector<UndoState> undoStack, redoStack;
+    UndoState capture() const;
+    void restore(const UndoState& u);
+    QString lastUndoTag;
+    qint64 lastUndoAt = 0;
+    musicbrew::Region copied;       // the clip on the clipboard (no clip: nothing copied)
+    std::weak_ptr<musicbrew::TrackShared> copiedFrom;
+    void remember(const QString& tag = QString());      // call before changing the song; changes with the same tag in quick succession are one step
+    void applySongKey();
+    void tuneToSongKey(int scale);             // every VoxBrew follows the song's key
+    QString detectKey(int track);     // sets the key from a track's audio; returns what to tell the user
     std::map<const void*, std::pair<std::weak_ptr<const musicbrew::AudioClip>, QVariantList>> peakCache;
     musicbrew::Track* effectTrack();
+    void alignDoubles();
+    std::vector<float> trackMono(const musicbrew::Track& t) const;
+    QString leadNameOf(const musicbrew::Track& t) const;
+    QString alignNote;
+    void feedRiders();              // gives each LevelBrew its track's audio when that audio has changed
+    double rideNow = 0.0, compNow = 0.0, heatNow = 0.0;
     const musicbrew::Track* effectTrack() const { return const_cast<AppController*>(this)->effectTrack(); }
     musicbrew::VoxInsert* vox() const;
     void setTrackValue(int index, const char* key, double v, std::atomic<float> musicbrew::TrackShared::* field, double lo);

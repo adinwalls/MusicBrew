@@ -87,6 +87,7 @@ struct RegionRT
     std::shared_ptr<const AudioClip> clip;   // keeps the samples alive while the audio thread uses them
     int64_t start = 0, length = 0;           // in engine samples from the start of the song
     int64_t offset = 0;                      // where in the clip the region starts
+    int64_t fadeIn = 0, fadeOut = 0;         // samples of fade at each end
 };
 
 struct TrackRT
@@ -96,7 +97,7 @@ struct TrackRT
     std::shared_ptr<const DrumKit> kit;      // drum tracks only
     std::shared_ptr<DrumShared> drums;
     std::vector<HitRT> hits;                 // sorted by start
-    std::shared_ptr<Insert> insert;          // an effect on the track (audio tracks), or none
+    std::shared_ptr<Insert> chain[7];        // the track's effects in the order the sound passes through them
 };
 
 struct Snapshot
@@ -142,6 +143,10 @@ public:
     std::atomic<bool> analog { true };            // console and tape on (off: a clean digital mix, for comparing)
     std::atomic<float> masterTape { 0.3f };       // 0..1
     std::atomic<float> masterDrive { 0.0f };      // 0..1: the saturator on the whole mix
+    // Loud: up to 12 dB pushed into a soft clipper after the master fader (Airwindows ClipOnly2), which also
+    // catches any peak that would otherwise clip. takeLimited() says by how many dB the peaks were held back.
+    std::atomic<float> masterLoud { 0.0f };       // 0..1
+    float takeLimited() noexcept { return limited.exchange(0.0f, std::memory_order_relaxed); }
     float takeMasterHeat() noexcept { return masterStrip && masterStrip->drive ? masterStrip->drive->takeHeat() : 0.0f; }
     std::atomic<int> spacePreset { 7 };           // SpaceBrew factory preset for the shared reverb
     std::atomic<float> spaceReturn { 0.8f };      // fader-law level of the reverb in the mix
@@ -160,6 +165,9 @@ public:
         countInRequest.store(countInBeats, std::memory_order_relaxed);
         playing.store(true, std::memory_order_relaxed);
     }
+    // Punch: with a range set, a take is only captured between these song positions (in samples), and the
+    // song stops shortly after the range ends. -1: no range.
+    std::atomic<int64_t> punchFrom { -1 }, punchTo { -1 };
     void stopRecording() noexcept { recordArmed.store(false, std::memory_order_relaxed); countInRequest.store(0, std::memory_order_relaxed); }
     bool isRecording() const noexcept { return recordActive.load(std::memory_order_relaxed); }
     bool isRecordArmed() const noexcept { return recordArmed.load(std::memory_order_relaxed); }
@@ -270,7 +278,9 @@ public:
 
         if (run && countInLeft == 0)
         {
-            if (done < frames && recordArmed.load(std::memory_order_relaxed) && !recordActive.load(std::memory_order_relaxed))
+            const int64_t from = punchFrom.load(std::memory_order_relaxed), to = punchTo.load(std::memory_order_relaxed);
+            if (done < frames && recordArmed.load(std::memory_order_relaxed) && !recordActive.load(std::memory_order_relaxed)
+                && (from < 0 || pos + (frames - done) > from))
             {
                 recordStartPos.store(pos, std::memory_order_relaxed);
                 recordActive.store(true, std::memory_order_relaxed);
@@ -282,6 +292,14 @@ public:
                 mixTracks(s, anySolo, done, n, true);
                 if (metronome.load(std::memory_order_relaxed)) startClicks(s, n, done);
                 pos += n; done += n;
+                // A punched take ends a quarter of a second after its range (the input arrives late, so it must run on a little).
+                if (to >= 0 && recordActive.load(std::memory_order_relaxed) && pos >= to + (int64_t) (0.25 * sr))
+                {
+                    recordArmed.store(false, std::memory_order_relaxed);
+                    playing.store(false, std::memory_order_relaxed);
+                    if (done < frames) mixTracks(s, anySolo, done, frames - done, false);
+                    break;
+                }
                 if (pos >= s.loopLength)
                 {
                     pos = 0; lastBeat = -1;
@@ -337,10 +355,23 @@ public:
 
         const float target = TrackShared::faderToGain(volume.load(std::memory_order_relaxed));   // 0.8 is unity, like the track faders
         float pkL = 0.0f, pkR = 0.0f;
+        const float push = std::pow(10.0f, 12.0f * std::clamp(masterLoud.load(std::memory_order_relaxed), 0.0f, 1.0f) / 20.0f);
+        float before = 0.0f;
         for (int i = 0; i < frames; ++i)
         {
-            master += 0.002f * (target - master);
-            left[i] = clip(left[i] * master); right[i] = clip(right[i] * master);
+            master += 0.002f * (target - master); loud += 0.002f * (push - loud);
+            left[i] *= master * loud; right[i] *= master * loud;
+            before = std::fmax(before, std::fmax(std::fabs(left[i]), std::fabs(right[i])));
+        }
+        if (masterStrip)
+        {
+            float* out[2] = { left, right };
+            masterStrip->clipper->process(out, out, frames);
+            if (before > 0.955f) raise(limited, 20.0f * std::log10(before / 0.955f));        // 0.955 is where ClipOnly2 holds the peaks
+        }
+        for (int i = 0; i < frames; ++i)
+        {
+            left[i] = clip(left[i]); right[i] = clip(right[i]);
             pkL = std::fmax(pkL, std::fabs(left[i])); pkR = std::fmax(pkR, std::fabs(right[i]));
         }
         uiBeats.store((double) pos / s.samplesPerBeat, std::memory_order_relaxed);
@@ -378,7 +409,9 @@ private:
         for (const auto& t : s.tracks)
         {
             TrackShared& sh = *t.shared;
-            Insert* fx = t.insert && t.insert->enabled.load(std::memory_order_relaxed) ? t.insert.get() : nullptr;
+            Insert* fxs[6]; int fxCount = 0; int64_t fxLatency = 0;
+            for (const auto& f : t.chain) if (f && f->enabled.load(std::memory_order_relaxed)) { fxs[fxCount++] = f.get(); fxLatency += f->latency(); }
+            const bool fx = fxCount > 0;
             const bool live = monitorNow && sh.monitor.load(std::memory_order_relaxed);
             if (!running && !t.drums && !fx && !live) { sh.smoothed = 0.0f; continue; }   // audio tracks fade in again on the next play
             const bool audible = !sh.mute.load(std::memory_order_relaxed) && (!anySolo || sh.solo.load(std::memory_order_relaxed));
@@ -388,7 +421,7 @@ private:
             for (int i = 0; i < n; ++i) scratchL[i] = scratchR[i] = 0.0f;
             if (t.drums) renderDrums(t, n, running);
             // An effect with latency gets its audio that much early, so what comes out is on time.
-            const int64_t from = pos + (fx ? fx->latency() : 0);
+            const int64_t from = pos + fxLatency;
             if (running) for (const auto& r : t.regions)
             {
                 const int64_t a = std::max<int64_t>(from, r.start), b = std::min<int64_t>(from + n, r.start + r.length);
@@ -396,10 +429,21 @@ private:
                 const float* cl = r.clip->left.data() + r.offset + (a - r.start);
                 const float* cr = r.clip->right.data() + r.offset + (a - r.start);
                 float* dl = scratchL + (a - from); float* dr = scratchR + (a - from);
-                for (int64_t i = 0; i < b - a; ++i) { dl[i] += cl[i]; dr[i] += cr[i]; }
+                const int64_t at = a - r.start;       // where in the region this block starts
+                if (at >= r.fadeIn && at + (b - a) <= r.length - r.fadeOut)
+                    for (int64_t i = 0; i < b - a; ++i) { dl[i] += cl[i]; dr[i] += cr[i]; }
+                else for (int64_t i = 0; i < b - a; ++i)      // inside a fade
+                {
+                    const int64_t p = at + i;
+                    float g = 1.0f;
+                    if (p < r.fadeIn) g = (float) p / (float) r.fadeIn;
+                    if (r.length - p <= r.fadeOut) g = std::min(g, (float) (r.length - p) / (float) r.fadeOut);
+                    dl[i] += cl[i] * g; dr[i] += cr[i] * g;
+                }
             }
             if (live) for (int i = 0; i < n; ++i) { scratchL[i] += monInL[offset + i]; scratchR[i] += monInR[offset + i]; }
-            if (fx) fx->process(scratchL, scratchR, n);
+            int64_t fxAt = from;                       // each effect is told where its block sits in the song
+            for (int f = 0; f < fxCount; ++f) { fxs[f]->locate(fxAt, running); fxs[f]->process(scratchL, scratchR, n); fxAt -= fxs[f]->latency(); }
             // Drive sits before the fader, so the fader does not change how hard the saturator is pushed.
             if (analogNow && sh.strip)
             {
@@ -541,7 +585,8 @@ private:
     int64_t pos = 0, lastBeat = -1;
     long clickAge = -1;
     int clickDelay = 0;
-    float master = 0.0f;
+    float master = 0.0f, loud = 1.0f;
+    std::atomic<float> limited { 0.0f };
     float scratchL[kMaxBlock], scratchR[kMaxBlock];
     float busL[kMaxBlock], busR[kMaxBlock], cleanL[kMaxBlock], cleanR[kMaxBlock], sendL[kMaxBlock], sendR[kMaxBlock];
     std::unique_ptr<MasterStrip> masterStrip;

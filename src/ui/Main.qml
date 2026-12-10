@@ -13,34 +13,68 @@ Window {
     color: Theme.window
 
     readonly property real songBars: App.songBeats / 4
-    readonly property real barWidth: Math.min(60, Math.max(2, (timeline.width - 6) / songBars))   // pixels per bar: the whole song always fits
+    // Zoom: 1 shows the whole song; turning it up widens the bars and the timeline scrolls sideways.
+    property real zoom: 1
+    readonly property real fitBarWidth: Math.min(60, Math.max(2, (timeline.width - 6) / songBars))
+    readonly property real maxZoom: Math.max(1, Math.min(12000 / Math.max(1, songBars * fitBarWidth), 256 / fitBarWidth))   // never wider than 12000 pixels, nor 64 to a beat
+    readonly property real barWidth: fitBarWidth * Math.max(1, Math.min(maxZoom, zoom))   // pixels per bar
+    readonly property real scrollX: lanes.contentX
+    // Zooms about a point of the visible timeline (its x in pixels), keeping what is under it where it is.
+    function zoomBy(factor, aroundX) {
+        var z = Math.max(1, Math.min(maxZoom, zoom * factor));
+        if (z === zoom) return;
+        var beatUnder = (lanes.contentX + aroundX) / barWidth;
+        zoom = z;
+        lanes.contentX = Math.max(0, Math.min(Math.max(0, lanes.contentWidth - lanes.width), beatUnder * barWidth - aroundX));
+    }
+    function showPlayhead() {     // while playing, turn the page when the playhead leaves the view
+        var x = App.positionBeats / 4 * barWidth;
+        if (zoom > 1 && (x < lanes.contentX || x > lanes.contentX + lanes.width - 30))
+            lanes.contentX = Math.max(0, Math.min(Math.max(0, lanes.contentWidth - lanes.width), x - 60));
+    }
+    Connections { target: App; function onTick() { if (App.playing) win.showPlayhead() } }
     readonly property int barStep: Math.max(1, Math.pow(2, Math.ceil(Math.log(30 / barWidth) / Math.LN2)))   // number every bar, or every 2nd, 4th, 8th…
     property bool mixer: false            // the console instead of the timeline
 
     // The transport keys rest while the song menu is open, so they can be typed into the name.
-    Shortcut { sequence: "Space"; enabled: !songMenu.visible; onActivated: App.togglePlay() }
-    Shortcut { sequence: "Return"; enabled: !songMenu.visible; onActivated: App.rewind() }
-    Shortcut { sequence: "R"; enabled: !songMenu.visible; onActivated: App.record() }
-    Shortcut { sequence: "M"; enabled: !songMenu.visible; onActivated: App.metronome = !App.metronome }
-    Shortcut { sequence: "X"; enabled: !songMenu.visible; onActivated: win.mixer = !win.mixer }
+    Shortcut { sequence: "Space"; enabled: !win.menuOpen; onActivated: App.togglePlay() }
+    Shortcut { sequence: "Return"; enabled: !win.menuOpen; onActivated: App.rewind() }
+    Shortcut { sequence: "R"; enabled: !win.menuOpen; onActivated: App.record() }
+    Shortcut { sequence: "M"; enabled: !win.menuOpen; onActivated: App.metronome = !App.metronome }
+    Shortcut { sequence: "X"; enabled: !win.menuOpen; onActivated: win.mixer = !win.mixer }
     Shortcut { sequence: StandardKey.Save; onActivated: App.songName.length > 0 ? App.saveSong() : songMenu.open() }
     property int selRegionTrack: -1
     property int selRegionIndex: -1
     Connections { target: App; function onTracksChanged() { win.selRegionTrack = -1; win.selRegionIndex = -1 } }
-    Shortcut { sequences: ["Delete", "Backspace"]; enabled: !songMenu.visible && win.selRegionTrack >= 0; onActivated: App.removeRegion(win.selRegionTrack, win.selRegionIndex) }
+    Shortcut { sequences: ["Delete", "Backspace"]; enabled: !win.menuOpen && win.selRegionTrack >= 0; onActivated: App.removeRegion(win.selRegionTrack, win.selRegionIndex) }
     readonly property real gridX: App.gridOffset / 4 * barWidth     // where bar 1 starts
     function tempoLabel() { return Math.abs(App.tempo - Math.round(App.tempo)) < 0.005 ? Math.round(App.tempo) : App.tempo.toFixed(2) }
-    Shortcut { sequence: "G"; enabled: !songMenu.visible; onActivated: App.snap = !App.snap }
-    Shortcut { sequence: "T"; enabled: !songMenu.visible; onActivated: App.matchTempo(-1) }
-    Shortcut { sequence: "["; enabled: !songMenu.visible; onActivated: App.nudgeGrid(-1, 0) }
-    Shortcut { sequence: "]"; enabled: !songMenu.visible; onActivated: App.nudgeGrid(1, 0) }
-    Shortcut { sequence: "{"; enabled: !songMenu.visible; onActivated: App.nudgeGrid(0, -5) }
-    Shortcut { sequence: "}"; enabled: !songMenu.visible; onActivated: App.nudgeGrid(0, 5) }
-    Shortcut { sequence: "Ctrl+E"; enabled: !songMenu.visible; onActivated: App.exportMix() }
-    Shortcut { sequences: [StandardKey.Undo]; enabled: !songMenu.visible; onActivated: App.undoTake() }
+    Shortcut { sequence: "G"; enabled: !win.menuOpen; onActivated: App.snap = !App.snap }
+    Shortcut { sequence: "K"; enabled: !win.menuOpen; onActivated: App.nextKey() }
+    Shortcut { sequence: "Shift+K"; enabled: !win.menuOpen; onActivated: App.findSongKey(-1) }
+    Shortcut { sequence: "T"; enabled: !win.menuOpen; onActivated: App.matchTempo(-1) }
+    Shortcut { sequence: "["; enabled: !win.menuOpen; onActivated: App.nudgeGrid(-1, 0) }
+    Shortcut { sequence: "]"; enabled: !win.menuOpen; onActivated: App.nudgeGrid(1, 0) }
+    Shortcut { sequence: "{"; enabled: !win.menuOpen; onActivated: App.nudgeGrid(0, -5) }
+    Shortcut { sequence: "}"; enabled: !win.menuOpen; onActivated: App.nudgeGrid(0, 5) }
+    Shortcut { sequences: ["=", "+"]; enabled: !win.menuOpen; onActivated: win.zoomBy(1.5, timeline.width / 2) }
+    Shortcut { sequence: "-"; enabled: !win.menuOpen; onActivated: win.zoomBy(1 / 1.5, timeline.width / 2) }
+    Shortcut { sequence: "0"; enabled: !win.menuOpen; onActivated: { win.zoom = 1; lanes.contentX = 0 } }
+    Shortcut { sequences: ["S", "Ctrl+T"]; enabled: !win.menuOpen; onActivated: App.splitAtPlayhead(win.selRegionTrack >= 0 ? win.selRegionTrack : -1, win.selRegionIndex) }
+    Shortcut { sequences: [StandardKey.Copy]; enabled: !win.menuOpen; onActivated: App.copyRegion(win.selRegionTrack, win.selRegionIndex, false) }
+    Shortcut { sequences: [StandardKey.Cut]; enabled: !win.menuOpen; onActivated: App.copyRegion(win.selRegionTrack, win.selRegionIndex, true) }
+    Shortcut { sequences: [StandardKey.Paste]; enabled: !win.menuOpen; onActivated: App.pasteRegion() }
+    Shortcut { sequence: "Ctrl+,"; onActivated: settingsMenu.visible ? settingsMenu.close() : settingsMenu.open() }
+    Shortcut { sequence: "Ctrl+Shift+E"; enabled: !win.menuOpen; onActivated: App.exportStems() }
+    Shortcut { sequence: "Ctrl+E"; enabled: !win.menuOpen; onActivated: App.exportMix() }
+    Shortcut { sequences: [StandardKey.Redo]; enabled: !win.menuOpen; onActivated: App.redo() }
+    Shortcut { sequences: [StandardKey.Undo]; enabled: !win.menuOpen; onActivated: App.undoTake() }
     Shortcut { sequence: StandardKey.Open; onActivated: songMenu.open() }
     Shortcut { sequence: StandardKey.New; onActivated: songMenu.open() }
     SongMenu { id: songMenu }
+    SettingsMenu { id: settingsMenu; onAboutAsked: { settingsMenu.close(); aboutScreen.open() } }
+    AboutScreen { id: aboutScreen }
+    readonly property bool menuOpen: songMenu.visible || settingsMenu.visible || aboutScreen.visible     // typing in a menu must not trigger the single-key shortcuts
     // Closing with unsaved changes opens the song menu instead; closing again really quits.
     property bool closeWarned: false
     onClosing: (close) => {
@@ -112,6 +146,17 @@ Window {
                         anchors { left: parent.left; leftMargin: 16; verticalCenter: parent.verticalCenter }
                         text: App.positionText; color: Theme.lcdText; font.family: Theme.lcdFont; font.pixelSize: 28; font.letterSpacing: 2
                     }
+                    Text {   // the song's key: click to try the next key it might be
+                        id: keyText
+                        anchors { right: tempoText.left; rightMargin: 18; verticalCenter: parent.verticalCenter }
+                        horizontalAlignment: Text.AlignRight
+                        text: "KEY\n" + (App.songKeyShort.length > 0 ? App.songKeyShort : "– –"); color: Theme.lcdText; font.family: Theme.lcdFont; font.pixelSize: 13
+                        opacity: App.songKeyShort.length > 0 ? 1 : 0.55
+                        Accessible.role: Accessible.Button; Accessible.name: "Song key: " + (App.songKey || "not known") + ". Click for the next likely key."
+                        Rectangle { anchors { fill: parent; margins: -5 } radius: 5; color: "transparent"; border.width: 1; border.color: Theme.lcdText; opacity: keyHover.hovered ? 0.6 : 0 }
+                        HoverHandler { id: keyHover; cursorShape: Qt.PointingHandCursor }
+                        TapHandler { onTapped: App.nextKey() }
+                    }
                     Text {   // the project tempo: drag up or down, scroll, or double-click for 120
                         id: tempoText
                         anchors { right: parent.right; rightMargin: 16; verticalCenter: parent.verticalCenter }
@@ -125,6 +170,7 @@ Window {
                         HoverHandler { id: tempoHover; cursorShape: Qt.SizeVerCursor }
                         DragHandler {
                             id: tempoDrag; target: null
+                            dragThreshold: Theme.touch ? 4 : 0
                             property real start: 120
                             onActiveChanged: if (active) start = App.tempo
                             onTranslationChanged: if (active) App.tempo = Math.round(start - translation.y / 3)
@@ -145,6 +191,13 @@ Window {
                 }
                 Segment { anchors.verticalCenter: parent.verticalCenter; labels: ["Light", "Dark"]; current: App.dark ? 1 : 0; onPicked: (i) => App.dark = (i === 1) }
                 Segment { anchors.verticalCenter: parent.verticalCenter; labels: ["Mouse", "Touch"]; current: App.touch ? 1 : 0; onPicked: (i) => App.touch = (i === 1) }
+                Text {      // settings
+                    anchors.verticalCenter: parent.verticalCenter
+                    text: "⚙"; color: gearHover.hovered ? Theme.accent : Theme.text; font.pixelSize: Math.round(22 * Theme.unit)
+                    Accessible.role: Accessible.Button; Accessible.name: "Settings"
+                    HoverHandler { id: gearHover; cursorShape: Qt.PointingHandCursor }
+                    TapHandler { margin: 8; onTapped: settingsMenu.visible ? settingsMenu.close() : settingsMenu.open() }
+                }
             }
         }
 
@@ -203,19 +256,23 @@ Window {
             Flickable {
                 id: lanes
                 anchors { fill: parent; topMargin: 30 }
-                contentWidth: width; contentHeight: Math.max(height, App.tracks.length * Theme.trackHeight)
+                contentWidth: Math.max(width, win.zoom > 1 ? win.songBars * win.barWidth + 40 : width); contentHeight: Math.max(height, App.tracks.length * Theme.trackHeight)
                 boundsBehavior: Flickable.StopAtBounds; clip: true
+                WheelHandler {   // Ctrl + wheel zooms about the pointer
+                    acceptedModifiers: Qt.ControlModifier
+                    onWheel: (ev) => win.zoomBy(ev.angleDelta.y > 0 ? 1.25 : 0.8, point.position.x - lanes.contentX)
+                }
                 Repeater {   // bar lines
-                    model: Math.max(0, Math.ceil(timeline.width / win.barWidth / win.barStep))
+                    model: Math.max(0, Math.ceil(lanes.contentWidth / win.barWidth / win.barStep))
                     Rectangle { x: win.gridX + index * win.barStep * win.barWidth; width: 1; height: lanes.contentHeight; color: Theme.grid }
                 }
                 Column {
-                    width: parent.width
+                    width: lanes.contentWidth
                     Repeater {
                         model: App.tracks
                         Item {
                             id: lane
-                            width: lanes.width; height: Theme.trackHeight
+                            width: lanes.contentWidth; height: Theme.trackHeight
                             readonly property string kind: modelData.kind
                             readonly property int trackIndex: index
                             z: laneRegions.count > 0 && win.selRegionTrack === index ? 2 : 0   // a region dragged to another track stays on top
@@ -245,15 +302,57 @@ Window {
             Rectangle {   // click the ruler to move the playhead to that beat
                 id: ruler; width: parent.width; height: 30; color: Theme.header
                 Accessible.role: Accessible.Slider; Accessible.name: "Song position"
-                TapHandler { onTapped: (pt) => App.seek(App.snapBeat(pt.position.x / win.barWidth * 4, win.barWidth / 4, pt.modifiers & Qt.ShiftModifier)) }
+                TapHandler {
+                    onTapped: (pt) => App.seek(App.snapBeat((pt.position.x + win.scrollX) / win.barWidth * 4, win.barWidth / 4, pt.modifiers & Qt.ShiftModifier))
+                    onDoubleTapped: App.clearPunch()
+                }
+                DragHandler {      // drag along the ruler to mark a stretch to punch in on
+                    id: punchDrag
+                    target: null
+                    property real from: 0
+                    property real to: 0
+                    function beatAt(x) { return App.snapBeat((x + win.scrollX) / win.barWidth * 4, win.barWidth / 4, false) }
+                    onActiveChanged: {
+                        if (active) { from = beatAt(centroid.pressPosition.x); to = from; }
+                        else App.setPunch(from, to)
+                    }
+                    onCentroidChanged: if (active) to = beatAt(centroid.position.x)
+                }
                 HoverHandler { cursorShape: Qt.PointingHandCursor }
             }
             Repeater {
-                model: Math.max(0, Math.ceil(timeline.width / win.barWidth / win.barStep))
+                model: Math.max(0, Math.ceil(lanes.contentWidth / win.barWidth / win.barStep))
                 Item {
-                    x: win.gridX + index * win.barStep * win.barWidth; width: win.barStep * win.barWidth; height: 30
+                    x: win.gridX + index * win.barStep * win.barWidth - win.scrollX; width: win.barStep * win.barWidth; height: 30
+                    visible: x > -width && x < timeline.width
                     Rectangle { width: 1; height: parent.height; color: Theme.grid }
-                    Text { x: 6; y: 8; text: index * win.barStep + 1; color: index * win.barStep < win.songBars ? Theme.subText : Theme.label; font.family: Theme.uiFont; font.pixelSize: 11 }
+                    Text { x: 6; y: App.sections.length > 0 ? 2 : 8; text: index * win.barStep + 1; color: index * win.barStep < win.songBars ? Theme.subText : Theme.label; font.family: Theme.uiFont; font.pixelSize: 11 }
+                }
+            }
+            Rectangle {      // the punch range: only this stretch is recorded
+                readonly property real a: punchDrag.active ? Math.min(punchDrag.from, punchDrag.to) : App.punchStart
+                readonly property real b: punchDrag.active ? Math.max(punchDrag.from, punchDrag.to) : App.punchEnd
+                visible: b > a && a >= 0
+                x: a / 4 * win.barWidth - win.scrollX; width: (b - a) / 4 * win.barWidth; y: 0; height: parent.height
+                color: "#c8321e"; opacity: 0.16
+                Rectangle { width: parent.width; height: 26; color: "#c8321e"; opacity: 2.2 }
+                Rectangle { width: 1; height: parent.height; color: "#c8321e"; opacity: 4 }
+                Rectangle { anchors.right: parent.right; width: 1; height: parent.height; color: "#c8321e"; opacity: 4 }
+            }
+            Text {
+                visible: App.punchEnd > App.punchStart && App.punchStart >= 0 && !punchDrag.active
+                x: App.punchStart / 4 * win.barWidth - win.scrollX + 5; y: 13; text: "PUNCH"; color: "#ffffff"; font.family: Theme.uiFont; font.pixelSize: 8; font.bold: true; font.letterSpacing: 1
+            }
+            Repeater {      // the song's sections, along the bottom of the ruler; click one to go to its start
+                model: App.sections
+                Rectangle {
+                    readonly property bool here: App.sectionIndex === index
+                    x: win.gridX + modelData.startBar * win.barWidth - win.scrollX + 1; width: Math.max(4, modelData.bars * win.barWidth - 2)
+                    y: 17; height: 12; radius: 3
+                    color: here ? Theme.accent : (Theme.dark ? "#3d5a4f" : "#b9c7bf"); opacity: 0.95
+                    Accessible.role: Accessible.Button; Accessible.name: "Section " + modelData.name + ", from bar " + (modelData.startBar + 1)
+                    Text { x: 5; width: parent.width - 8; anchors.verticalCenter: parent.verticalCenter; elide: Text.ElideRight; text: modelData.name; color: parent.here ? Theme.accentText : Theme.text; font.family: Theme.uiFont; font.pixelSize: 9; font.bold: true }
+                    TapHandler { onTapped: App.seek(App.gridOffset + modelData.startBar * 4) }
                 }
             }
             Rectangle { y: 30; width: parent.width; height: 1; color: Theme.border }
@@ -261,9 +360,27 @@ Window {
                 y: 31; width: parent.width; height: 10
                 gradient: Gradient { GradientStop { position: 0; color: Theme.dark ? "#66000000" : "#22000000" } GradientStop { position: 1; color: "#00000000" } }
             }
-            Rectangle { x: 0; y: 26; width: win.songBars * win.barWidth; height: 4; color: Theme.accent; opacity: 0.55 }   // the length of the song
-            Rectangle { x: win.songBars * win.barWidth; y: 30; width: Math.max(0, parent.width - x); height: parent.height; color: Theme.dark ? "#55000000" : "#18000000" }   // beyond the cycle
-            Rectangle { x: App.positionBeats / 4 * win.barWidth; width: 2; height: parent.height; color: Theme.accent }   // playhead
+            Rectangle { x: -win.scrollX; y: 26; width: win.songBars * win.barWidth; height: 4; color: Theme.accent; opacity: 0.55 }   // the length of the song
+            Rectangle { x: win.songBars * win.barWidth - win.scrollX; y: 30; width: Math.max(0, parent.width - x); height: parent.height; color: Theme.dark ? "#55000000" : "#18000000" }   // beyond the cycle
+            Rectangle { x: App.positionBeats / 4 * win.barWidth - win.scrollX; width: 2; height: parent.height; color: Theme.accent; visible: x >= 0 }   // playhead
+            Row {      // zoom
+                anchors { right: parent.right; bottom: parent.bottom; margins: 8 } spacing: 4; z: 5
+                Repeater {
+                    model: [{ t: "−", n: "Zoom out", f: 1 / 1.5 }, { t: "+", n: "Zoom in", f: 1.5 }]
+                    Rectangle {
+                        width: Math.round(24 * Theme.unit); height: width; radius: 6; color: Theme.header; border.width: 1; border.color: Theme.border
+                        opacity: (index === 0 ? win.zoom > 1 : win.zoom < win.maxZoom) ? 0.95 : 0.4
+                        Accessible.role: Accessible.Button; Accessible.name: modelData.n
+                        Text { anchors.centerIn: parent; text: modelData.t; color: Theme.text; font.family: Theme.uiFont; font.pixelSize: 15; font.bold: true }
+                        TapHandler { onTapped: win.zoomBy(modelData.f, timeline.width / 2) }
+                    }
+                }
+            }
+            Rectangle {      // where the view sits in the song, when zoomed in
+                visible: win.zoom > 1
+                anchors.bottom: parent.bottom; height: 4; radius: 2; color: Theme.accent; opacity: 0.7
+                x: lanes.contentX / lanes.contentWidth * parent.width; width: Math.max(24, lanes.width / lanes.contentWidth * parent.width)
+            }
         }
         DropArea {
             anchors.fill: parent

@@ -15,6 +15,16 @@ Rectangle {
     readonly property var specs: App.effectSpecs
     readonly property var track: App.selectedTrack >= 0 && App.selectedTrack < App.tracks.length ? App.tracks[App.selectedTrack] : null
     function val(i) { return has ? fx.values[i] : 0 }
+    // The rack: which effects the track has, and which one's controls are showing.
+    readonly property var rackList: App.rack
+    property string picked: "voxbrew"
+    function slot(type) { for (var i = 0; i < rackList.length; ++i) if (rackList[i].type === type) return rackList[i]; return ({ present: false, enabled: false, knobs: [] }) }
+    readonly property string open: {
+        if (slot(picked).present) return picked;
+        for (var i = 0; i < rackList.length; ++i) if (rackList[i].present) return rackList[i].type;
+        return "";
+    }
+    readonly property var slotColours: ({ levelbrew: ["#2f8f6a", "#1c5a43"], tunebrew: ["#8a5fd0", "#5a3a96"], spacebrew: ["#2f9aa8", "#1b616b"], eq: ["#b8a23a", "#7a6a1e"], voxbrew: ["#3F7FD6", "#2c5fa8"], compressor: ["#c9772f", "#8a4a16"], amp: ["#b5483a", "#74261d"] })
     Rectangle { width: parent.width; height: 1; color: Theme.border }
     Rectangle { y: 1; width: parent.width; height: 1; color: Theme.dark ? "#14ffffff" : "#90ffffff" }
 
@@ -43,6 +53,17 @@ Rectangle {
         Text { anchors { right: parent.right; rightMargin: 6; verticalCenter: parent.verticalCenter } text: "▶"; color: Theme.lcdText; font.pixelSize: 9; TapHandler { margin: 8; onTapped: st.step(1) } }
         WheelHandler { onWheel: (ev) => st.step(ev.angleDelta.y > 0 ? 1 : -1) }
     }
+    // A knob of LevelBrew or the compressor.
+    component K: MiniKnob {
+        property string fxType: ""
+        property int k: 0
+        readonly property var s: root.slot(fxType).knobs[k] || ({ name: "", min: 0, max: 1, def: 0, unit: "", value: 0 })
+        width: Math.round(58 * Math.min(root.u, 1.15)); labelSize: 10
+        label: s.name; defaultValue: (s.def - s.min) / (s.max - s.min)
+        value: (s.value - s.min) / (s.max - s.min)
+        valueText: s.unit === "Hz" && s.value <= s.min + 1 ? "Off" : (s.unit === "dB" && s.value > 0 ? "+" : "") + (s.unit === "s" ? s.value.toFixed(2) : s.unit === "dB" ? s.value.toFixed(1) : Math.round(s.value)) + " " + s.unit
+        onMoved: (n) => App.setRackKnob(fxType, k, s.min + n * (s.max - s.min))
+    }
     component Lamp: Rectangle {   // a small lit push button
         property bool on: false
         property string text: ""
@@ -70,12 +91,52 @@ Rectangle {
         x: 16; width: parent.width - 32; height: Math.round(40 * root.u)
         Rectangle { id: dot; anchors.verticalCenter: parent.verticalCenter; width: 8; height: 8; radius: 4; color: Theme.audioRegion }
         Text { id: title; anchors { left: dot.right; leftMargin: 10; verticalCenter: parent.verticalCenter } text: "EFFECTS"; color: Theme.text; font.family: Theme.uiFont; font.pixelSize: 13; font.bold: true; font.letterSpacing: 2 }
-        Text { anchors { left: title.right; leftMargin: 14; verticalCenter: parent.verticalCenter } text: root.track ? root.track.name : ""; color: Theme.subText; font.family: Theme.uiFont; font.pixelSize: 12 }
+        Text { id: trackName; anchors { left: title.right; leftMargin: 14; verticalCenter: parent.verticalCenter } text: root.track ? root.track.name : ""; color: Theme.subText; font.family: Theme.uiFont; font.pixelSize: 12 }
+        // Doubles: a vocal gets a button that adds a second take under it; a double shows how tightly it follows its lead.
+        Rectangle {
+            visible: !!root.track && !root.track.double
+            anchors { left: trackName.right; leftMargin: 18; verticalCenter: parent.verticalCenter }
+            height: Math.round(24 * root.u); width: addDoubleText.width + 22; radius: 6; color: "transparent"; border.width: 1; border.color: Theme.border
+            Accessible.role: Accessible.Button; Accessible.name: "Add a double of this track"
+            Text { id: addDoubleText; anchors.centerIn: parent; text: "+ Double"; color: Theme.text; font.family: Theme.uiFont; font.pixelSize: 11; font.bold: true }
+            TapHandler { onTapped: App.addDouble() }
+        }
+        Row {
+            visible: !!root.track && !!root.track.double
+            anchors { left: trackName.right; leftMargin: 18; verticalCenter: parent.verticalCenter }
+            spacing: 8
+            Text { anchors.verticalCenter: parent.verticalCenter; text: "follows “" + (root.track ? root.track.lead : "") + "”"; color: Theme.subText; font.family: Theme.uiFont; font.pixelSize: 11 }
+            Rectangle {
+                height: Math.round(26 * root.u); width: syncRow.width + 4; radius: 7
+                color: Theme.dark ? "#59000000" : "#24000000"; border.width: 1; border.color: Theme.dark ? "#30000000" : "#18000000"
+                Row {
+                    id: syncRow; x: 2; anchors.verticalCenter: parent.verticalCenter
+                    Repeater {
+                        model: ["Off", "Loose", "Tight", "Locked"]
+                        Rectangle {
+                            readonly property bool on: !!root.track && root.track.sync === index
+                            width: Math.round(54 * root.u); height: Math.round(22 * root.u); radius: 5
+                            color: on ? Theme.accent : "transparent"
+                            Accessible.role: Accessible.RadioButton; Accessible.name: "Sync " + modelData; Accessible.checked: on
+                            Text { anchors.centerIn: parent; text: modelData; color: parent.on ? Theme.accentText : Theme.text; font.family: Theme.uiFont; font.pixelSize: 11; font.bold: parent.on }
+                            TapHandler { onTapped: App.setDoubleSync(index) }
+                        }
+                    }
+                }
+            }
+            Rectangle {
+                anchors.verticalCenter: parent.verticalCenter
+                height: Math.round(24 * root.u); width: moreDoubleText.width + 22; radius: 6; color: "transparent"; border.width: 1; border.color: Theme.border
+                Accessible.role: Accessible.Button; Accessible.name: "Add another double of the same lead"
+                Text { id: moreDoubleText; anchors.centerIn: parent; text: "+ Double"; color: Theme.text; font.family: Theme.uiFont; font.pixelSize: 11; font.bold: true }
+                TapHandler { onTapped: App.addDouble() }
+            }
+        }
         Rectangle {   // what the effect hears and sings
-            visible: root.has
+            visible: root.open === "voxbrew" || root.open === "tunebrew"
             anchors { right: parent.right; verticalCenter: parent.verticalCenter }
             height: Math.round(28 * root.u); width: Math.round(330 * Math.min(root.u, 1.1)); radius: 6; color: Theme.lcd; border.width: 1; border.color: Theme.border
-            Text { anchors { fill: parent; leftMargin: 10; rightMargin: 10 } verticalAlignment: Text.AlignVCenter; elide: Text.ElideRight; text: App.effectReadout; color: Theme.lcdText; font.family: Theme.lcdFont; font.pixelSize: Math.round(13 * root.u) }
+            Text { anchors { fill: parent; leftMargin: 10; rightMargin: 10 } verticalAlignment: Text.AlignVCenter; elide: Text.ElideRight; text: root.open === "tunebrew" ? App.tuneReadout : App.effectReadout; color: Theme.lcdText; font.family: Theme.lcdFont; font.pixelSize: Math.round(13 * root.u) }
         }
         Rectangle { anchors.bottom: parent.bottom; width: parent.width; height: 1; color: Theme.border; opacity: 0.6 }
     }
@@ -85,45 +146,337 @@ Rectangle {
         anchors { left: parent.left; right: parent.right; top: header.bottom; bottom: parent.bottom; leftMargin: 16; rightMargin: 16; topMargin: 10; bottomMargin: 12 }
         spacing: 10
 
-        // ---------------- the rack: this track's effects ----------------
+        // ---------------- the rack: this track's effects, top to bottom in the order the sound passes ----------------
         Column {
             id: rack
-            width: Math.round(132 * Math.min(root.u, 1.1)); spacing: 6
-            Heading { text: "RACK" }
-            Rectangle {   // the VoxBrew slot
-                visible: root.has
-                width: parent.width; height: Math.round(54 * root.u); radius: Theme.radius
-                border.width: 2; border.color: Theme.accent
-                gradient: Gradient { GradientStop { position: 0; color: Theme.dark ? "#2a4a6a" : "#3F7FD6" } GradientStop { position: 1; color: Theme.dark ? "#16304a" : "#2c5fa8" } }
-                Text { x: 10; y: 7; text: "VoxBrew"; color: "#ffffff"; font.family: Theme.uiFont; font.pixelSize: 14; font.bold: true }
-                Text { x: 10; y: 27; text: "Harmonizer"; color: "#d8e6f6"; font.family: Theme.uiFont; font.pixelSize: 10 }
-                Rectangle {   // power lamp
-                    anchors { right: parent.right; rightMargin: 30; verticalCenter: parent.verticalCenter } width: 14; height: 14; radius: 7
-                    color: root.fx.enabled ? "#58D68D" : "#3a2a1c"; border.width: 1; border.color: "#000000"
-                    Accessible.role: Accessible.CheckBox; Accessible.name: "VoxBrew on"; Accessible.checked: !!root.fx.enabled
-                    TapHandler { margin: 6; onTapped: App.setEffectEnabled(!root.fx.enabled) }
+            width: Math.round(140 * Math.min(root.u, 1.1)); spacing: 2
+            Repeater {
+                model: 7
+                Rectangle {
+                    id: slotBox
+                    readonly property var e: root.rackList[index] || ({ type: "", name: "", role: "", present: false, enabled: false })
+                    readonly property var tint: root.slotColours[e.type] || ["#555555", "#333333"]
+                    width: rack.width; height: Math.floor((cols.height - 15) / 7); radius: Math.min(Theme.radius, 8)
+                    color: "transparent"
+                    border.width: e.present ? (root.open === e.type ? 2 : 1) : 1
+                    border.color: e.present && root.open === e.type ? Theme.accent : Theme.border
+                    Rectangle {
+                        visible: slotBox.e.present; anchors { fill: parent; margins: slotBox.border.width } radius: parent.radius - 1
+                        opacity: slotBox.e.enabled ? 1 : 0.5
+                        gradient: Gradient { GradientStop { position: 0; color: Theme.dark ? Qt.darker(slotBox.tint[0], 1.5) : slotBox.tint[0] } GradientStop { position: 1; color: Theme.dark ? Qt.darker(slotBox.tint[1], 1.5) : slotBox.tint[1] } }
+                    }
+                    Accessible.role: Accessible.Button; Accessible.name: e.present ? "Show " + e.name : "Add " + e.name
+                    TapHandler { onTapped: slotBox.e.present ? root.picked = slotBox.e.type : (App.addEffect(slotBox.e.type), root.picked = slotBox.e.type) }
+                    Text { visible: !slotBox.e.present; anchors.centerIn: parent; text: "+ " + slotBox.e.name; color: Theme.text; font.family: Theme.uiFont; font.pixelSize: 12; font.bold: true }
+                    Column {
+                        visible: slotBox.e.present; x: 9; anchors.verticalCenter: parent.verticalCenter
+                        Text { text: slotBox.e.name; color: "#ffffff"; font.family: Theme.uiFont; font.pixelSize: slotBox.height >= 40 ? 13 : slotBox.height >= 25 ? 12 : 11; font.bold: true }
+                        Text { visible: slotBox.height >= 40; text: slotBox.e.role; color: "#e6eef0"; opacity: 0.85; font.family: Theme.uiFont; font.pixelSize: 9 }
+                    }
+                    Rectangle {   // power lamp
+                        visible: slotBox.e.present
+                        anchors { right: parent.right; rightMargin: 28; verticalCenter: parent.verticalCenter } width: 13; height: 13; radius: 6.5
+                        color: slotBox.e.enabled ? "#58D68D" : "#3a2a1c"; border.width: 1; border.color: "#000000"
+                        Accessible.role: Accessible.CheckBox; Accessible.name: slotBox.e.name + " on"; Accessible.checked: !!slotBox.e.enabled
+                        TapHandler { margin: 6; onTapped: App.setEffectEnabled(slotBox.e.type, !slotBox.e.enabled) }
+                    }
+                    Text {
+                        visible: slotBox.e.present
+                        anchors { right: parent.right; rightMargin: 8; verticalCenter: parent.verticalCenter } text: "×"; color: "#ffffff"; font.pixelSize: 16
+                        Accessible.role: Accessible.Button; Accessible.name: "Remove " + slotBox.e.name
+                        TapHandler { margin: 6; onTapped: App.removeEffect(slotBox.e.type) }
+                    }
                 }
+            }
+        }
+
+        // ---------------- LevelBrew's panel ----------------
+        Row {
+            visible: root.open === "levelbrew"
+            width: cols.width - rack.width - cols.spacing; height: parent.height; spacing: 6
+            opacity: root.slot("levelbrew").enabled ? 1 : 0.45
+            Module {
+                id: rideKnobs
+                title: "RIDE"; width: rideRow.width + 20
+                Row { id: rideRow; spacing: 2; K { fxType: "levelbrew"; k: 0 } K { fxType: "levelbrew"; k: 1 } K { fxType: "levelbrew"; k: 2 } K { fxType: "levelbrew"; k: 3; tint: "#3FA9D6" } }
+            }
+            Module {
+                title: "THE TAKE  ·  grey: how loud it was sung   ·   line: what LevelBrew does to it"
+                width: parent.width - rideKnobs.width - rideNow.width - 12
+                Rectangle {
+                    anchors.fill: parent; radius: 6; color: Theme.lcd; border.width: 1; border.color: "#000000"; clip: true
+                    Canvas {
+                        id: rideView
+                        anchors { fill: parent; margins: 3 }
+                        property var c: App.levelCurve
+                        onCChanged: requestPaint()
+                        onWidthChanged: requestPaint()
+                        onHeightChanged: requestPaint()
+                        onPaint: {
+                            var g = getContext("2d"); g.clearRect(0, 0, width, height);
+                            var lv = c.level || [], rd = c.ride || [], n = lv.length, mid = height / 2;
+                            if (n < 2) return;
+                            var step = width / n;
+                            g.fillStyle = "rgba(255,255,255,0.22)";
+                            for (var i = 0; i < n; ++i) { var h = Math.max(0, Math.min(1, (lv[i] + 60) / 60)) * height; g.fillRect(i * step, height - h, Math.max(1, step - 0.5), h); }
+                            g.strokeStyle = "rgba(255,255,255,0.25)"; g.lineWidth = 1; g.beginPath(); g.moveTo(0, mid); g.lineTo(width, mid); g.stroke();
+                            g.strokeStyle = Theme.accent; g.lineWidth = 2; g.beginPath();
+                            for (var j = 0; j < n; ++j) { var y = mid - Math.max(-18, Math.min(18, rd[j])) / 18 * (mid - 3); if (j === 0) g.moveTo(0, y); else g.lineTo((j + 0.5) * step, y); }
+                            g.stroke();
+                        }
+                    }
+                    Rectangle {   // playhead
+                        visible: (App.levelCurve.seconds || 0) > 0
+                        x: 3 + (parent.width - 6) * Math.min(1, App.positionBeats / Math.max(1, App.songBeats)); width: 1; height: parent.height; color: "#ffffff"; opacity: 0.8
+                    }
+                    Text { visible: (App.levelCurve.level || []).length === 0; anchors.centerIn: parent; text: "Record or drop a take on this track"; color: Theme.lcdText; opacity: 0.7; font.family: Theme.lcdFont; font.pixelSize: 12 }
+                }
+            }
+            Module {
+                id: rideNow
+                title: "NOW"; width: Math.round(86 * root.u)
                 Text {
-                    anchors { right: parent.right; rightMargin: 8; verticalCenter: parent.verticalCenter } text: "×"; color: "#ffffff"; font.pixelSize: 17
-                    Accessible.role: Accessible.Button; Accessible.name: "Remove VoxBrew"
-                    TapHandler { margin: 6; onTapped: App.removeEffect() }
+                    anchors.centerIn: parent
+                    text: (App.rideDb >= 0.05 ? "+" : "") + App.rideDb.toFixed(1) + "\ndB"; horizontalAlignment: Text.AlignHCenter
+                    color: Math.abs(App.rideDb) < 0.05 ? Theme.subText : App.rideDb > 0 ? "#58D68D" : "#E0A72E"; font.family: Theme.lcdFont; font.pixelSize: Math.round(18 * root.u)
                 }
             }
-            Rectangle {   // an empty slot
-                visible: !root.has
-                width: parent.width; height: Math.round(54 * root.u); radius: Theme.radius; color: "transparent"; border.width: 1; border.color: Theme.border
-                Accessible.role: Accessible.Button; Accessible.name: "Add VoxBrew"
-                Text { anchors.centerIn: parent; text: "+ VoxBrew"; color: Theme.text; font.family: Theme.uiFont; font.pixelSize: 13; font.bold: true }
-                TapHandler { onTapped: App.addEffect("voxbrew") }
+        }
+
+        // ---------------- TuneBrew's panel ----------------
+        Row {
+            id: tunePanel
+            readonly property bool robot: (root.slot("tunebrew").knobs[6] || { value: 1 }).value < 0.5     // TuneBrew's Classic mode
+            visible: root.open === "tunebrew"
+            width: cols.width - rack.width - cols.spacing; height: parent.height; spacing: 6
+            opacity: root.slot("tunebrew").enabled ? 1 : 0.45
+            Module {   // the one knob: it turns all the others, gentle to hard
+                id: tuneBig
+                title: "TUNE"; width: Math.round(96 * root.u)
+                readonly property var s: root.slot("tunebrew").knobs[10] || ({ value: 50 })
+                Knob {
+                    anchors.centerIn: parent; anchors.verticalCenterOffset: -4
+                    size: Math.round(46 * root.u); label: ""; from: 0; to: 100; value: tuneBig.s.value; defaultValue: 50
+                    valueText: tuneBig.s.value < 20 ? "Gentle" : tuneBig.s.value < 62 ? "Natural" : tuneBig.s.value < 88 ? "Firm" : "Hard"
+                    Accessible.name: "Tune: how strongly the voice is tuned"
+                    onMoved: (v) => App.setRackKnob("tunebrew", 10, v)
+                }
             }
-            Text { width: parent.width; wrapMode: Text.WordWrap; text: root.has ? "Sits before Drive, the fader and the console." : "VoxBrew turns one voice into a tuned lead and harmonies in key."; color: Theme.subText; font.family: Theme.uiFont; font.pixelSize: 10 }
+            Module {
+                title: "HOW HARD"; width: tuneRow.width + 20
+                Row { id: tuneRow; spacing: 2; K { fxType: "tunebrew"; k: 0; tint: "#B48CFF" } K { fxType: "tunebrew"; k: 1; tint: "#B48CFF" } K { fxType: "tunebrew"; k: 9; tint: "#FF5A4D" } }
+            }
+            Module {
+                title: "KEEP IT HUMAN"; width: humanRow.width + 20; opacity: tunePanel.robot ? 0.4 : 1
+                Row { id: humanRow; spacing: 2; K { fxType: "tunebrew"; k: 2 } K { fxType: "tunebrew"; k: 3 } K { fxType: "tunebrew"; k: 4 } K { fxType: "tunebrew"; k: 5 } }
+            }
+            Module {
+                title: "ROBOT"; width: Math.round(230 * Math.min(root.u, 1.1))
+                Column {
+                    anchors { left: parent.left; right: parent.right; verticalCenter: parent.verticalCenter } spacing: 7
+                    Lamp { text: "Robot"; on: tunePanel.robot; onToggled: App.setRackKnob("tunebrew", 6, tunePanel.robot ? 1 : 0) }
+                    Text {
+                        width: parent.width; wrapMode: Text.WordWrap
+                        text: tunePanel.robot ? "On: the voice steps from note to note, the stair-step sound. Tune sets how fast; the Keep it human knobs are bypassed."
+                              : (App.songKey.length > 0 ? "Tunes to the song's key: " + App.songKey + ". K tries the next likely key." : "No song key yet: tunes to the nearest semitone.")
+                                + " Turn Tune and watch the other knobs move."
+                        color: Theme.subText; font.family: Theme.uiFont; font.pixelSize: 10
+                    }
+                }
+            }
+        }
+
+        // ---------------- SpaceBrew's panel ----------------
+        Row {
+            id: spacePanel
+            visible: root.open === "spacebrew"
+            width: cols.width - rack.width - cols.spacing; height: parent.height; spacing: 6
+            opacity: root.slot("spacebrew").enabled ? 1 : 0.45
+            readonly property var k: root.slot("spacebrew").knobs
+            function v(i) { return k[i] ? k[i].value : 0 }
+            readonly property int preset: Math.max(0, Math.min(App.spacePresets.length - 1, Math.round(v(0))))
+            Module {
+                title: "SPACE"; width: Math.round(330 * Math.min(root.u, 1.1))
+                Column {
+                    anchors.fill: parent; spacing: 5
+                    Rectangle {
+                        width: parent.width; height: Math.round(28 * root.u); radius: 6; color: Theme.lcd; border.width: 1; border.color: "#000000"
+                        Accessible.role: Accessible.SpinBox; Accessible.name: "Space: " + App.spacePresets[spacePanel.preset].name
+                        function go(d) { App.setRackKnob("spacebrew", 0, (spacePanel.preset + d + App.spacePresets.length) % App.spacePresets.length) }
+                        Text { anchors.centerIn: parent; width: parent.width - 40; horizontalAlignment: Text.AlignHCenter; elide: Text.ElideRight; text: App.spacePresets[spacePanel.preset].name; color: Theme.lcdText; font.family: Theme.lcdFont; font.pixelSize: Math.round(13 * root.u) }
+                        Text { x: 8; anchors.verticalCenter: parent.verticalCenter; text: "◀"; color: Theme.lcdText; font.pixelSize: 11; TapHandler { margin: 8; onTapped: parent.parent.go(-1) } }
+                        Text { anchors { right: parent.right; rightMargin: 8; verticalCenter: parent.verticalCenter } text: "▶"; color: Theme.lcdText; font.pixelSize: 11; TapHandler { margin: 8; onTapped: parent.parent.go(1) } }
+                        WheelHandler { onWheel: (ev) => parent.go(ev.angleDelta.y > 0 ? -1 : 1) }
+                    }
+                    Text {
+                        width: parent.width; wrapMode: Text.WordWrap; maximumLineCount: 3; elide: Text.ElideRight
+                        text: App.spacePresets[spacePanel.preset].use
+                        color: Theme.subText; font.family: Theme.uiFont; font.pixelSize: 11; font.italic: true
+                    }
+                }
+            }
+            Module {
+                title: "REVERB"; width: Math.round(80 * root.u)
+                K { anchors.horizontalCenter: parent.horizontalCenter; fxType: "spacebrew"; k: 1; tint: "#3FA9D6" }
+            }
+            Module {
+                title: "ECHO"; width: echoCol.width + 20
+                Column {
+                    id: echoCol; spacing: 6
+                    readonly property bool on: spacePanel.v(2) > 0.5
+                    Row {
+                        spacing: 2; opacity: echoCol.on ? 1 : 0.4
+                        K { fxType: "spacebrew"; k: 3; opacity: spacePanel.v(7) > 0.5 ? 0.35 : 1 } K { fxType: "spacebrew"; k: 4 } K { fxType: "spacebrew"; k: 5; tint: "#3FA9D6" }
+                    }
+                    Row {
+                        spacing: 6
+                        Lamp { text: "Echo"; on: echoCol.on; onToggled: App.setRackKnob("spacebrew", 2, echoCol.on ? 0 : 1) }
+                        Rectangle {      // the echo time as a note length that follows the tempo, or Free (the Time knob, in milliseconds)
+                            id: syncBox
+                            readonly property var names: ["Free", "1/16", "1/8", "1/8 dotted", "1/4", "1/4 dotted", "1/2"]
+                            readonly property int at: Math.round(spacePanel.v(7))
+                            width: Math.round(96 * root.u); height: Math.round(24 * root.u); radius: 6; color: Theme.lcd; border.width: 1; border.color: "#000000"; opacity: echoCol.on ? 1 : 0.4
+                            Accessible.role: Accessible.SpinBox; Accessible.name: "Echo time: " + names[at]
+                            function go(d) { App.setRackKnob("spacebrew", 7, (at + d + names.length) % names.length) }
+                            Text { anchors.centerIn: parent; text: syncBox.names[syncBox.at]; color: Theme.lcdText; font.family: Theme.lcdFont; font.pixelSize: Math.round(11 * root.u) }
+                            Text { x: 6; anchors.verticalCenter: parent.verticalCenter; text: "◀"; color: Theme.lcdText; font.pixelSize: 9; TapHandler { margin: 8; onTapped: syncBox.go(-1) } }
+                            Text { anchors { right: parent.right; rightMargin: 6; verticalCenter: parent.verticalCenter } text: "▶"; color: Theme.lcdText; font.pixelSize: 9; TapHandler { margin: 8; onTapped: syncBox.go(1) } }
+                        }
+                        Lamp { text: "Ping-pong"; on: spacePanel.v(6) > 0.5; opacity: echoCol.on ? 1 : 0.4; onToggled: App.setRackKnob("spacebrew", 6, spacePanel.v(6) > 0.5 ? 0 : 1) }
+                    }
+                }
+            }
+        }
+
+        // ---------------- the EQ's panel ----------------
+        Row {
+            visible: root.open === "eq"
+            width: cols.width - rack.width - cols.spacing; height: parent.height; spacing: 6
+            opacity: root.slot("eq").enabled ? 1 : 0.45
+            Module {
+                title: "CLEAN UP"; width: cleanRow.width + 20
+                Row { id: cleanRow; spacing: 2; K { fxType: "eq"; k: 0; tint: "#FF8A3D" } K { fxType: "eq"; k: 5; tint: "#FF8A3D" } }
+            }
+            Module {
+                title: "TONE"; width: toneRow.width + 20
+                Row { id: toneRow; spacing: 2; K { fxType: "eq"; k: 1 } K { fxType: "eq"; k: 2 } K { fxType: "eq"; k: 3 } }
+            }
+            Module {
+                title: "LEVEL"; width: Math.round(84 * root.u)
+                K { anchors.horizontalCenter: parent.horizontalCenter; fxType: "eq"; k: 4; tint: "#3FA9D6" }
+            }
+            Module {
+                title: "WHAT THEY DO"; width: Math.round(300 * Math.min(root.u, 1.1))
+                Text {
+                    anchors { left: parent.left; right: parent.right; verticalCenter: parent.verticalCenter } wrapMode: Text.WordWrap
+                    text: "Low cut rolls off everything below the frequency shown: rumble, mic handling, the thump of a pop. De-ess turns down harsh s and t sounds, and only those. Low is below about 200 Hz (weight), Mid is the body, High is above about 4 kHz (air)."
+                    color: Theme.subText; font.family: Theme.uiFont; font.pixelSize: 10
+                }
+            }
+        }
+
+        // ---------------- AmpBrew's panel: a tweed cabinet, the control plate on the left and the grille cloth on the right ----------------
+        Item {
+            visible: root.open === "amp"
+            width: cols.width - rack.width - cols.spacing; height: parent.height
+            opacity: root.slot("amp").enabled ? 1 : 0.45
+            Rectangle {
+                id: cabinet
+                width: Math.min(parent.width, ampRow.width + 68 + Math.round(330 * Math.min(root.u, 1.1))); height: parent.height
+                color: "#8a5a26"; border.width: 1; border.color: "#2a1808"; clip: true
+                Image { anchors { fill: parent; margins: 1 } source: "qrc:/MusicBrew/textures/tweed.png"; fillMode: Image.Tile }
+                // the cabinet's rounded edges catch the light at the top and fall away at the bottom
+                Rectangle { anchors { fill: parent; margins: 1 } gradient: Gradient { GradientStop { position: 0; color: "#38fff2cc" } GradientStop { position: 0.12; color: "#00000000" } GradientStop { position: 0.85; color: "#00000000" } GradientStop { position: 1; color: "#66200c00" } } }
+                // the nameplate: a chromed badge of the 1950s kind, with our own name in our own lettering
+                Rectangle {
+                    id: badge
+                    anchors.horizontalCenter: parent.horizontalCenter; y: 6
+                    width: badgeName.width + 34; height: 26; radius: 7
+                    border.width: 1; border.color: "#3a3a3a"
+                    gradient: Gradient { GradientStop { position: 0; color: "#f4f4f2" } GradientStop { position: 0.45; color: "#b9bbbd" } GradientStop { position: 0.55; color: "#8c8f93" } GradientStop { position: 1; color: "#dcdcda" } }
+                    Accessible.role: Accessible.StaticText; Accessible.name: "AmpBrew"
+                    Rectangle {
+                        anchors { fill: parent; margins: 3 } radius: 4; color: "#141414"; border.width: 1; border.color: "#55000000"
+                        Column {
+                            anchors.centerIn: parent; spacing: -2
+                            Text { id: badgeName; text: "AMPBREW"; color: "#ecece8"; font.family: Theme.uiFont; font.pixelSize: 12; font.bold: true; font.letterSpacing: 3 }
+                            Text { anchors.horizontalCenter: parent.horizontalCenter; text: "TWIN VALVE AMPLIFIER"; color: "#b9bbbd"; font.family: Theme.uiFont; font.pixelSize: 5; font.letterSpacing: 1.2 }
+                        }
+                    }
+                }
+                Row {
+                    anchors { fill: parent; leftMargin: 16; rightMargin: 16; bottomMargin: 14; topMargin: 38 } spacing: 14
+                    Rectangle {      // the control plate
+                        width: ampRow.width + 22; height: parent.height; radius: 5
+                        border.width: 1; border.color: "#1c1008"
+                        gradient: Gradient { GradientStop { position: 0; color: Theme.dark ? "#2e2018" : "#F1EBDA" } GradientStop { position: 1; color: Theme.dark ? "#1c130d" : "#DDD5C0" } }
+                        Row {
+                            id: ampRow; x: 11; anchors.verticalCenter: parent.verticalCenter; spacing: 2
+                            K { fxType: "amp"; k: 0; tint: "#FF6A4D" } K { fxType: "amp"; k: 1 } K { fxType: "amp"; k: 2; tint: "#E0A72E" }
+                            K { fxType: "amp"; k: 3 } K { fxType: "amp"; k: 4 } K { fxType: "amp"; k: 5; tint: "#3FA9D6" }
+                        }
+                    }
+                    Rectangle {      // the grille cloth
+                        width: parent.width - ampRow.width - 22 - parent.spacing; height: parent.height; radius: 3 // grille
+                        color: "#5a4030"; border.width: 1; border.color: "#1c1008"; clip: true
+                        Image { anchors { fill: parent; margins: 1 } source: "qrc:/MusicBrew/textures/grille.png"; fillMode: Image.Tile }
+                        Rectangle { anchors { fill: parent; margins: 1 } gradient: Gradient { GradientStop { position: 0; color: "#55000000" } GradientStop { position: 0.15; color: "#00000000" } GradientStop { position: 1; color: "#22000000" } } }
+                        Column {
+                            anchors { left: parent.left; right: parent.right; margins: 12; verticalCenter: parent.verticalCenter } spacing: 7
+                            Rectangle {
+                                width: parent.width; height: Math.round(16 * root.u); radius: 4; color: "#1a110b"; border.width: 1; border.color: "#000000"
+                                Accessible.role: Accessible.ProgressBar; Accessible.name: "How hard the amps are pushed: " + Math.round(App.ampHeat * 100) + " percent"
+                                Rectangle {
+                                    x: 2; anchors.verticalCenter: parent.verticalCenter
+                                    height: parent.height - 4; radius: 3; width: (parent.width - 4) * Math.max(0, Math.min(1, App.ampHeat))
+                                    color: App.ampHeat > 0.75 ? "#FF5A4D" : App.ampHeat > 0.5 ? "#FF8A3D" : App.ampHeat > 0.25 ? "#E0A72E" : "#58D68D"
+                                }
+                            }
+                            Text { width: parent.width; wrapMode: Text.WordWrap; color: "#F3E6C8"; font.family: Theme.uiFont; font.pixelSize: 10
+                                text: "Left: a small guitar amp. Right: a small bass amp, which trails by Tension. Blend at 0 is the guitar amp alone, at 100 the bass amp alone. The bar shows how hard they are pushed; Drive adds grit, not loudness." }
+                        }
+                    }
+                }
+            }
+        }
+
+        // ---------------- the compressor's panel ----------------
+        Row {
+            visible: root.open === "compressor"
+            width: cols.width - rack.width - cols.spacing; height: parent.height; spacing: 6
+            opacity: root.slot("compressor").enabled ? 1 : 0.45
+            Module {
+                title: "COMPRESSOR"; width: compRow.width + 20
+                Row { id: compRow; spacing: 2; K { fxType: "compressor"; k: 0; tint: "#FF8A3D" } K { fxType: "compressor"; k: 1 } K { fxType: "compressor"; k: 2; tint: "#3FA9D6" } }
+            }
+            Module {
+                title: "GAIN REDUCTION"; width: Math.round(300 * Math.min(root.u, 1.1))
+                Column {
+                    anchors { left: parent.left; right: parent.right; verticalCenter: parent.verticalCenter } spacing: 6
+                    Rectangle {
+                        id: grBar
+                        width: parent.width; height: Math.round(18 * root.u); radius: 4; color: Theme.lcd; border.width: 1; border.color: "#000000"
+                        Accessible.role: Accessible.ProgressBar; Accessible.name: "Gain reduction " + (-App.compDb).toFixed(1) + " decibels"
+                        Rectangle {   // grows from the right, like the needle of a compressor swinging back
+                            anchors { right: parent.right; rightMargin: 2; verticalCenter: parent.verticalCenter }
+                            height: parent.height - 4; radius: 3; width: (parent.width - 4) * Math.max(0, Math.min(1, -App.compDb / 20))
+                            color: -App.compDb > 12 ? "#FF5A4D" : -App.compDb > 6 ? "#E0A72E" : "#58D68D"
+                        }
+                    }
+                    Item {
+                        width: parent.width; height: 12
+                        Repeater { model: 5; Text { x: (grBar.width - 4) * (1 - index / 4) - (index === 0 ? width : index === 4 ? 0 : width / 2); text: index === 0 ? "0" : "-" + (index * 5); color: Theme.subText; font.family: Theme.uiFont; font.pixelSize: 9 } }
+                    }
+                    Text { width: parent.width; wrapMode: Text.WordWrap; text: "A few dB on the loud lines is plenty for a vocal. The loudness is matched, so compare with the lamp on and off."; color: Theme.subText; font.family: Theme.uiFont; font.pixelSize: 10 }
+                }
+            }
         }
 
         // ---------------- VoxBrew's panel ----------------
         Flickable {
             width: cols.width - rack.width - cols.spacing; height: parent.height
             contentWidth: panel.width; clip: true; boundsBehavior: Flickable.StopAtBounds; flickableDirection: Flickable.HorizontalFlick
-            visible: root.has
+            visible: root.open === "voxbrew"
             Row {
                 id: panel
                 height: parent.height; spacing: 6; opacity: root.fx.enabled ? 1 : 0.45
@@ -188,9 +541,9 @@ Rectangle {
             }
         }
         Text {
-            visible: !root.has
+            visible: root.open === ""
             width: cols.width - rack.width - cols.spacing; height: parent.height; verticalAlignment: Text.AlignVCenter; horizontalAlignment: Text.AlignHCenter; wrapMode: Text.WordWrap
-            text: "No effects on this track yet.\nAdd VoxBrew from the rack on the left."
+            text: "No effects on this track yet. Add one from the rack on the left.\nThe sound passes through them from top to bottom: LevelBrew evens out the take, TuneBrew tunes it, VoxBrew adds harmonies, AmpBrew is the guitar amp, the EQ shapes its tone, the compressor holds it steady, SpaceBrew adds its own reverb and echo."
             color: Theme.subText; font.family: Theme.uiFont; font.pixelSize: 13
         }
     }

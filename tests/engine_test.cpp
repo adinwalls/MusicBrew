@@ -3,6 +3,9 @@
 #include "../src/engine/Drummer.hpp"
 #include "../src/engine/VoxInsert.hpp"
 #include "../src/engine/Tempo.hpp"
+#include "../src/engine/TrackEffects.hpp"
+#include "../src/engine/Align.hpp"
+#include "../src/engine/Amp.hpp"
 #include <sndfile.h>
 #include <cstdio>
 #include <map>
@@ -511,6 +514,51 @@ int main()
         check(nz.size() == 2 && nz[0] == 24100 && nz[1] == 24400, "a trimmed region plays only what is inside it, on the right samples");
     }
 
+    {   // ---- sections: a stretch that leads into the next section ends with a fill, whatever its length ----
+        std::string err;
+        auto lib = DrummerLibrary::load(MB_SOURCE_DIR "/resources/drummer/rock.txt", err);
+        check(lib != nullptr, "the groove library loads");
+        if (lib)
+        {
+            auto tomsInLastBar = [&](int bars, bool endFill)
+            {
+                DrummerStyle style; style.fills = 0.7; style.endFill = endFill;
+                const auto pat = lib->perform(lib->groovesOf(0, {}).front(), 0.6, 0.6, bars, false, style);
+                int toms = 0;
+                for (const auto& h : pat->hits) if (h.beat >= (bars - 1) * 4.0 && (h.piece == TomHi || h.piece == TomMid || h.piece == TomLo)) ++toms;
+                return std::pair<int, double>(toms, pat->lengthBeats);
+            };
+            const auto plain = tomsInLastBar(6, false), lead = tomsInLastBar(6, true), three = tomsInLastBar(3, true);
+            check(lead.first > plain.first && lead.second == 24.0, "a six-bar section ends with a fill when another section follows");
+            check(three.first > 0 && three.second == 12.0, "so does a three-bar one");
+        }
+    }
+
+    {   // ---- fades: a clip fades in and out over the lengths asked for, and a cut edge never clicks ----
+        Engine e; e.prepare(sr); e.setMetronome(false); e.setVolume(0.8f);
+        Session s; s.tempo = 120.0;
+        auto flat = std::make_shared<AudioClip>(); flat->sampleRate = sr; flat->left.assign(48000, 0.5f); flat->right.assign(48000, 0.5f);
+        Track t; t.shared->gain.store(0.8f);
+        Region r { flat, 1.0 }; r.fadeIn = 0.1; r.fadeOut = 0.2;                 // starts at sample 24000; one second long
+        t.regions.push_back(r); s.tracks.push_back(t);
+        e.publish(s.makeSnapshot(sr));
+        e.setPlaying(true);
+        for (int i = 0; i < 3000; ++i) { float a[64], b[64]; e.process(a, b, 64); }
+        e.rewind();
+        run(e, L, R, 80000, 333);
+        const float full = L[24000 + 24000];
+        check(std::fabs(L[24000 + 2400] / full - 0.5f) < 0.01f && std::fabs(L[24000 + 4800] / full - 1.0f) < 0.01f, "a 100 ms fade in is half way up after 50 ms and done at 100 ms");
+        check(std::fabs(L[72000 - 4800] / full - 0.5f) < 0.01f && L[72000 - 9700] == full && std::fabs(L[72000 - 1]) < 0.001f, "a 200 ms fade out starts 200 ms before the end and reaches silence");
+        Session cutS; cutS.tempo = 120.0;
+        Track ct; ct.shared->gain.store(0.8f);
+        Region whole { flat, 1.0 }, trimmed { flat, 1.0 }; trimmed.offset = 1000; trimmed.length = 20000;
+        ct.regions.push_back(trimmed); cutS.tracks.push_back(ct);
+        e.publish(cutS.makeSnapshot(sr)); e.rewind();
+        run(e, L, R, 60000, 256);
+        float step = 0.0f; for (size_t i = 23990; i < 44100; ++i) step = std::max(step, std::fabs(L[i] - L[i - 1]));
+        check(step < full * 0.02f, "the cut edges of a trimmed clip are faded (no step bigger than 2% of the level)");
+    }
+
     {   // ---- tempo finding: a click track at a known tempo and start ----
         const double bpm = 93.5, off = 0.371;
         std::vector<float> x((size_t) (60 * sr), 0.0f);
@@ -528,6 +576,432 @@ int main()
         check(std::fabs(d) < 0.004, "its beats are found within 4 ms");
         const int first = (int) std::lround((est.firstBeat - off) / period);       // which click the estimate landed on
         check(((first + est.downbeat) % 4 + 4) % 4 == 0, "the low-pitched beat is picked as the first of the bar");
+    }
+
+    {   // ---- key finding: F sharp minor (i-iv-v-i), and E flat major played 25 cents sharp ----
+        auto song = [&](int root, std::vector<std::vector<int>> chords, double cents)
+        {
+            std::vector<float> x((size_t) (30 * sr));
+            for (size_t i = 0; i < x.size(); ++i)
+            {
+                const double tt = (double) i / sr; double v = 0.0;
+                for (int semi : chords[(size_t) (tt / 2.0) % chords.size()])
+                {
+                    const double f = 261.63 * std::pow(2.0, (root + semi + cents / 100.0) / 12.0);
+                    for (int h = 1; h <= 4; ++h) v += std::sin(2 * M_PI * f * h * tt) / (h * h) * 0.1;
+                }
+                x[i] = (float) v;
+            }
+            return findKey(x.data(), nullptr, (long) x.size(), sr);
+        };
+        const auto a = song(6, { { 0, 3, 7 }, { 5, 8, 12 }, { 7, 10, 14 }, { 0, 3, 7 } }, 0.0);
+        check(!a.candidates.empty() && a.candidates[0].root == 6 && a.candidates[0].minor, "F sharp minor is heard as F sharp minor");
+        const auto b = song(3, { { 0, 4, 7 }, { 5, 9, 12 }, { 7, 11, 14 }, { 0, 4, 7 } }, 25.0);
+        check(!b.candidates.empty() && b.candidates[0].root == 3 && !b.candidates[0].minor, "E flat major tuned 25 cents sharp is still E flat major");
+        check(a.candidates.size() == 4, "three other likely keys are offered");
+    }
+
+    {   // ---- LevelBrew: a take with a quiet half and a loud half comes out more even ----
+        const long n = (long) (20 * sr);
+        auto take = std::make_shared<AudioClip>(); take->sampleRate = sr; take->left.resize((size_t) n); take->right.resize((size_t) n);
+        unsigned seed = 7;
+        for (long i = 0; i < n; ++i)
+        {
+            const double tt = (double) i / sr, phrase = std::fmod(tt, 2.0) < 1.5 ? 1.0 : 0.0;       // phrases with breaths between
+            const float v = (float) (std::sin(2 * M_PI * 220.0 * tt) * (0.9 + 0.1 * std::sin(2 * M_PI * 3.0 * tt)) * phrase * (tt < 10.0 ? 0.05 : 0.4));   // 18 dB apart
+            seed = seed * 1664525u + 1013904223u;                                       // a little room noise, as any real take has
+            take->left[(size_t) i] = take->right[(size_t) i] = v + ((float) (seed >> 8) / 16777216.0f - 0.5f) * 0.001f;
+        }
+        auto rms = [&](const std::vector<float>& x, double from, double to)
+        { double e = 0.0; long c = 0; for (long i = (long) (from * sr); i < (long) (to * sr) && i < (long) x.size(); ++i, ++c) e += (double) x[(size_t) i] * x[(size_t) i]; return 10.0 * std::log10(e / std::max<long>(1, c) + 1e-20); };
+        auto rider = std::make_shared<LevelInsert>(sr);
+        rider->setParam(LevelInsert::pStrength, 100.0f); rider->setParam(LevelInsert::pRange, 18.0f);
+        std::vector<float> mono(take->left);
+        rider->setAudio(mono, 1);
+        Engine e; e.prepare(sr); e.setMetronome(false); e.setVolume(0.8f);
+        Session s; s.tempo = 120.0;
+        Track t; t.shared->gain.store(0.8f); t.regions.push_back({ take, 0.0 }); t.level = rider; s.tracks.push_back(t);
+        e.publish(s.makeSnapshot(sr));
+        e.setPlaying(true);
+        run(e, L, R, (int) n, 256);
+        const double before = rms(take->left, 12.0, 19.0) - rms(take->left, 2.0, 9.0), after = rms(L, 12.0, 19.0) - rms(L, 2.0, 9.0);
+        check(std::fabs(before - 18.06) < 0.3, "the test take's halves are 18 dB apart");
+        std::printf("   before %.2f after %.2f ride %.2f\n", before, after, rider->rideDb());
+        check(after < 6.0 && after > -3.0, "LevelBrew brings the quiet half and the loud half within 6 dB");
+        e.rewind(); run(e, L, R, (int) (5 * sr), 256);
+        check(std::fabs(rider->rideDb()) > 3.0, "its meter shows it riding in the quiet half");
+        e.rewind(); run(e, L, R, (int) n, 256);
+        rider->enabled.store(false);
+        e.rewind(); run(e, L, R, (int) n, 256);
+        check(std::fabs((rms(L, 12.0, 19.0) - rms(L, 2.0, 9.0)) - before) < 0.3, "switched off, it leaves the take alone");
+    }
+
+    {   // ---- TuneBrew: a note sung 40 cents flat comes out in tune, and stays in time on a track ----
+        const double flat = 220.0 * std::pow(2.0, -40.0 / 1200.0);
+        const int n = (int) (4 * sr);
+        auto voice = std::make_shared<AudioClip>(); voice->sampleRate = sr; voice->left.resize((size_t) n); voice->right.resize((size_t) n);
+        for (int i = 0; i < n; ++i)
+        {
+            double v = 0.0;
+            for (int h = 1; h <= 8; ++h) v += std::sin(2 * M_PI * flat * h * i / sr) / h;
+            voice->left[(size_t) i] = voice->right[(size_t) i] = (float) (v * 0.2) * (i < 480 ? (float) i / 480.0f : 1.0f);
+        }
+        auto pitchOf = [&](const std::vector<float>& x)
+        {   // the fundamental, from the spacing of upward zero crossings of the low-passed signal over the last two seconds
+            double lp = 0.0, prev = 0.0, first = -1.0, last = -1.0; int count = 0;
+            for (int i = (int) (1.5 * sr); i < (int) (3.5 * sr); ++i)
+            {
+                lp += 0.03 * (x[(size_t) i] - lp);
+                if (prev < 0.0 && lp >= 0.0) { const double at = i - lp / (lp - prev); if (first < 0) first = at; last = at; ++count; }
+                prev = lp;
+            }
+            return count > 1 ? (count - 1) * sr / (last - first) : 0.0;
+        };
+        auto tune = std::make_shared<TuneInsert>(sr);
+        tune->setParam(TuneInsert::pRetune, 0.0f); tune->setParam(TuneInsert::pFlex, 0.0f); tune->setParam(TuneInsert::pHumanize, 0.0f);
+        tune->setParam(TuneInsert::pKey, 9.0f); tune->setParam(TuneInsert::pScale, 2.0f);       // A minor
+        Engine e; e.prepare(sr); e.setMetronome(false); e.setVolume(0.8f);
+        Session s; s.tempo = 120.0;
+        Track t; t.shared->gain.store(0.8f); t.regions.push_back({ voice, 1.0 }); t.tune = tune; s.tracks.push_back(t);   // the note starts on beat 2 = sample 24000
+        e.publish(s.makeSnapshot(sr));
+        e.setPlaying(true);
+        run(e, L, R, n + 24000, 256);
+        const double before = pitchOf(voice->left), after = pitchOf(L);
+        std::printf("   sung %.2f Hz, tuned %.2f Hz (A is 220), latency %d samples\n", before, after, tune->latency());
+        check(std::fabs(1200.0 * std::log2(before / 220.0) + 40.0) < 3.0, "the test note is 40 cents flat");
+        check(std::fabs(1200.0 * std::log2(after / 220.0)) < 8.0, "TuneBrew brings it within 8 cents of A");
+        int onset = 0; while (onset < n && std::fabs(L[(size_t) onset]) < 0.01f) ++onset;
+        check(std::abs(onset - 24000) < (int) (0.01 * sr), "the tuned note still starts on time (its delay is made up, within 10 ms)");
+    }
+
+    {   // ---- TuneBrew's Tune knob: one knob moves the others, and more Tune means closer to pitch ----
+        TuneInsert knob(sr);
+        knob.setParam(TuneInsert::pTune, 50.0f);
+        check(knob.param(TuneInsert::pRetune) == 20.0f && knob.param(TuneInsert::pAmount) == 100.0f && knob.param(TuneInsert::pFlex) == 20.0f && knob.param(TuneInsert::pHumanize) == 30.0f
+              && knob.param(TuneInsert::pVibrato) == 100.0f && knob.param(TuneInsert::pTransition) == 40.0f && knob.param(TuneInsert::pPull) == 0.0f, "Tune at half way is TuneBrew's own starting point");
+        bool steady = true;
+        for (int tune = 1; tune <= 100; ++tune)
+            for (int p : { TuneInsert::pRetune, TuneInsert::pFlex, TuneInsert::pHumanize, TuneInsert::pVibrato, TuneInsert::pTransition })
+                steady = steady && TuneInsert::tuneSetting(p, (float) tune) <= TuneInsert::tuneSetting(p, (float) tune - 1) + 1e-4f
+                                && TuneInsert::tuneSetting(TuneInsert::pPull, (float) tune) >= TuneInsert::tuneSetting(TuneInsert::pPull, (float) tune - 1) - 1e-4f
+                                && TuneInsert::tuneSetting(TuneInsert::pAmount, (float) tune) >= TuneInsert::tuneSetting(TuneInsert::pAmount, (float) tune - 1) - 1e-4f;
+        check(steady, "turning Tune up never makes any knob gentler");
+        knob.setParam(TuneInsert::pTune, 100.0f);
+        check(knob.param(TuneInsert::pRetune) == 0.0f && knob.param(TuneInsert::pPull) == 100.0f && knob.param(TuneInsert::pVibrato) == 0.0f, "Tune fully up: Retune 0, Pull 100, vibrato flattened");
+        knob.setParam(TuneInsert::pHumanize, 44.0f);
+        check(knob.param(TuneInsert::pHumanize) == 44.0f && knob.param(TuneInsert::pTune) == 100.0f, "a knob can still be set by hand afterwards");
+
+        // A note 30 cents flat with a 40 cent vibrato: how far from A it wanders at three Tune settings.
+        auto wander = [&](float tune)
+        {
+            TuneInsert t(sr); t.setParam(TuneInsert::pKey, 9.0f); t.setParam(TuneInsert::pScale, 2.0f); t.setParam(TuneInsert::pTune, tune);
+            const int n = (int) (4 * sr); std::vector<float> l((size_t) n), r((size_t) n); double ph = 0.0;
+            for (int i = 0; i < n; ++i)
+            {
+                const double tt = (double) i / sr, cents = -30.0 + 40.0 * std::sin(2 * M_PI * 5.5 * tt) * std::min(1.0, tt / 0.4);
+                ph += 2 * M_PI * 220.0 * std::pow(2.0, cents / 1200.0) / sr;
+                double v = 0.0; for (int h = 1; h <= 8; ++h) v += std::sin(h * ph) / h;
+                l[(size_t) i] = r[(size_t) i] = (float) (0.2 * v);
+            }
+            for (int at = 0; at < n; at += 256) { t.locate(at, true); t.process(l.data() + at, r.data() + at, std::min(256, n - at)); }
+            double lp = 0.0, prev = 0.0, last = -1.0, sum = 0.0; int count = 0;
+            for (int i = t.latency() + (int) sr; i < n; ++i)
+            {
+                lp += 0.05 * (l[(size_t) i] - lp);
+                if (prev < 0.0 && lp >= 0.0) { const double x = i - lp / (lp - prev); if (last > 0.0) { const double off = 1200.0 * std::log2(sr / (x - last) / 220.0); if (std::fabs(off) < 300.0) { sum += off * off; ++count; } } last = x; }
+                prev = lp;
+            }
+            return std::sqrt(sum / std::max(1, count));
+        };
+        const double gentle = wander(0.0f), middle = wander(50.0f), hard = wander(100.0f);
+        std::printf("   Tune 0 / 50 / 100: the note wanders %.1f / %.1f / %.1f cents from A\n", gentle, middle, hard);
+        check(gentle > middle && middle > hard + 10.0 && hard < 3.0, "more Tune holds the note closer to pitch; fully up it is within 3 cents");
+    }
+
+    {   // ---- SpaceBrew on a track: dry when turned down, a tail with Reverb up, a repeat with Echo on ----
+        const int n = (int) (2 * sr);
+        auto render = [&](float mix, bool echo)
+        {
+            SpaceInsert space(sr);
+            space.setParam(SpaceInsert::pMix, mix); space.setParam(SpaceInsert::pEchoOn, echo ? 1.0f : 0.0f);
+            space.setParam(SpaceInsert::pTime, 500.0f); space.setParam(SpaceInsert::pEcho, 50.0f);
+            std::vector<float> l((size_t) n, 0.0f), r((size_t) n, 0.0f);
+            for (int i = 0; i < 480; ++i) l[(size_t) i] = r[(size_t) i] = (float) std::sin(2 * M_PI * 1000.0 * i / sr) * 0.5f;   // a 10 ms blip
+            for (int at = 0; at < n; at += 256) space.process(l.data() + at, r.data() + at, std::min(256, n - at));
+            return l;
+        };
+        auto energy = [&](const std::vector<float>& x, double from, double to) { double e = 0.0; for (int i = (int) (from * sr); i < (int) (to * sr); ++i) e += (double) x[(size_t) i] * x[(size_t) i]; return e; };
+        const auto dry = render(0.0f, false), wet = render(50.0f, false), echoed = render(0.0f, true);
+        check(energy(dry, 0.02, 2.0) < 1e-9, "SpaceBrew with Reverb at zero and Echo off adds nothing");
+        check(energy(wet, 0.05, 1.0) > 1e-4, "with Reverb up, the blip rings on");
+        check(energy(echoed, 0.49, 0.53) > 1e-3 && energy(echoed, 0.2, 0.45) < 1e-6, "with Echo on at 500 ms, the repeat comes half a second later");
+        {   // an echo set to a dotted eighth at 90 BPM repeats after 0.75 beat = 500 ms; at 180 BPM, after 250 ms
+            auto synced = [&](double bpm)
+            {
+                SpaceInsert space(sr);
+                space.setParam(SpaceInsert::pMix, 0.0f); space.setParam(SpaceInsert::pEchoOn, 1.0f); space.setParam(SpaceInsert::pEcho, 50.0f);
+                space.setParam(SpaceInsert::pTime, 900.0f); space.setParam(SpaceInsert::pSync, 3.0f); space.setTempo(bpm);
+                std::vector<float> l((size_t) n, 0.0f), r((size_t) n, 0.0f);
+                for (int i = 0; i < 480; ++i) l[(size_t) i] = r[(size_t) i] = (float) std::sin(2 * M_PI * 1000.0 * i / sr) * 0.5f;
+                for (int at = 0; at < n; at += 256) space.process(l.data() + at, r.data() + at, std::min(256, n - at));
+                return l;
+            };
+            const auto slow = synced(90.0), fast = synced(180.0);
+            check(energy(slow, 0.49, 0.53) > 1e-3 && energy(slow, 0.2, 0.45) < 1e-6, "an echo set to a dotted eighth lands on it at 90 BPM (500 ms), whatever the Time knob says");
+            check(energy(fast, 0.24, 0.28) > 1e-3 && energy(fast, 0.05, 0.22) < 1e-6, "and follows the tempo: 250 ms at 180 BPM");
+        }
+    }
+
+    {   // ---- doubles: a second take sung up to 90 ms early or late is pulled onto the lead ----
+        struct Syl { double t, d, f0, formant; };
+        auto sing = [&](const std::vector<Syl>& syl, double seconds, unsigned seed)
+        {
+            std::vector<float> x((size_t) (seconds * sr));
+            for (auto& v : x) { seed = seed * 1664525u + 1013904223u; v = ((float) (seed >> 8) / 16777216.0f - 0.5f) * 0.004f; }
+            for (const auto& y : syl)
+                for (long i = 0; i < (long) (y.d * sr); ++i)
+                {
+                    const long at = (long) (y.t * sr) + i; if (at < 0 || at >= (long) x.size()) continue;
+                    const double tt = (double) i / sr, env = std::min(1.0, std::min(tt / 0.012, (y.d - tt) / 0.04));
+                    double v = 0.0;
+                    for (int h = 1; h * y.f0 < 6000; ++h) { const double f = h * y.f0; v += (std::exp(-std::pow((f - y.formant) / 500.0, 2)) + 0.05) * std::sin(2 * M_PI * f * tt + h); }
+                    x[(size_t) at] += (float) (0.12 * env * v);
+                }
+            return x;
+        };
+        std::vector<Syl> lead, dbl; unsigned seed = 5; double at = 0.4, drift = 0.0;
+        auto rnd = [&seed] { seed = seed * 1664525u + 1013904223u; return (double) (seed >> 8) / 16777216.0; };
+        while (at < 10.5)
+        {
+            const Syl sy { at, 0.15 + 0.25 * rnd(), 150 + 120 * rnd(), 500 + 1500 * rnd() };
+            lead.push_back(sy);
+            drift = std::clamp(drift * 0.6 + (rnd() - 0.5) * 0.14, -0.09, 0.09);
+            Syl d = sy; d.t += drift; d.d *= 0.9 + 0.2 * rnd(); d.f0 *= 0.99 + 0.02 * rnd(); dbl.push_back(d);
+            at += sy.d + (rnd() < 0.25 ? 0.6 : 0.08 + 0.1 * rnd());
+        }
+        std::vector<Syl> sung;                                   // the double misses syllables 8 to 10
+        for (size_t k = 0; k < dbl.size(); ++k) if (k < 8 || k > 10) sung.push_back(dbl[k]);
+        const auto a = sing(lead, 12.0, 1), b = sing(sung, 12.0, 2);
+        const TimeMap map = alignTakes(a.data(), (long) a.size(), b.data(), (long) b.size(), sr);
+        double before = 0.0, after = 0.0, worst = 0.0; int count = 0;
+        for (size_t k = 0; k < lead.size(); ++k)
+        {
+            if (k >= 8 && k <= 10) continue;
+            before += std::fabs(dbl[k].t - lead[k].t); after += std::fabs(dbl[k].t - map.at(lead[k].t)); worst = std::max(worst, std::fabs(dbl[k].t - map.at(lead[k].t))); ++count;
+        }
+        std::printf("   %d syllables: %.1f ms apart before, %.1f ms after (worst %.1f ms)\n", count, 1000 * before / count, 1000 * after / count, 1000 * worst);
+        check(before / count > 0.025, "the test double starts out more than 25 ms off on average");
+        check(after / count < 0.006 && worst < 0.02, "the map puts every syllable within 20 ms of the lead, 6 ms on average");
+        double moved = 0.0;
+        for (double tt = lead[8].t + 0.1; tt < lead[10].t; tt += 0.01) moved = std::max(moved, std::fabs(map.at(tt) - tt));
+        check(moved < 0.02, "where the double missed a line, it is left where it was");
+
+        std::vector<float> oL, oR;
+        stretchToMap(b.data(), b.data(), (long) b.size(), sr, map, 1.0, (long) a.size(), oL, oR);
+        auto starts = [&](const std::vector<float>& x, double near)        // where the sound starts near a time
+        {
+            const int w = (int) (0.004 * sr);
+            for (long i = (long) ((near - 0.15) * sr); i < (long) ((near + 0.15) * sr); i += w / 4)
+            {
+                if (i < 0 || i + w >= (long) x.size()) continue;
+                double e = 0.0; for (int k = 0; k < w; ++k) e += (double) x[(size_t) (i + k)] * x[(size_t) (i + k)];
+                if (std::sqrt(e / w) > 0.03) return (double) (i + w / 2) / sr;
+            }
+            return -1.0;
+        };
+        double audioOff = 0.0, audioWorst = 0.0; int heard = 0;
+        for (size_t k = 0; k < lead.size(); ++k)
+        {
+            if ((k >= 8 && k <= 10) || (k > 0 && lead[k].t - lead[k - 1].t - lead[k - 1].d < 0.15)) continue;   // onsets after a clear gap
+            const double x = starts(a, lead[k].t), y = starts(oL, lead[k].t);
+            if (x < 0 || y < 0) continue;
+            audioOff += std::fabs(y - x); audioWorst = std::max(audioWorst, std::fabs(y - x)); ++heard;
+        }
+        std::printf("   re-timed audio: %d clear onsets, %.1f ms off on average (worst %.1f ms)\n", heard, heard ? 1000 * audioOff / heard : -1.0, 1000 * audioWorst);
+        check(heard >= 3 && audioOff / heard < 0.008 && audioWorst < 0.02, "the re-timed audio starts each phrase within 20 ms of the lead");
+
+        // Pitch: a held note stretched to 80% of its length keeps its pitch.
+        std::vector<float> tone((size_t) (3 * sr));
+        for (size_t i = 0; i < tone.size(); ++i) tone[i] = (float) (0.3 * std::sin(2 * M_PI * 220.0 * i / sr));
+        TimeMap fast; fast.source.resize(240); for (size_t i = 0; i < 240; ++i) fast.source[i] = (double) i * fast.hop * 1.25;
+        stretchToMap(tone.data(), tone.data(), (long) tone.size(), sr, fast, 1.0, (long) (2.4 * sr), oL, oR);
+        int crossings = 0;
+        for (long i = (long) (0.5 * sr); i < (long) (1.5 * sr); ++i) if (oL[(size_t) i - 1] < 0.0f && oL[(size_t) i] >= 0.0f) ++crossings;
+        check(std::abs(crossings - 220) <= 1, "stretching does not change the pitch (220 Hz stays 220 Hz)");
+    }
+
+    {   // ---- the EQ: flat when centred; the knobs move the bands they name ----
+        auto level = [&](double hz, int knob, float value)
+        {
+            EqInsert eq(sr);
+            if (knob >= 0) eq.setParam(knob, value);
+            const int n = (int) sr;
+            std::vector<float> l((size_t) n), r((size_t) n);
+            for (int i = 0; i < n; ++i) l[(size_t) i] = r[(size_t) i] = (float) (0.25 * std::sin(2 * M_PI * hz * i / sr));
+            for (int at = 0; at < n; at += 256) eq.process(l.data() + at, r.data() + at, std::min(256, n - at));
+            double e = 0.0; for (int i = n / 2; i < n; ++i) e += (double) l[(size_t) i] * l[(size_t) i];
+            return 10.0 * std::log10(e / (n / 2) / (0.25 * 0.25 / 2.0));       // dB against the tone as it went in
+        };
+        std::printf("   EQ flat: 80 Hz %.2f, 1 kHz %.2f, 10 kHz %.2f dB.  High +6 at 10 kHz: %.1f.  Low -6 at 80 Hz: %.1f.  Mid +6 at 1 kHz: %.1f.  Low cut 300 at 80 Hz: %.1f\n",
+                    level(80, -1, 0), level(1000, -1, 0), level(10000, -1, 0), level(10000, EqInsert::pHigh, 6), level(80, EqInsert::pLow, -6), level(1000, EqInsert::pMid, 6), level(80, EqInsert::pLowCut, 300));
+        check(std::fabs(level(80, -1, 0)) < 0.5 && std::fabs(level(1000, -1, 0)) < 0.5 && std::fabs(level(10000, -1, 0)) < 0.5, "the EQ with its knobs centred changes nothing (within half a dB)");
+        check(level(10000, EqInsert::pHigh, 6) > 3.0 && std::fabs(level(80, EqInsert::pHigh, 6)) < 1.0, "High up lifts the top and leaves the bottom alone");
+        check(level(80, EqInsert::pLow, -6) < -3.0 && std::fabs(level(10000, EqInsert::pLow, -6)) < 1.0, "Low down takes out the bottom and leaves the top alone");
+        check(level(1000, EqInsert::pMid, 6) > 3.0, "Mid up lifts the middle");
+        check(level(80, EqInsert::pLowCut, 300) < -6.0 && std::fabs(level(3000, EqInsert::pLowCut, 300)) < 1.0, "Low cut at 300 Hz removes an 80 Hz rumble and leaves 3 kHz alone");
+    }
+
+    {   // ---- the master limiter: Loud makes the mix louder but its peaks stop at the ceiling ----
+        auto render = [&](float loudKnob, float level, float* held)
+        {
+            auto e = std::make_unique<Engine>(); e->prepare(sr); e->setMetronome(false); e->setVolume(0.8f); e->setMasterStrip(makeMasterStrip(sr, Engine::kMaxBlock));
+            e->analog.store(false); e->masterLoud.store(loudKnob);
+            auto tone = std::make_shared<AudioClip>(); tone->sampleRate = sr; tone->left.resize(96000); tone->right.resize(96000);
+            for (size_t i = 0; i < 96000; ++i) tone->left[i] = tone->right[i] = level * (float) std::sin(2 * M_PI * 220.0 * (double) i / sr);
+            Session s; s.tempo = 120.0; Track t; t.shared->gain.store(0.8f); t.regions.push_back({ tone, 0.0 }); s.tracks.push_back(t);
+            e->publish(s.makeSnapshot(sr)); e->setPlaying(true);
+            std::vector<float> l, r; run(*e, l, r, 96000, 256);
+            if (held) *held = e->takeLimited();
+            float pk = 0.0f; double sum = 0.0;
+            for (size_t i = 48000; i < 96000; ++i) { pk = std::fmax(pk, std::fabs(l[i])); sum += (double) l[i] * l[i]; }
+            return std::pair<float, double>(pk, 10.0 * std::log10(sum / 48000.0));
+        };
+        float held = 0.0f;
+        const auto quiet = render(0.0f, 0.25f, &held);
+        check(std::fabs(quiet.first - 0.25f) < 0.005f && held == 0.0f, "with Loud off, a mix under the ceiling passes untouched and the lamp stays dark");
+        const auto pushed = render(1.0f, 0.5f, &held);         // 0.5 pushed 12 dB would peak at 2.0
+        std::printf("   Loud at full on a half-scale tone: peak %.3f, %.1f dB louder, limiter holding %.1f dB\n", pushed.first, pushed.second - render(0.0f, 0.5f, nullptr).second, held);
+        check(pushed.first <= 0.96f && pushed.second > render(0.0f, 0.5f, nullptr).second + 4.0, "with Loud up the mix is louder but its peaks stop at the ceiling");
+        check(held > 5.0f, "the lamp reports how far the peaks were held back");
+        check(render(0.0f, 1.5f, nullptr).first <= 0.96f, "a mix that would have clipped is caught even with Loud off");
+    }
+
+    {   // ---- the de-esser (in the EQ): an "s" comes down, the voice does not ----
+        const int n = (int) (2 * sr);
+        std::vector<float> x((size_t) n); unsigned seed = 1; double hp = 0.0, prev = 0.0;
+        for (int i = 0; i < n; ++i)
+        {
+            const double tt = (double) i / sr; seed = seed * 1664525u + 1013904223u; const double noise = (double) (seed >> 8) / 16777216.0 - 0.5;
+            hp = 0.6 * (hp + noise - prev); prev = noise;                          // hiss: noise with its low end taken out
+            double v = 0.0; for (int h = 1; h <= 6; ++h) v += std::sin(2 * M_PI * 200.0 * h * tt) / h;
+            x[(size_t) i] = (float) (std::fmod(tt, 0.5) > 0.35 ? 0.5 * hp : 0.15 * v);      // "aaa-sss-aaa-sss"
+        }
+        auto part = [&](const std::vector<float>& y, bool ess)
+        {
+            double e = 0.0; long c = 0;
+            for (int i = (int) sr; i < n; ++i) { const double ph = std::fmod((double) i / sr, 0.5); if (ess ? (ph > 0.38 && ph < 0.49) : (ph > 0.05 && ph < 0.33)) { e += (double) y[(size_t) i] * y[(size_t) i]; ++c; } }
+            return 10.0 * std::log10(e / std::max<long>(1, c));
+        };
+        auto through = [&](float amount, float* meter = nullptr)
+        {
+            EqInsert eq(sr); eq.setParam(EqInsert::pDeEss, amount);
+            auto l = x, r = x; float deepest = 0.0f;
+            for (int at = 0; at < n; at += 256) { eq.process(l.data() + at, r.data() + at, std::min(256, n - at)); deepest = std::min(deepest, eq.takeDeEss()); }
+            if (meter) *meter = deepest;
+            return l;
+        };
+        float meter = 0.0f;
+        const auto off = through(0.0f), half = through(50.0f), full = through(100.0f, &meter);
+        std::printf("   de-esser off / 50 / 100: the s at %.1f / %.1f / %.1f dB, the voice at %.1f / %.1f / %.1f dB\n", part(off, true), part(half, true), part(full, true), part(off, false), part(half, false), part(full, false));
+        check(std::fabs(part(off, true) - part(x, true)) < 0.05 && std::fabs(part(off, false) - part(x, false)) < 0.05, "the de-esser at zero changes nothing");
+        check(part(full, true) < part(off, true) - 7.0 && part(half, true) < part(off, true) - 3.0 && part(half, true) > part(full, true) + 1.5, "turning De-ess up brings the s down, further the higher it goes");
+        check(std::fabs(part(full, false) - part(off, false)) < 0.3, "the sung part of the voice is left alone (within 0.3 dB)");
+        check(meter < -6.0f, "its meter shows how far the s was turned down");
+    }
+
+    {   // ---- the Drummer's three styles load as one library ----
+        std::string why;
+        const std::string dir = std::string(MB_SOURCE_DIR) + "/resources/drummer/";
+        auto rock = DrummerLibrary::load(dir + "rock.txt", why);
+        auto all = DrummerLibrary::loadAll({ dir + "rock.txt", dir + "hiphop.txt", dir + "pop.txt" }, why);
+        check(rock && all, "rock, hip-hop and pop load together");
+        if (rock && all)
+        {
+            int hip = 0, pop = 0, empty = 0; bool same = true;
+            for (const auto& g : all->grooves) { hip += g.style == "hiphop"; pop += g.style == "pop"; empty += g.style != "rock" && (g.hits.empty() || g.mood.empty()); }
+            for (size_t i = 0; i < rock->grooves.size(); ++i) same = same && all->grooves[i].id == rock->grooves[i].id && all->grooves[i].drummer == rock->grooves[i].drummer;
+            std::printf("      hip-hop %d, pop %d, incomplete %d\n", hip, pop, empty);
+            check(hip == 35 && pop == 15 && empty == 0, "35 hip-hop and 15 pop grooves, each with hits and a mood");
+            check(all->drummers.size() == rock->drummers.size() && same, "no new drummer cards, and every rock groove keeps its place (saved songs still open)");
+            bool fills = true; for (size_t i = 0; i < rock->drummers.size(); ++i) fills = fills && all->drummers[i].fill.size() == rock->drummers[i].fill.size();
+            check(fills, "each drummer keeps their own fill");
+            int g = -1; for (size_t i = 0; i < all->grooves.size(); ++i) if (all->grooves[i].style == "hiphop" && g < 0) g = (int) i;
+            const auto pattern = all->perform(g, 0.6, 0.6, 16);
+            check(pattern && pattern->hits.size() > 100, "a hip-hop groove plays 16 bars");
+        }
+    }
+
+    {   // ---- AmpBrew: two amps, one trailing the other ----
+        const int n = (int) (4 * sr);
+        std::vector<float> dry((size_t) n);
+        for (int i = 0; i < n; ++i)      // a struck chord every half second, at the level of a guitar plugged straight in
+        {
+            const double tt = (double) i / sr, since = std::fmod(tt, 0.5);
+            dry[(size_t) i] = tt < 0.5 ? 0.0f : (float) (0.12 * std::exp(-since * 5.0) * (std::sin(2 * M_PI * 110.0 * tt) + 0.7 * std::sin(2 * M_PI * 164.8 * tt) + 0.5 * std::sin(2 * M_PI * 220.0 * tt)));
+        }
+        struct Out { std::vector<float> l, r; };
+        auto run = [&](float drive, float blend, float tension, float width)
+        {
+            AmpInsert amp(sr);
+            amp.setParam(AmpInsert::pDrive, drive); amp.setParam(AmpInsert::pBlend, blend); amp.setParam(AmpInsert::pTension, tension); amp.setParam(AmpInsert::pWidth, width);
+            Out o { dry, dry };
+            for (int at = 0; at < n; at += 256) amp.process(o.l.data() + at, o.r.data() + at, std::min(256, n - at));
+            return o;
+        };
+        auto loud = [&](const std::vector<float>& x) { double e = 0.0; for (int i = (int) sr; i < n; ++i) e += (double) x[(size_t) i] * x[(size_t) i]; return 10.0 * std::log10(e / (n - sr) + 1e-20); };
+        auto crest = [&](const std::vector<float>& x) { double p = 0.0; for (int i = (int) sr; i < n; ++i) p = std::max(p, (double) std::fabs(x[(size_t) i])); return 20.0 * std::log10(p + 1e-20) - loud(x); };
+        auto below = [&](const std::vector<float>& x, double hz)      // how much of the sound is under this frequency, in dB
+        {
+            const double k = 1.0 - std::exp(-2 * M_PI * hz / sr); double a = 0.0, b = 0.0, e = 0.0, all = 0.0;
+            for (int i = (int) sr; i < n; ++i) { a += k * (x[(size_t) i] - a); b += k * (a - b); e += b * b; all += (double) x[(size_t) i] * x[(size_t) i]; }
+            return 10.0 * std::log10(e / all + 1e-20);
+        };
+        auto onset = [&](const std::vector<float>& x) { for (int i = 0; i < n; ++i) if (std::fabs(x[(size_t) i]) > 0.01f) return i; return n; };
+        const Out soft = run(20, 50, 0, 0), hard = run(90, 50, 0, 0);
+        bool finite = true; for (float v : hard.l) finite = finite && std::isfinite(v);
+        check(finite, "AmpBrew flat out stays finite");
+        std::printf("      loudness at Drive 20: %.1f dB, at 90: %.1f dB\n", loud(soft.l), loud(hard.l));
+        check(std::fabs(loud(soft.l) - loud(hard.l)) < 4.0, "Drive adds grit, not loudness (within 4 dB from 20 to 90; the dry signal rises 28 dB over that travel)");
+        check(crest(hard.l) < crest(soft.l) - 3.0, "more Drive squashes the notes harder");
+        const Out guitar = run(65, 0, 0, 0), bass = run(65, 100, 0, 0);
+        std::printf("      under 150 Hz: bass amp %.1f dB, guitar amp %.1f dB of the whole\n", below(bass.l, 150.0), below(guitar.l, 150.0));
+        check(below(bass.l, 150.0) > below(guitar.l, 150.0) + 3.0, "the bass amp carries more bottom than the guitar amp");
+        const Out apart = run(65, 50, 60, 100);
+        const int gap = onset(apart.r) - onset(apart.l);
+        check(std::abs(gap - (int) (0.060 * sr)) < (int) (0.004 * sr), "at full Width the bass amp is on the right and trails by Tension");
+        const Out mono = run(65, 50, 60, 0);
+        double diff = 0.0; for (int i = 0; i < n; ++i) diff = std::max(diff, (double) std::fabs(mono.l[(size_t) i] - mono.r[(size_t) i]));
+        check(diff < 1e-6, "at Width 0 both amps sit in the middle");
+        AmpInsert quiet(sr); std::vector<float> zl((size_t) sr, 0.0f), zr = zl;
+        for (int at = 0; at + 256 <= (int) sr; at += 256) quiet.process(zl.data() + at, zr.data() + at, 256);
+        double hum = 0.0; for (float v : zl) hum = std::max(hum, (double) std::fabs(v));
+        check(hum < 1e-6, "silence in, silence out");
+    }
+
+    {   // ---- the compressor: denser, not louder ----
+        CompInsert comp(sr);
+        comp.setParam(CompInsert::pSqueeze, 70.0f);
+        const int n = (int) (8 * sr);
+        std::vector<float> l((size_t) n), r((size_t) n);
+        for (int i = 0; i < n; ++i)
+        {
+            const double tt = (double) i / sr;
+            l[(size_t) i] = r[(size_t) i] = (float) (std::sin(2 * M_PI * 200.0 * tt) * (std::fmod(tt, 0.5) < 0.1 ? 0.8 : 0.08));   // loud hits over a quiet bed, 20 dB apart
+        }
+        const std::vector<float> dry = l;
+        for (int at = 0; at < n; at += 256) comp.process(l.data() + at, r.data() + at, std::min(256, n - at));
+        auto part = [&](const std::vector<float>& x, bool hits)
+        {
+            double e = 0.0; long c = 0;
+            for (int i = (int) (4 * sr); i < n; ++i) { const bool hit = std::fmod((double) i / sr, 0.5) < 0.1; if (hit == hits) { e += (double) x[(size_t) i] * x[(size_t) i]; ++c; } }
+            return 10.0 * std::log10(e / std::max<long>(1, c) + 1e-20);
+        };
+        auto whole = [&](const std::vector<float>& x) { double e = 0.0; for (int i = (int) (4 * sr); i < n; ++i) e += (double) x[(size_t) i] * x[(size_t) i]; return 10.0 * std::log10(e / (n - 4 * sr)); };
+        const double rangeBefore = part(dry, true) - part(dry, false), rangeAfter = part(l, true) - part(l, false);
+        std::printf("   range %.2f -> %.2f, loud %.2f -> %.2f\n", rangeBefore, rangeAfter, whole(dry), whole(l));
+        check(rangeAfter < rangeBefore - 4.0, "the compressor brings loud hits and the quiet bed at least 4 dB closer");
+        check(std::fabs(whole(l) - whole(dry)) < 1.5, "its loudness is matched to within 1.5 dB");
+        check(comp.takeReduction() < -3.0f, "its meter shows the gain reduction");
     }
 
     std::printf(failures ? "%d FAILED\n" : "all passed\n", failures);

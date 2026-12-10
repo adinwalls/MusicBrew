@@ -21,7 +21,7 @@ Rectangle {
     property real moveY: 0
     property real cutL: 0
     property real cutR: 0
-    readonly property bool busy: mover.active || leftCut.active || rightCut.active
+    readonly property bool busy: mover.active || leftCut.active || rightCut.active || fadeInDrag.active || fadeOutDrag.active
     z: busy ? 5 : 0
     opacity: mover.active ? 0.8 : 1
     readonly property color base: kind === "drums" ? Theme.drumRegion : Theme.audioRegion
@@ -29,6 +29,7 @@ Rectangle {
     width: Math.max(4, len * beatW - 2 - cutL + cutR)
     y: 4 + moveY; height: Theme.trackHeight - 8
     radius: Math.min(Theme.radius, 8); clip: true
+    visible: !region.muted          // a take that another take covers is kept, but only the one playing is shown
     border.width: selected ? 2 : 1; border.color: selected ? Theme.accent : Qt.darker(base, 1.35)
     gradient: Gradient {
         GradientStop { position: 0; color: Qt.lighter(root.base, 1.15) }
@@ -61,9 +62,12 @@ Rectangle {
             }
             if (n === 0) return;
             c.fillStyle = "rgba(255,255,255,0.88)";
-            var step = width / n, bar = Math.max(1, step - 1);
-            for (var i = 0; i < n; ++i) {
-                var a = Math.max(0.5, Math.sqrt(peaks[i]) * (mid - 1));   // square root: quiet parts stay visible
+            // One bar per two pixels at most: when there are more peaks than that, each bar shows the loudest of its share.
+            var cols = Math.max(1, Math.min(n, Math.floor(width / 2))), step = width / cols, bar = Math.max(1, step - 1);
+            for (var i = 0; i < cols; ++i) {
+                var from = Math.floor(i * n / cols), to = Math.max(from + 1, Math.floor((i + 1) * n / cols)), pk = 0;
+                for (var k = from; k < to; ++k) if (peaks[k] > pk) pk = peaks[k];
+                var a = Math.max(0.5, Math.sqrt(pk) * (mid - 1));   // square root: quiet parts stay visible
                 c.fillRect(i * step, mid - a, bar, a * 2);
             }
         }
@@ -73,11 +77,12 @@ Rectangle {
     HoverHandler { enabled: root.editable; cursorShape: mover.active ? Qt.ClosedHandCursor : Qt.OpenHandCursor }
     DragHandler {   // the body: move in time, and up or down onto another track
         id: mover
+        grabPermissions: PointerHandler.CanTakeOverFromAnything
         enabled: root.editable
         target: null
         onTranslationChanged: if (active) {
             var free = !!(centroid.modifiers & Qt.ShiftModifier);
-            root.moveX = (App.snapBeat(Math.max(0, root.start + translation.x / root.beatW), root.beatW, free) - root.start) * root.beatW;
+            root.moveX = App.snapMove(root.start, translation.x / root.beatW, root.beatW, free) * root.beatW;
             root.moveY = Math.round(translation.y / Theme.trackHeight) * Theme.trackHeight;
         }
         onActiveChanged: {
@@ -89,10 +94,11 @@ Rectangle {
         }
     }
     Item {   // left edge: trim the start
-        visible: root.editable; width: Math.min(9, root.width / 3); height: parent.height
+        visible: root.editable; width: Math.min(9, root.width / 3); y: 32; height: parent.height - 32      /* below the fade handle */
         HoverHandler { cursorShape: Qt.SizeHorCursor }
         DragHandler {
             id: leftCut
+            grabPermissions: PointerHandler.CanTakeOverFromAnything
             target: null
             onTranslationChanged: if (active) {
                 var x = (App.snapBeat(root.start + translation.x / root.beatW, root.beatW, !!(centroid.modifiers & Qt.ShiftModifier)) - root.start) * root.beatW;
@@ -107,10 +113,11 @@ Rectangle {
         }
     }
     Item {   // right edge: trim the end
-        visible: root.editable; width: Math.min(9, root.width / 3); height: parent.height; anchors.right: parent.right
+        visible: root.editable; width: Math.min(9, root.width / 3); y: 32; height: parent.height - 32      /* below the fade handle */; anchors.right: parent.right
         HoverHandler { cursorShape: Qt.SizeHorCursor }
         DragHandler {
             id: rightCut
+            grabPermissions: PointerHandler.CanTakeOverFromAnything
             target: null
             onTranslationChanged: if (active) {
                 var x = (App.snapBeat(root.start + root.len + translation.x / root.beatW, root.beatW, !!(centroid.modifiers & Qt.ShiftModifier)) - root.start - root.len) * root.beatW;
@@ -122,6 +129,82 @@ Rectangle {
                 root.cutR = 0;
                 if (changed) Qt.callLater(App.trimRegion, root.trackIndex, root.regionIndex, root.start, b);
             }
+        }
+    }
+
+    // ---- fades: drag a top corner inwards ----
+    readonly property real fadeInW: fadeInDrag.active ? fadeInDrag.live : (region.fadeInBeats || 0) * beatW
+    readonly property real fadeOutW: fadeOutDrag.active ? fadeOutDrag.live : (region.fadeOutBeats || 0) * beatW
+    Canvas {      // the fades drawn as shaded corners
+        id: fadeView
+        visible: root.editable && (root.fadeInW > 0.5 || root.fadeOutW > 0.5)
+        y: 17; width: parent.width; height: parent.height - 19
+        property real a: root.fadeInW
+        property real b: root.fadeOutW
+        onAChanged: requestPaint()
+        onBChanged: requestPaint()
+        onWidthChanged: requestPaint()
+        onPaint: {
+            var c = getContext("2d"); c.clearRect(0, 0, width, height);
+            c.fillStyle = "rgba(0,0,0,0.45)"; c.strokeStyle = "rgba(255,255,255,0.8)"; c.lineWidth = 1;
+            if (a > 0.5) { c.beginPath(); c.moveTo(0, 0); c.lineTo(a, 0); c.lineTo(0, height); c.closePath(); c.fill(); c.beginPath(); c.moveTo(0, height); c.lineTo(a, 0); c.stroke(); }
+            if (b > 0.5) { c.beginPath(); c.moveTo(width, 0); c.lineTo(width - b, 0); c.lineTo(width, height); c.closePath(); c.fill(); c.beginPath(); c.moveTo(width, height); c.lineTo(width - b, 0); c.stroke(); }
+        }
+    }
+    component FadeHandle: Rectangle {
+        width: 11; height: 11; radius: 2; y: 18
+        color: "#ffffff"; opacity: handleHover.hovered || parent.busy ? 0.95 : 0.55; border.width: 1; border.color: "#60000000"
+        visible: root.editable && root.width > 40
+        HoverHandler { id: handleHover; cursorShape: Qt.SizeHorCursor }
+    }
+    FadeHandle {
+        x: Math.min(root.width - 24, root.fadeInW)
+        Accessible.role: Accessible.Slider; Accessible.name: "Fade in"
+        DragHandler {
+            id: fadeInDrag
+            target: null; dragThreshold: 0
+            grabPermissions: PointerHandler.CanTakeOverFromAnything      // the clip's own drag must not take this over
+            property real start: 0
+            property real live: 0
+            onActiveChanged: {
+                if (active) { start = (root.region.fadeInBeats || 0) * root.beatW; live = start; root.picked(); return; }
+                Qt.callLater(App.setRegionFade, root.trackIndex, root.regionIndex, live / root.beatW, root.region.fadeOutBeats || 0);
+            }
+            onTranslationChanged: if (active) live = Math.max(0, Math.min(root.width - root.fadeOutW - 4, start + translation.x))
+        }
+        TapHandler { onDoubleTapped: App.setRegionFade(root.trackIndex, root.regionIndex, 0, root.region.fadeOutBeats || 0) }
+    }
+    FadeHandle {
+        x: Math.max(13, root.width - 11 - root.fadeOutW)
+        Accessible.role: Accessible.Slider; Accessible.name: "Fade out"
+        DragHandler {
+            id: fadeOutDrag
+            target: null; dragThreshold: 0
+            grabPermissions: PointerHandler.CanTakeOverFromAnything      // the clip's own drag must not take this over
+            property real start: 0
+            property real live: 0
+            onActiveChanged: {
+                if (active) { start = (root.region.fadeOutBeats || 0) * root.beatW; live = start; root.picked(); return; }
+                Qt.callLater(App.setRegionFade, root.trackIndex, root.regionIndex, root.region.fadeInBeats || 0, live / root.beatW);
+            }
+            onTranslationChanged: if (active) live = Math.max(0, Math.min(root.width - root.fadeInW - 4, start - translation.x))
+        }
+        TapHandler { onDoubleTapped: App.setRegionFade(root.trackIndex, root.regionIndex, root.region.fadeInBeats || 0, 0) }
+    }
+
+    // ---- takes: when more than one take was recorded over this stretch, step through them ----
+    Rectangle {
+        visible: root.editable && (root.region.takes || 1) > 1 && root.width > 70
+        anchors { right: parent.right; rightMargin: 16 } y: 1; height: 14; width: takeRow.width + 8; radius: 4; color: "#55000000"
+        Row {
+            id: takeRow; anchors.centerIn: parent; spacing: 4
+            Text { text: "◀"; color: "#ffffff"; font.pixelSize: 8; anchors.verticalCenter: parent.verticalCenter
+                Accessible.role: Accessible.Button; Accessible.name: "Previous take"
+                TapHandler { margin: 6; onTapped: App.nextTake(root.trackIndex, root.regionIndex, -1) } }
+            Text { text: "take " + (root.region.take || 1) + "/" + (root.region.takes || 1); color: "#ffffff"; font.family: Theme.uiFont; font.pixelSize: 9; font.bold: true }
+            Text { text: "▶"; color: "#ffffff"; font.pixelSize: 8; anchors.verticalCenter: parent.verticalCenter
+                Accessible.role: Accessible.Button; Accessible.name: "Next take"
+                TapHandler { margin: 6; onTapped: App.nextTake(root.trackIndex, root.regionIndex, 1) } }
         }
     }
 }

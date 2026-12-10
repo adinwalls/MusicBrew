@@ -4,6 +4,8 @@
 #include "../engine/Engine.hpp"
 #include <atomic>
 #include <string>
+#include <utility>
+#include <vector>
 
 namespace musicbrew
 {
@@ -23,6 +25,11 @@ public:
     bool startInput();
     void stopInput();
     bool inputRunning() const { return inputOn.load(); }
+    // The inputs the system offers (microphones, interfaces): {name PipeWire knows it by, name to show}.
+    std::vector<std::pair<std::string, std::string>> inputs() const;
+    // Which one to record from; an empty name is the system's default. Takes effect the next time the input opens.
+    void setInputTarget(const std::string& nodeName) { target = nodeName; }
+    const std::string& inputTarget() const { return target; }
     // How late a recording arrives compared with what was heard while playing along: the output's
     // delay plus the input's, as PipeWire reports them. In seconds; 0 if unknown.
     double roundTripLatency() const;
@@ -41,7 +48,7 @@ private:
     int rate = 48000;
     std::atomic<bool> isRunning { false }, inputOn { false };
     std::atomic<int> lastFrames { 0 }, lateCallbacks { 0 }, streamState { 0 };
-    std::string err;
+    std::string err, target;
     friend struct Impl;
 };
 

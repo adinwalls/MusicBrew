@@ -4,12 +4,20 @@ MusicBrew is meant to stay closed-source-capable, so everything here is permissi
 
 | What | Where | Author | Licence |
 | --- | --- | --- | --- |
-| Console8 Channel In / Channel Out / Buss In / Buss Out, ToTape8, and the Drive saturator Tube2 (the analog console, tape and drive) | `vendor/airwindows/`, unmodified, from Airwindows commit 143a86df | Chris Johnson (Airwindows) | MIT (`vendor/airwindows/LICENSE`) |
+| Console8 Channel In / Channel Out / Buss In / Buss Out, ToTape8, the Drive saturator Tube2, the compressor Pressure4, EQ and the master limiter ClipOnly2 (the analog console, tape, drive, compressor, EQ and limiter) | `vendor/airwindows/`, unmodified, from Airwindows commit 143a86df | Chris Johnson (Airwindows) | MIT (`vendor/airwindows/LICENSE`) |
 | The reverbs inside SpaceBrew (Verbity, kPlate240 and others) | `engines/space-brew/vendor/airwindows/` | Chris Johnson (Airwindows) | MIT |
 | SpaceBrew engine (`engines/space-brew/src/core`) | git submodule | Adin Walls | Adin's own; used here under his own terms |
 | VoxBrew engine (`engines/vox-brew/src/dsp`) | git submodule | Adin Walls | Adin's own; used here under his own terms |
+| LevelBrew engine (`engines/level-brew/src/LevelEngine.hpp`) | git submodule | Adin Walls | Adin's own; used here under his own terms |
+| TuneBrew engine (`engines/tune-brew/src/TuneEngine.hpp` and the headers it includes) | git submodule | Adin Walls | Adin's own; used here under his own terms |
+| Signalsmith Stretch and Signalsmith Linear (time-stretching for lining up vocal doubles) | `vendor/signalsmith/`, unmodified, from signalsmith-stretch commit 88061fd and linear 0.6.6 | Geraint Luff / Signalsmith Audio Ltd | MIT (`vendor/signalsmith/LICENSE-stretch.txt`, `LICENSE-linear.txt`) |
 | Big Rusty Drums | `resources/kits/big-rusty/` | Karoryfer Samples | CC0 1.0 |
+| Swirly Drums, and its brush stir | `resources/kits/swirly/`, `resources/kits/swirly-stir/` (licence files included) | Karoryfer Samples | CC0 1.0 |
+| Unruly Drums | `resources/kits/unruly/` (licence file included) | Karoryfer Samples | CC0 1.0 |
+| MuldjordKit 3.0 | `resources/kits/muldjord/` (its README included) | Lars Muldjord, drumgizmo.org | CC BY 4.0. Credit required: "Drum samples provided by DrumGizmo.org", also on music released with it |
+| DRSKit 2.1 | `resources/kits/drs/` (its README included) | Deva and Lars Muldjord with DRSDrums, drumgizmo.org | CC BY 4.0. Credit required, as above |
 | Shaker, cabasa, tambourine (Virtuosity Drums) | `resources/kits/percussion/` | Versilian Studios | CC0 1.0 |
+| Virtuosity Drums (the kit) | `resources/kits/virtuosity/` (licence file included) | Versilian Studios | CC0 1.0 |
 | Drum grooves (Groove MIDI Dataset) | `resources/drummer/`, `resources/demo/` | Google LLC (Magenta) | CC BY 4.0: credit required |
 | Red Hat Display, Share Tech Mono | `resources/fonts/` | The Red Hat Project Authors; Carrois Type Design | SIL Open Font License 1.1 |
 | Ash Veneer (photograph, the Studio White side strips) | `resources/textures/source/`, cut by `tools/textures/make_ash.py` | Poly Haven (polyhaven.com/a/ash_veneer) | CC0 1.0 |
