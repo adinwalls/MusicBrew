@@ -56,7 +56,7 @@ Your songs are not touched.
 
 | | |
 |---|---|
-| **Drummer** | Eight drummers and more than 260 grooves played by real people, in rock, hip-hop and pop. One pad sets how loud and how busy. Seven kits, from big rock drums to brushes to an 808. Song sections, each with its own feel and a fill into the next. |
+| **Drummer** | Eight drummers and more than 260 grooves played by real people, in rock, hip-hop and pop. One pad sets how loud and how busy. A **Random** button picks a player, groove and kit for you. Seven kits, from big rock drums to brushes to an 808. Song sections, each with its own feel and a fill into the next. |
 | **Recording** | Count-in, takes stacked on one clip, punch in over a mistake, and a choice of input with a level bar. |
 | **Editing** | Move, trim, split, copy and fade clips. Snap to the beat. Undo and redo for nearly everything. |
 | **Vocals** | **TuneBrew** tunes a voice with one knob, from gentle to robot. **VoxBrew** adds harmonies in key. **LevelBrew** evens out a take. **Doubles** line a second take up with the lead. |

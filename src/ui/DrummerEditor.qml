@@ -55,6 +55,21 @@ Rectangle {
                     TapHandler { onTapped: index === 1 ? App.removeSection() : App.splitSection() }
                 }
             }
+            Rectangle {      // the randomiser: a player, a groove and a kit at random
+                height: Math.round(24 * root.u); width: diceRow.width + 20; radius: 6
+                border.width: 1; border.color: Theme.dark ? "#3a1c0c" : "#a9a59b"
+                gradient: Gradient { GradientStop { position: 0; color: diceTap.pressed ? Theme.buttonBottom : Theme.buttonTop } GradientStop { position: 1; color: Theme.buttonBottom } }
+                Accessible.role: Accessible.Button; Accessible.name: "Random: pick a player, a groove and a kit at random"
+                Row {
+                    id: diceRow; anchors.centerIn: parent; spacing: 6
+                    Rectangle {      // a little die showing five
+                        anchors.verticalCenter: parent.verticalCenter; width: 13; height: 13; radius: 3; color: "transparent"; border.width: 1.5; border.color: diceText.color
+                        Repeater { model: [[3, 3], [8, 3], [5.5, 5.5], [3, 8], [8, 8]]; Rectangle { x: modelData[0]; y: modelData[1]; width: 2; height: 2; radius: 1; color: diceText.color } }
+                    }
+                    Text { id: diceText; text: "Random"; color: Theme.dark ? "#2A1600" : Theme.text; font.family: Theme.uiFont; font.pixelSize: 11; font.bold: true }
+                }
+                TapHandler { id: diceTap; onTapped: App.randomDrummer() }
+            }
         }
             text: "Bars 1–16 · " + App.grooveStyle; color: Theme.subText; font.family: Theme.uiFont; font.pixelSize: 12
         }

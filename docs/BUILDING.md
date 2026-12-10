@@ -188,6 +188,8 @@ The same three commands as on Pop!_OS, run inside the container. Then load it as
      section. **Join** joins the section at the playhead back to the one before.
    - On the **Swirly** kit the percussion button becomes **Brush stir**: the circular brush sweep on the snare.
 
+   - **Random** (beside Sections): picks a player, one of their grooves and a kit at random. Press it again for
+     another; Ctrl+Z goes back one press. With a Mood chosen, the groove comes from that mood.
    - **Styles**: rock, plus 35 hip-hop and 15 pop grooves. They are in the **Mood** filter as *Hip-hop slow jam*,
      *Hip-hop head nod*, *Hip-hop bounce*, *Hip-hop double time*, *Pop ballad* and *Pop upbeat*. The hip-hop ones
      were chosen for the **808** kit. (These 50 were picked without an audition and are open to change.)
