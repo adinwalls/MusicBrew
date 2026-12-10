@@ -1,6 +1,6 @@
 # Making a release
 
-A release is a `.deb` file for Pop!_OS 24.04 that testers download from the repository's **Releases** page and
+A release is a pair of `.deb` files, one for Pop!_OS 26.04 and one for 24.04, that testers download from the repository's **Releases** page and
 install with a double-click. GitHub builds it; nobody needs a terminal to install it.
 
 ## One-time setup: let GitHub read the engines
@@ -38,12 +38,13 @@ If you published from the website, the build adds the file to the release you ma
 
 ## What the build does
 
-`.github/workflows/release.yml`, on a fresh Ubuntu 24.04 machine (what Pop!_OS 24.04 is built on):
+`.github/workflows/release.yml`, once on a fresh Ubuntu 26.04 machine and once on 24.04 (what each Pop!_OS is built on;
+a `.deb` only installs on the version it was built for, so each file has the version in its name):
 
 1. fetches the code and the four engines;
 2. builds MusicBrew with the tag's version number (it shows under the gear, **About and credits**);
 3. runs the engine tests, and stops if any fail;
-4. packages the `.deb`, installs it on the build machine and checks the program and its kits are in place;
+4. packages the `.deb`, installs it on the build machine, checks the program and its kits are in place and starts it once;
 5. attaches the `.deb` to the release.
 
 To try the build without releasing: **Actions** > **Release** > **Run workflow**. The `.deb` is left on that
