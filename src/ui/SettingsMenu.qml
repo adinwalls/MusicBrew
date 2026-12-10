@@ -16,7 +16,13 @@ Item {
     MouseArea { anchors.fill: parent; onClicked: root.close() }
 
     component Heading: Text { color: Theme.label; font.family: Theme.uiFont; font.pixelSize: 11; font.bold: true; font.letterSpacing: 1.8 }
-    component Note: Text { width: parent ? parent.width : 0; wrapMode: Text.WordWrap; color: Theme.subText; font.family: Theme.uiFont; font.pixelSize: 11 }
+    // A Note may hold a link (<a href="...">words</a>); clicking it opens the page in the web browser.
+    component Note: Text {
+        width: parent ? parent.width : 0; wrapMode: Text.WordWrap; color: Theme.subText; font.family: Theme.uiFont; font.pixelSize: 11
+        linkColor: Theme.accent
+        onLinkActivated: (link) => Qt.openUrlExternally(link)
+        HoverHandler { cursorShape: parent.hoveredLink !== "" ? Qt.PointingHandCursor : Qt.ArrowCursor }
+    }
     component Field: Rectangle {
         property alias text: input.text
         property alias input: input
@@ -89,7 +95,7 @@ Item {
                 // 1. No app key yet (only until one is built in).
                 Column {
                     width: parent.width; spacing: 8; visible: !root.box.available
-                    Note { text: "To sync songs with Dropbox, MusicBrew needs an app key from Dropbox's developer site. The steps are in docs/BUILDING.md under “Dropbox”. Paste the key here." }
+                    Note { textFormat: Text.StyledText; text: "To sync songs with Dropbox, MusicBrew needs an app key from Dropbox's developer site. <a href=\"https://github.com/adinwalls/MusicBrew/blob/main/docs/BUILDING.md#dropbox-one-time-setup-the-app-key\">Follow the setup steps</a>, then paste the key here." }
                     Row {
                         width: parent.width; spacing: 8
                         Field { id: keyField; width: parent.width - keySave.width - 8; hint: "App key"; onAccepted: root.box.appKey = text }
