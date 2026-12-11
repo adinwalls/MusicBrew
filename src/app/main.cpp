@@ -11,6 +11,11 @@
 
 int main(int argc, char** argv)
 {
+#if QT_VERSION < QT_VERSION_CHECK(6, 5, 0)
+    // Qt 6.4 (Pop!_OS 24.04) opens an empty, flickering window on COSMIC's Wayland display. Through X11 it draws
+    // properly, so that is tried first with this Qt; Wayland stays as the fallback. QT_QPA_PLATFORM still overrides.
+    if (!qEnvironmentVariableIsSet("QT_QPA_PLATFORM")) qputenv("QT_QPA_PLATFORM", "xcb;wayland");
+#endif
     QGuiApplication app(argc, argv);
     QCoreApplication::setOrganizationName("MusicBrew");
     QCoreApplication::setApplicationName("MusicBrew");
