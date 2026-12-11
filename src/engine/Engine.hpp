@@ -97,7 +97,8 @@ struct TrackRT
     std::shared_ptr<const DrumKit> kit;      // drum tracks only
     std::shared_ptr<DrumShared> drums;
     std::vector<HitRT> hits;                 // sorted by start
-    std::shared_ptr<Insert> chain[7];        // the track's effects in the order the sound passes through them
+    static constexpr int kPlugins = 4;       // other people's plugins a track (or the master) can carry, after its own effects
+    std::shared_ptr<Insert> chain[7 + kPlugins];   // the track's effects in the order the sound passes through them
 };
 
 struct Snapshot
@@ -106,6 +107,7 @@ struct Snapshot
     double samplesPerBeat = 24000.0;
     int64_t loopLength = 64 * 24000;
     double gridOffset = 0.0;                 // samples from the start of the song to a bar line (the click follows it)
+    std::shared_ptr<Insert> masterPlugins[TrackRT::kPlugins];   // on the whole mix, after the console and tape and before the master fader
 };
 
 class Engine
@@ -351,6 +353,7 @@ public:
         }
         else
             for (int i = 0; i < frames; ++i) { left[i] = busL[i] + cleanL[i]; right[i] = busR[i] + cleanR[i]; }
+        for (const auto& f : s.masterPlugins) if (f && f->enabled.load(std::memory_order_relaxed)) f->process(left, right, frames);
         renderClick(left, right, frames);
 
         const float target = TrackShared::faderToGain(volume.load(std::memory_order_relaxed));   // 0.8 is unity, like the track faders
@@ -409,7 +412,7 @@ private:
         for (const auto& t : s.tracks)
         {
             TrackShared& sh = *t.shared;
-            Insert* fxs[6]; int fxCount = 0; int64_t fxLatency = 0;
+            Insert* fxs[7 + TrackRT::kPlugins]; int fxCount = 0; int64_t fxLatency = 0;
             for (const auto& f : t.chain) if (f && f->enabled.load(std::memory_order_relaxed)) { fxs[fxCount++] = f.get(); fxLatency += f->latency(); }
             const bool fx = fxCount > 0;
             const bool live = monitorNow && sh.monitor.load(std::memory_order_relaxed);

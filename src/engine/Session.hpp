@@ -73,6 +73,7 @@ struct Track
     std::shared_ptr<Insert> eq;       // the EQ
     std::shared_ptr<Insert> comp;     // the compressor
     std::shared_ptr<Insert> space;    // SpaceBrew on this track alone (the Space knob is the shared one)
+    std::shared_ptr<Insert> plugins[TrackRT::kPlugins];   // other people's plugins (LV2), after the track's own effects
     bool percussion = false;          // the drummer's shaker, cabasa or tambourine plays along
     DrummerStyle style;               // fills, swing, and half or double time
 };
@@ -80,6 +81,7 @@ struct Track
 struct Session
 {
     double tempo = 120.0;
+    std::shared_ptr<Insert> masterPlugins[TrackRT::kPlugins];   // plugins on the whole mix
     double gridOffset = 0.0;          // beats from the start of the song to the first bar line, 0 to 4
     std::vector<Section> sections;    // none: the song is one piece
     // The song's key (root 0 = C .. 11 = B; -1: not known) and the other keys it might be, most likely first.
@@ -101,6 +103,7 @@ struct Session
     Snapshot* makeSnapshot(double sampleRate) const
     {
         auto* s = new Snapshot;
+        for (int i = 0; i < TrackRT::kPlugins; ++i) s->masterPlugins[i] = masterPlugins[i];
         s->samplesPerBeat = sampleRate * 60.0 / tempo;
         const double songBeats = lengthBeats(sampleRate);
         s->loopLength = (int64_t) std::llround(songBeats * s->samplesPerBeat);
@@ -110,6 +113,7 @@ struct Session
             TrackRT rt;
             rt.shared = t.shared;
             rt.chain[0] = t.level; rt.chain[1] = t.tune; rt.chain[2] = t.insert; rt.chain[3] = t.amp; rt.chain[4] = t.eq; rt.chain[5] = t.comp; rt.chain[6] = t.space;
+            for (int i = 0; i < TrackRT::kPlugins; ++i) rt.chain[7 + i] = t.plugins[i];
             for (const auto& r : t.regions)
             {
                 if (r.muted) continue;

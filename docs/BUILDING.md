@@ -11,7 +11,7 @@ Ubuntu; for the Ayaneo or any other Bazzite machine, go to [Bazzite](#bazzite-ay
 ```bash
 sudo apt install build-essential cmake ninja-build pkg-config \
   qt6-base-dev qt6-declarative-dev qt6-wayland libpipewire-0.3-dev \
-  libsndfile1-dev libsamplerate0-dev \
+  libsndfile1-dev libsamplerate0-dev liblilv-dev lv2-dev libx11-dev \
   qml6-module-qtquick qml6-module-qtquick-window qml6-module-qtquick-shapes qml6-module-qtqml-workerscript
 ```
 
@@ -285,6 +285,21 @@ the track to the one reverb every track shares; use either or both. Each SpaceBr
 - Kept simple on purpose: automatic harmonies only (no MIDI-played voices or written-notes mode in MusicBrew).
 - **IN** on the track lets you hear it live while you sing.
 
+## Other people's plugins (LV2)
+
+Any LV2 effect plugin on the computer (in `~/.lv2` or `/usr/lib/lv2`) can go on a track or on the whole mix, four on each.
+
+1. Select a track and press **+ Plugin** at the top right of the panel under the timeline. For the whole mix, press
+   **+ Plugin** under PLUGINS in the mixer's master section. Type to find the plugin, then click it.
+2. A plugin with a window of its own (Plugsalot, for one) opens it beside MusicBrew. One without a window shows its
+   controls as knobs.
+3. On the plugin's chip: the lamp switches it on and off, the name opens it again, and **×** takes it off.
+
+- A track's plugins come after its own effects; the master's come after the console and tape, before the master fader.
+- What a plugin was set to is saved with the song. If the plugin is not installed when the song is opened, MusicBrew
+  says so and opens the rest.
+- Effects only for now: instruments need notes, which MusicBrew does not have yet. VST3 is not hosted yet.
+
 ## Recording
 
 1. Press the red record button (or **R**). If the selected track is not an audio track, a new one is added.
@@ -470,6 +485,7 @@ src/engine/DrumKit.*         drum kits (velocity layers, round robins) and drum 
 src/engine/Drummer.*         the Drummer: groove library, live loudness / complexity and fills
 src/engine/AudioClip.*       audio file loading (libsndfile) and conversion to the engine rate (libsamplerate)
 src/audio/PipeWireOutput.*   stereo output on PipeWire's real-time thread, and the input while recording
+src/plugins/Lv2Host.*        other people's LV2 plugins as track and master effects (lilv), and their windows (X11)
 src/app/                     main() and AppController, the bridge between the engine and the interface
 src/ui/*.qml                 the interface; Theme.qml holds every colour and size for both themes
 engines/space-brew/          SpaceBrew (git submodule): the Space reverb

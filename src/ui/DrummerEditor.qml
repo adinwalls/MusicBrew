@@ -73,6 +73,7 @@ Rectangle {
         }
             text: "Bars 1–16 · " + App.grooveStyle; color: Theme.subText; font.family: Theme.uiFont; font.pixelSize: 12
         }
+        PluginStrip { target: 0; anchors { right: moodButton.left; rightMargin: 12; verticalCenter: parent.verticalCenter } }   // other people's plugins on the drums
         Rectangle {   // the mood filter: a small dropdown instead of a panel of its own
             id: moodButton
             anchors { right: parent.right; verticalCenter: parent.verticalCenter }
