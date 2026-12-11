@@ -22,6 +22,14 @@ struct Region
     // The take itself (clip) is kept, so the lining-up can be redone or switched off.
     std::shared_ptr<const AudioClip> aligned;
     uint64_t alignedFor = 0;     // what it was worked out from; when that changes it is worked out again
+    // Audio that follows the tempo. When the tempo has moved away from the one the take was made at, `clip` is
+    // the take re-timed (pitch unchanged) to last `rate` times as long, and `source` is the take itself, kept so
+    // that every later change starts again from the original.
+    bool follows = false;        // keeps its place in the bars when the tempo changes (recordings do; imported files only if asked)
+    double tempo = 0.0;          // the tempo `clip` is in time with; 0: the song's tempo
+    std::shared_ptr<const AudioClip> source;
+    double rate = 1.0;
+    const std::shared_ptr<const AudioClip>& take() const { return source ? source : clip; }
     const std::shared_ptr<const AudioClip>& playClip() const { return aligned ? aligned : clip; }
     int64_t playOffset() const { return aligned ? 0 : offset; }
     int64_t playFrames() const { return aligned ? std::min<int64_t>(frames(), (int64_t) aligned->frames()) : frames(); }

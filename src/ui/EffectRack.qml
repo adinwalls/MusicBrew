@@ -94,12 +94,25 @@ Rectangle {
         Text { id: trackName; anchors { left: title.right; leftMargin: 14; verticalCenter: parent.verticalCenter } text: root.track ? root.track.name : ""; color: Theme.subText; font.family: Theme.uiFont; font.pixelSize: 12 }
         // Doubles: a vocal gets a button that adds a second take under it; a double shows how tightly it follows its lead.
         Rectangle {
+            id: addDoubleButton
             visible: !!root.track && !root.track.double
             anchors { left: trackName.right; leftMargin: 18; verticalCenter: parent.verticalCenter }
             height: Math.round(24 * root.u); width: addDoubleText.width + 22; radius: 6; color: "transparent"; border.width: 1; border.color: Theme.border
             Accessible.role: Accessible.Button; Accessible.name: "Add a double of this track"
             Text { id: addDoubleText; anchors.centerIn: parent; text: "+ Double"; color: Theme.text; font.family: Theme.uiFont; font.pixelSize: 11; font.bold: true }
             TapHandler { onTapped: App.addDouble() }
+        }
+        // Follow tempo: on, the track's audio keeps its place in the bars when the BPM changes (same pitch, new speed).
+        // Recordings made in the song start with it on; files brought in start with it off.
+        Rectangle {
+            readonly property bool on: !!root.track && !!root.track.followsTempo
+            visible: !!root.track && !root.track.double && !!root.track.audio
+            anchors { left: addDoubleButton.right; leftMargin: 8; verticalCenter: parent.verticalCenter }
+            height: Math.round(24 * root.u); width: followText.width + 22; radius: 6
+            color: on ? Theme.accent : "transparent"; border.width: 1; border.color: on ? Qt.darker(Theme.accent, 1.3) : Theme.border
+            Accessible.role: Accessible.CheckBox; Accessible.name: "Follow tempo"; Accessible.checked: on
+            Text { id: followText; anchors.centerIn: parent; text: "Follow tempo"; color: parent.on ? Theme.accentText : Theme.text; font.family: Theme.uiFont; font.pixelSize: 11; font.bold: true }
+            TapHandler { onTapped: App.setFollowsTempo(!parent.on) }
         }
         Row {
             visible: !!root.track && !!root.track.double

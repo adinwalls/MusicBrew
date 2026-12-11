@@ -432,6 +432,13 @@ Click the song name under "MusicBrew" (top left), or press Ctrl+S or Ctrl+O:
 - Saved: tempo, metronome, every track's name, level, mute and solo, audio regions, and for a Drummer the drummer and
   groove, Feel pad, Time, Swing, Fills, percussion and kit piece levels.
 
+**Tempo and audio:** recordings made in a song follow its tempo. Change the BPM and, a moment later, they are
+re-timed to the new speed at the same pitch and stay on their bars (the status line says so; long songs take a few
+seconds). Files you bring in keep their speed, so a finished song you dropped in to work against is never altered.
+To make such a track follow too, select it and switch on **Follow tempo** in the Effects bar; switch it off on a
+recorded track to leave that track alone. The original take is always kept: every change is worked out from it, so
+going from 120 to 100 and back to 120 gives the untouched recording again.
+
 **Undo and redo:** Ctrl+Z undoes and Ctrl+Shift+Z redoes almost everything: moving, trimming, splitting and
 deleting clips, fades, knobs and faders (one drag is one step), adding and removing tracks and effects, drummer
 changes, tempo and key. 100 steps are kept while the song is open.

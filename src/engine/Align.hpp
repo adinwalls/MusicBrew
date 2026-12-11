@@ -28,4 +28,7 @@ TimeMap alignTakes(const float* lead, long leadFrames, const float* dbl, long db
 void stretchToMap(const float* inL, const float* inR, long inFrames, double sampleRate, const TimeMap& map, double tightness,
                   long outFrames, std::vector<float>& outL, std::vector<float>& outR);
 
+// Re-times stereo audio evenly, without changing its pitch: the result lasts `rate` times as long as the input.
+void stretchBy(const float* inL, const float* inR, long inFrames, double sampleRate, double rate, std::vector<float>& outL, std::vector<float>& outR);
+
 } // namespace musicbrew

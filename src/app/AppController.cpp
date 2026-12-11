@@ -57,6 +57,8 @@ AppController::AppController(bool startAudio, QObject* parent) : QObject(parent)
     });
     QTimer::singleShot(1500, cloud, &Dropbox::syncNow);
     connect(&autosaveTimer, &QTimer::timeout, this, &AppController::autosave);
+    followTimer.setSingleShot(true); followTimer.setInterval(450);
+    connect(&followTimer, &QTimer::timeout, this, &AppController::followTempo);
     autosaveTimer.start(qEnvironmentVariableIsSet("MB_AUTOSAVE_MS") ? qEnvironmentVariableIntValue("MB_AUTOSAVE_MS") : 30000);
     QSettings s;
     isDark = s.value("theme/dark", true).toBool();
@@ -258,7 +260,9 @@ void AppController::finishTake()
     clip->left = std::move(takeL); clip->right = std::move(takeR);
     takeL.clear(); takeR.clear();
     remember();
-    const int older = placeTake(session.tracks[(size_t) takeTrack], { clip, (double) start / engine.samplesPerBeat() });
+    musicbrew::Region taken { clip, (double) start / engine.samplesPerBeat() };
+    taken.follows = true; taken.tempo = session.tempo;      // played to this song's beat, so it follows the tempo from now on
+    const int older = placeTake(session.tracks[(size_t) takeTrack], taken);
     if (peak >= 0.003) guessSound(session.tracks[(size_t) takeTrack]);
     alignNote.clear();
     sessionChanged();
@@ -499,6 +503,7 @@ void AppController::restore(const UndoState& u)
         session.tracks.push_back(t);
     }
     const bool tempoWas = session.tempo != u.tempo;
+    followTimer.start();      // a step taken while a tempo change was settling: finish the re-timing
     session.sections = u.sections;
     session.tempo = u.tempo; session.gridOffset = u.gridOffset; session.keyRoot = u.keyRoot; session.keyMinor = u.keyMinor; session.keyChoices = u.keyChoices;
     engine.masterLoud.store(u.masterLoud);
@@ -1547,14 +1552,99 @@ void AppController::setTempo(double bpm)
     remember(QStringLiteral("tempo"));
     bpm = std::clamp(std::round(bpm * 100.0) / 100.0, 40.0, 240.0);
     if (bpm == session.tempo) return;
-    // Audio does not stretch, so it stays where it is in time: its position in beats changes with the tempo.
+    // Straight away the audio stays where it is in time (its position in beats changes with the tempo). Once the
+    // tempo has settled, the audio that follows the tempo is re-timed and goes back to its own bars (followTempo).
     const double k = bpm / session.tempo;
-    for (auto& t : session.tracks) for (auto& r : t.regions) r.startBeat *= k;
+    bool any = false;
+    for (auto& t : session.tracks) for (auto& r : t.regions)
+    {
+        if (r.follows && r.tempo <= 0.0) r.tempo = session.tempo;
+        any = any || r.follows;
+        r.startBeat *= k;
+    }
+    if (any) followTimer.start();
     session.gridOffset = std::fmod(session.gridOffset * k, 4.0);
     session.tempo = bpm;
     QSettings().setValue("transport/tempo", bpm);
     sessionChanged();
     emit tempoChanged();
+}
+
+// A take re-timed to last `rate` times as long. Splits and copies of one take share the result.
+std::shared_ptr<const musicbrew::AudioClip> AppController::retimed(const std::shared_ptr<const musicbrew::AudioClip>& take, double rate)
+{
+    if (std::abs(rate - 1.0) < 2e-5) return take;
+    const auto key = std::make_pair(take.get(), std::lround(rate * 100000.0));
+    if (auto it = stretched.find(key); it != stretched.end()) if (auto have = it->second.lock()) return have;
+    auto out = std::make_shared<musicbrew::AudioClip>();
+    out->sampleRate = take->sampleRate; out->name = take->name;
+    musicbrew::stretchBy(take->left.data(), take->right.data(), take->frames(), take->sampleRate, rate, out->left, out->right);
+    stretched[key] = out;
+    return out;
+}
+
+void AppController::followTempo()
+{
+    if (taking || exporting || loading) { followTimer.start(); return; }
+    std::vector<musicbrew::Region*> late;
+    for (auto& t : session.tracks) for (auto& r : t.regions)
+        if (r.follows && r.tempo > 0.0 && std::abs(r.tempo - session.tempo) > 1e-6) late.push_back(&r);
+    if (late.empty()) return;
+    QGuiApplication::setOverrideCursor(Qt::WaitCursor);
+    // The takes are re-timed side by side, each from the original, never from an earlier re-timing.
+    std::map<std::pair<const musicbrew::AudioClip*, long>, std::pair<std::shared_ptr<const musicbrew::AudioClip>, double>> wanted;
+    for (auto* r : late) { const double rate = r->rate * r->tempo / session.tempo; wanted[{ r->take().get(), std::lround(rate * 100000.0) }] = { r->take(), rate }; }
+    std::vector<std::thread> workers;
+    std::mutex guard;
+    std::map<std::pair<const musicbrew::AudioClip*, long>, std::shared_ptr<const musicbrew::AudioClip>> made;
+    std::vector<std::pair<std::pair<const musicbrew::AudioClip*, long>, std::pair<std::shared_ptr<const musicbrew::AudioClip>, double>>> jobs(wanted.begin(), wanted.end());
+    std::atomic<size_t> next { 0 };
+    for (unsigned w = 0; w < std::min<unsigned>(std::max(1u, std::thread::hardware_concurrency()), (unsigned) jobs.size()); ++w)
+        workers.emplace_back([&] {
+            for (size_t i; (i = next.fetch_add(1)) < jobs.size(); )
+            {
+                const auto& [key, job] = jobs[i];
+                std::shared_ptr<const musicbrew::AudioClip> out = job.first;
+                if (std::abs(job.second - 1.0) >= 2e-5)
+                {
+                    auto clip = std::make_shared<musicbrew::AudioClip>();
+                    clip->sampleRate = job.first->sampleRate; clip->name = job.first->name;
+                    musicbrew::stretchBy(job.first->left.data(), job.first->right.data(), job.first->frames(), job.first->sampleRate, job.second, clip->left, clip->right);
+                    out = clip;
+                }
+                std::lock_guard<std::mutex> lock(guard);
+                made[key] = out;
+            }
+        });
+    for (auto& w : workers) w.join();
+    for (auto* r : late)
+    {
+        const double f = r->tempo / session.tempo, rate = r->rate * f;      // f: how much longer everything lasts now
+        const auto take = r->take();
+        const auto clip = made[{ take.get(), std::lround(rate * 100000.0) }];
+        const bool plain = clip == take;
+        r->clip = clip; r->source = plain ? nullptr : take; r->rate = plain ? 1.0 : rate;
+        r->offset = std::clamp<int64_t>((int64_t) std::llround((double) r->offset * f), 0, std::max<int64_t>(0, (int64_t) clip->frames() - 1));
+        if (r->length > 0) r->length = std::max<int64_t>(1, (int64_t) std::llround((double) r->length * f));
+        r->fadeIn *= f; r->fadeOut *= f;
+        r->startBeat *= f;                   // back to the bar it was on
+        r->tempo = session.tempo;
+        r->aligned.reset(); r->alignedFor = 0;
+    }
+    QGuiApplication::restoreOverrideCursor();
+    sessionChanged();
+    say(QStringLiteral("Recordings re-timed to %1 BPM. Their pitch is unchanged.").arg(session.tempo));
+}
+
+// The selected track's audio follows the tempo (keeps its place in the bars), or stays as it is.
+void AppController::setFollowsTempo(bool on)
+{
+    if (selected < 0 || selected >= (int) session.tracks.size() || taking) return;
+    remember();
+    for (auto& r : session.tracks[(size_t) selected].regions) { r.follows = on; if (on && r.tempo <= 0.0) r.tempo = session.tempo; }
+    sessionChanged();
+    say(on ? QStringLiteral("“%1” follows the tempo: change the BPM and it speeds up or slows down with the song, at the same pitch.").arg(QString::fromStdString(session.tracks[(size_t) selected].name))
+           : QStringLiteral("“%1” no longer follows the tempo: it stays as it is when the BPM changes.").arg(QString::fromStdString(session.tracks[(size_t) selected].name)));
 }
 
 void AppController::setMetronome(bool on)
@@ -1637,7 +1727,7 @@ void AppController::sessionChanged()
         trackList.append(QVariantMap { { "name", QString::fromStdString(t.name) }, { "kind", QString::fromStdString(t.kind) }, { "sounds", QString::fromStdString(t.sounds) },
                                        { "volume", (double) t.shared->gain.load() }, { "mute", t.shared->mute.load() },
                                        { "solo", t.shared->solo.load() }, { "colour", std::max(0, colour) }, { "monitor", t.shared->monitor.load() },
-                                       { "double", t.guide != nullptr }, { "sync", t.sync }, { "lead", leadNameOf(t) },
+                                       { "double", t.guide != nullptr }, { "audio", !t.regions.empty() }, { "followsTempo", !t.regions.empty() && std::all_of(t.regions.begin(), t.regions.end(), [](const musicbrew::Region& r) { return r.follows; }) }, { "sync", t.sync }, { "lead", leadNameOf(t) },
                                        { "pan", (double) t.shared->pan.load() }, { "send", (double) t.shared->send.load() }, { "tape", (double) t.shared->tape.load() },
                                        { "drive", (double) t.shared->drive.load() }, { "drummer", t.groove >= 0 },
                                        { "effect", t.insert ? QString::fromLatin1(t.insert->type()) : QString() },
@@ -1996,10 +2086,12 @@ bool AppController::saveTo(const QString& folder, bool recovery)
         QJsonArray regions;
         for (const auto& r : t.regions)
         {
-            if (r.clip->path.empty()) continue;
-            const QString file = store(r.clip->path);
-            if (file.isEmpty()) { say(QStringLiteral("Could not copy %1 into the song.").arg(QString::fromStdString(r.clip->path))); return false; }
+            if (r.take()->path.empty()) continue;
+            const QString file = store(r.take()->path);        // the take as recorded; a re-timed one is worked out again on opening
+            if (file.isEmpty()) { say(QStringLiteral("Could not copy %1 into the song.").arg(QString::fromStdString(r.take()->path))); return false; }
             QJsonObject ro { { "file", file }, { "startBeat", r.startBeat } };
+            if (r.follows) { ro["followsTempo"] = true; ro["tempo"] = r.tempo > 0.0 ? r.tempo : session.tempo; }
+            if (r.source) ro["rate"] = r.rate;
             if (r.offset > 0) ro["offsetSeconds"] = (double) r.offset / engine.sampleRate();
             if (r.length > 0) ro["lengthSeconds"] = (double) r.length / engine.sampleRate();
             if (r.fadeIn > 0.0) ro["fadeInSeconds"] = r.fadeIn;
@@ -2240,7 +2332,12 @@ void AppController::openSong(const QString& path)
                 if (clips[file])
                 {
                     musicbrew::Region reg { clips[file], std::max(0.0, r.value("startBeat").toDouble()) };
-                    reg.offset = std::clamp<int64_t>((int64_t) std::llround(r.value("offsetSeconds").toDouble(0.0) * engine.sampleRate()), 0, std::max<int64_t>(0, (int64_t) clips[file]->frames() - 1));
+                    reg.follows = r.value("followsTempo").toBool(file.startsWith(QLatin1String("take-")));     // songs from before this existed: takes recorded here follow reg.tempo = std::max(0.0, r.value("tempo").toDouble(0.0));
+                    if (const double rate = r.value("rate").toDouble(1.0); std::abs(rate - 1.0) >= 2e-5 && rate >= 0.25 && rate <= 4.0)
+                    {
+                        reg.source = clips[file]; reg.rate = rate; reg.clip = retimed(clips[file], rate);       // offsets below are in the re-timed take
+                    }
+                    reg.offset = std::clamp<int64_t>((int64_t) std::llround(r.value("offsetSeconds").toDouble(0.0) * engine.sampleRate()), 0, std::max<int64_t>(0, (int64_t) reg.clip->frames() - 1));
                     reg.length = std::max<int64_t>(0, (int64_t) std::llround(r.value("lengthSeconds").toDouble(0.0) * engine.sampleRate()));
                     reg.muted = r.value("muted").toBool(false);
                     reg.fadeIn = std::max(0.0, r.value("fadeInSeconds").toDouble(0.0)); reg.fadeOut = std::max(0.0, r.value("fadeOutSeconds").toDouble(0.0));
@@ -2710,7 +2807,7 @@ void AppController::loadStemsDemo()
         session.tempo = 110.0;                      // the demo was played at 110 BPM
         engine.setMetronome(false);
         emit tempoChanged(); emit metronomeChanged();
-        say(QStringLiteral("Demo loaded: four drum tracks at 110 BPM. Audio does not stretch yet, so keep the tempo at 110."));
+        say(QStringLiteral("Demo loaded: four drum tracks at 110 BPM. These are imported files, so they keep their speed if the tempo changes."));
     }
     sessionChanged();
 }

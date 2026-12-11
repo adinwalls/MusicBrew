@@ -287,6 +287,7 @@ public:
     Q_INVOKABLE void removeEffect(const QString& type);
     Q_INVOKABLE void setEffectEnabled(const QString& type, bool on);
     Q_INVOKABLE void addDouble();                           // a second take under the selected vocal, kept in time with it
+    Q_INVOKABLE void setFollowsTempo(bool on);              // the selected track's audio keeps its place in the bars when the tempo changes
     Q_INVOKABLE void setDoubleSync(int level);              // 0 off, 1 loose, 2 tight, 3 locked
     Q_INVOKABLE void setRackKnob(const QString& type, int knob, double value);   // LevelBrew and the compressor
     Q_INVOKABLE void setEffectParam(int param, double value);
@@ -384,6 +385,8 @@ private:
     void setClean(const QString& songName);
     Dropbox* cloud = nullptr;
     QTimer autosaveTimer;
+    QTimer followTimer;          // a tempo change settles for a moment before the audio is re-timed to it
+    std::map<std::pair<const musicbrew::AudioClip*, long>, std::weak_ptr<const musicbrew::AudioClip>> stretched;   // takes already re-timed, by take and rate
     long changes = 0, changesKept = 0;       // autosave runs when the song has changed since it last ran
     void autosave();
     QString name;
@@ -457,6 +460,8 @@ private:
     std::map<const void*, std::pair<std::weak_ptr<const musicbrew::AudioClip>, QVariantList>> peakCache;
     musicbrew::Track* effectTrack();
     void alignDoubles();
+    void followTempo();          // re-times the audio that follows the tempo, once the tempo has settled
+    std::shared_ptr<const musicbrew::AudioClip> retimed(const std::shared_ptr<const musicbrew::AudioClip>& take, double rate);
     std::vector<float> trackMono(const musicbrew::Track& t) const;
     QString leadNameOf(const musicbrew::Track& t) const;
     QString alignNote;

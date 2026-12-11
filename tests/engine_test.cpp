@@ -831,6 +831,32 @@ int main()
         check(std::abs(crossings - 220) <= 1, "stretching does not change the pitch (220 Hz stays 220 Hz)");
     }
 
+    {   // ---- following the tempo: a take re-timed evenly lasts longer or shorter, with the pitch and the beat spacing right ----
+        const double sr = 48000.0;
+        std::vector<float> in((size_t) (8.0 * sr)), oL, oR;
+        for (size_t i = 0; i < in.size(); ++i) { const double t = (double) i / sr; in[i] = (float) (0.4 * std::sin(2 * M_PI * 330.0 * t) * (std::fmod(t, 0.5) < 0.08 ? 1.0 : 0.15)); }   // a pulse every half second
+        for (double rate : { 120.0 / 100.0, 120.0 / 140.0 })
+        {
+            stretchBy(in.data(), in.data(), (long) in.size(), sr, rate, oL, oR);
+            int crossings = 0;
+            for (long i = (long) (2.0 * sr); i < (long) (3.0 * sr); ++i) if (oL[(size_t) i - 1] < 0.0f && oL[(size_t) i] >= 0.0f) ++crossings;
+            // The pulse spacing, from how well the loudness curve matches itself one step later.
+            std::vector<double> env; for (size_t i = 0; i + 48 <= oL.size(); i += 48) { double e = 0.0; for (int k = 0; k < 48; ++k) e += std::fabs(oL[i + (size_t) k]); env.push_back(e / 48.0); }
+            double mean = 0.0; for (double e : env) mean += e; mean /= (double) env.size();
+            double best = -1e9, spacing = 0.0;
+            for (int lag = 250; lag <= 750; ++lag)
+            {
+                double sum = 0.0; for (size_t i = 0; i + (size_t) lag < env.size(); ++i) sum += (env[i] - mean) * (env[i + (size_t) lag] - mean);
+                sum /= (double) (env.size() - (size_t) lag);
+                if (sum > best) { best = sum; spacing = lag / 1000.0; }
+            }
+            std::printf("      rate %.3f: %.3f s long (want %.3f), %d Hz, pulses %.4f s apart (want %.4f)\n", rate, (double) oL.size() / sr, 8.0 * rate, crossings, spacing, 0.5 * rate);
+            check(std::abs((double) oL.size() / sr - 8.0 * rate) < 0.001, rate > 1 ? "slower tempo: the take lasts longer by exactly the tempo ratio" : "faster tempo: the take is shorter by exactly the tempo ratio");
+            check(std::abs(crossings - 330) <= 1, "its pitch is unchanged");
+            check(std::abs(spacing - 0.5 * rate) < 0.0025, "its beats land where the new tempo puts them");
+        }
+    }
+
     {   // ---- the EQ: flat when centred; the knobs move the bands they name ----
         auto level = [&](double hz, int knob, float value)
         {

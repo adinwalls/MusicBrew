@@ -223,14 +223,13 @@ TimeMap alignTakes(const float* lead, long leadFrames, const float* dbl, long db
     return map;
 }
 
-void stretchToMap(const float* inL, const float* inR, long inFrames, double sampleRate, const TimeMap& map, double tightness,
-                  long outFrames, std::vector<float>& outL, std::vector<float>& outR)
+// `source(o)`: where in the input the sound for output sample `o` comes from.
+template <class Source>
+static void stretchAlong(const float* inL, const float* inR, long inFrames, double sampleRate, Source source,
+                         long outFrames, std::vector<float>& outL, std::vector<float>& outR)
 {
     outL.assign((size_t) std::max<long>(0, outFrames), 0.0f); outR.assign((size_t) std::max<long>(0, outFrames), 0.0f);
     if (outFrames <= 0 || inFrames <= 0) return;
-    tightness = std::clamp(tightness, 0.0, 1.0);
-    // Where in the input the sound for output sample `o` comes from.
-    auto source = [&](double o) { const double t = o / sampleRate; return (t + tightness * (map.at(t) - t)) * sampleRate; };
 
     signalsmith::stretch::SignalsmithStretch<float> stretch;
     stretch.presetDefault(2, (float) sampleRate);
@@ -259,6 +258,19 @@ void stretchToMap(const float* inL, const float* inR, long inFrames, double samp
         for (int i = 0; i < block; ++i, ++written)
             if (written >= 0 && written < outFrames) { outL[(size_t) written] = gotL[(size_t) i]; outR[(size_t) written] = gotR[(size_t) i]; }
     }
+}
+
+void stretchToMap(const float* inL, const float* inR, long inFrames, double sampleRate, const TimeMap& map, double tightness,
+                  long outFrames, std::vector<float>& outL, std::vector<float>& outR)
+{
+    tightness = std::clamp(tightness, 0.0, 1.0);
+    stretchAlong(inL, inR, inFrames, sampleRate, [&](double o) { const double t = o / sampleRate; return (t + tightness * (map.at(t) - t)) * sampleRate; }, outFrames, outL, outR);
+}
+
+void stretchBy(const float* inL, const float* inR, long inFrames, double sampleRate, double rate, std::vector<float>& outL, std::vector<float>& outR)
+{
+    rate = std::clamp(rate, 0.25, 4.0);
+    stretchAlong(inL, inR, inFrames, sampleRate, [rate](double o) { return o / rate; }, (long) std::llround((double) inFrames * rate), outL, outR);
 }
 
 } // namespace musicbrew
