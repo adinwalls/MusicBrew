@@ -380,14 +380,14 @@ Rectangle {
             }
         }
 
-        // ---------------- AmpBrew's panel: a tweed cabinet, the control plate on the left and the grille cloth on the right ----------------
+        // ---------------- AmpBrew's panel: the knobs in a tweed frame, then the two amps side by side ----------------
         Item {
             visible: root.open === "amp"
             width: cols.width - rack.width - cols.spacing; height: parent.height
             opacity: root.slot("amp").enabled ? 1 : 0.45
             Rectangle {
                 id: cabinet
-                width: Math.min(parent.width, ampRow.width + 68 + Math.round(330 * Math.min(root.u, 1.1))); height: parent.height
+                width: ampRow.width + 54; height: parent.height
                 color: "#8a5a26"; border.width: 1; border.color: "#2a1808"; clip: true
                 Image { anchors { fill: parent; margins: 1 } source: "qrc:/MusicBrew/textures/tweed.png"; fillMode: Image.Tile }
                 // the cabinet's rounded edges catch the light at the top and fall away at the bottom
@@ -421,28 +421,116 @@ Rectangle {
                             K { fxType: "amp"; k: 3 } K { fxType: "amp"; k: 4 } K { fxType: "amp"; k: 5; tint: "#3FA9D6" }
                         }
                     }
-                    Rectangle {      // the grille cloth
-                        width: parent.width - ampRow.width - 22 - parent.spacing; height: parent.height; radius: 3 // grille
-                        color: "#5a4030"; border.width: 1; border.color: "#1c1008"; clip: true
-                        Image { anchors { fill: parent; margins: 1 } source: "qrc:/MusicBrew/textures/grille.png"; fillMode: Image.Tile }
-                        Rectangle { anchors { fill: parent; margins: 1 } gradient: Gradient { GradientStop { position: 0; color: "#55000000" } GradientStop { position: 0.15; color: "#00000000" } GradientStop { position: 1; color: "#22000000" } } }
-                        Column {
-                            anchors { left: parent.left; right: parent.right; margins: 12; verticalCenter: parent.verticalCenter } spacing: 7
-                            Rectangle {
-                                width: parent.width; height: Math.round(16 * root.u); radius: 4; color: "#1a110b"; border.width: 1; border.color: "#000000"
-                                Accessible.role: Accessible.ProgressBar; Accessible.name: "How hard the amps are pushed: " + Math.round(App.ampHeat * 100) + " percent"
-                                Rectangle {
-                                    x: 2; anchors.verticalCenter: parent.verticalCenter
-                                    height: parent.height - 4; radius: 3; width: (parent.width - 4) * Math.max(0, Math.min(1, App.ampHeat))
-                                    color: App.ampHeat > 0.75 ? "#FF5A4D" : App.ampHeat > 0.5 ? "#FF8A3D" : App.ampHeat > 0.25 ? "#E0A72E" : "#58D68D"
-                                }
-                            }
-                            Text { width: parent.width; wrapMode: Text.WordWrap; color: "#F3E6C8"; font.family: Theme.uiFont; font.pixelSize: 10
-                                text: "Left: a small guitar amp. Right: a small bass amp, which trails by Tension. Blend at 0 is the guitar amp alone, at 100 the bass amp alone. The bar shows how hard they are pushed; Drive adds grit, not loudness." }
-                        }
-                    }
                 }
             }
+            // ---- the two amps, seen from the front, each with a light bar beneath ----
+            // The bar's length is how much of that amp Blend lets through; its colour burns hotter as Drive goes up;
+            // and it glows with the playing.
+            Row {
+                id: cabs
+                readonly property var kn: root.slot("amp").knobs
+                readonly property real drive: kn.length > 0 ? kn[0].value / 100 : 0
+                readonly property real blend: kn.length > 1 ? kn[1].value / 100 : 0.5
+                function burn(d) {      // ember, orange, yellow, white hot
+                    const stops = [[0, 0.48, 0.13, 0.07], [0.35, 0.86, 0.27, 0.08], [0.65, 1.0, 0.55, 0.10], [0.85, 1.0, 0.82, 0.30], [1, 1.0, 0.96, 0.84]];
+                    for (let i = 1; i < stops.length; ++i) if (d <= stops[i][0]) {
+                        const a = stops[i - 1], b = stops[i], t = (d - a[0]) / (b[0] - a[0]);
+                        return Qt.rgba(a[1] + (b[1] - a[1]) * t, a[2] + (b[2] - a[2]) * t, a[3] + (b[3] - a[3]) * t, 1);
+                    }
+                    return Qt.rgba(1, 0.96, 0.84, 1);
+                }
+                x: cabinet.width + 12; height: parent.height; spacing: 12
+                readonly property real each: Math.max(120, Math.min(300, (parent.width - x - spacing) / 2))
+                visible: parent.width - x >= 2 * 120 + spacing
+
+                component LightBar: Item {
+                    property real share: 1      // how much of this amp Blend lets through
+                    property real live: 0       // how hard it is being pushed right now
+                    property string name: ""
+                    height: 12
+                    Accessible.role: Accessible.ProgressBar; Accessible.name: name + ": " + Math.round(share * 100) + " percent of the blend, pushed " + Math.round(live * 100) + " percent"
+                    Rectangle { anchors.fill: parent; radius: 5; color: "#120b07"; border.width: 1; border.color: "#000000" }
+                    Rectangle {      // the glow around the lit part
+                        x: 0; y: -2; height: parent.height + 4; radius: 7; width: Math.max(0, (parent.width) * share)
+                        color: cabs.burn(cabs.drive); opacity: 0.10 + 0.30 * live * (0.4 + 0.6 * cabs.drive); visible: share > 0.01
+                    }
+                    Rectangle {      // the lit part
+                        x: 2; y: 2; height: parent.height - 4; radius: 3; width: Math.max(0, (parent.width - 4) * share)
+                        color: cabs.burn(cabs.drive); opacity: 0.55 + 0.45 * live
+                        Behavior on width { NumberAnimation { duration: 90 } }
+                        Rectangle { anchors { left: parent.left; right: parent.right; top: parent.top } height: 2; radius: 1; color: "#ffffff"; opacity: 0.18 + 0.5 * cabs.drive * cabs.drive }
+                    }
+                }
+
+                Column {      // the guitar amp: tweed, with a striped brown cloth
+                    width: cabs.each; spacing: 6
+                    Rectangle {
+                        width: parent.width; height: cabs.height - 18; radius: 7; color: "#8a5a26"; border.width: 1; border.color: "#2a1808"; clip: true
+                        opacity: 0.45 + 0.55 * Math.min(1, 2 * (1 - cabs.blend)); layer.enabled: opacity < 1
+                        Image { anchors { fill: parent; margins: 1 } source: "qrc:/MusicBrew/textures/tweed.png"; fillMode: Image.Tile }
+                        Rectangle { anchors { fill: parent; margins: 1 } radius: 6; gradient: Gradient { GradientStop { position: 0; color: "#40fff2cc" } GradientStop { position: 0.14; color: "#00000000" } GradientStop { position: 0.82; color: "#00000000" } GradientStop { position: 1; color: "#70200c00" } } }
+                        Rectangle {      // the cloth
+                            anchors { fill: parent; leftMargin: 11; rightMargin: 11; topMargin: 26; bottomMargin: 11 } radius: 2; color: "#3a2416"; border.width: 1; border.color: "#1c1008"; clip: true
+                            Image { anchors { fill: parent; margins: 1 } source: "qrc:/MusicBrew/textures/grille-stripe.png"; fillMode: Image.Tile }
+                            Rectangle { anchors { fill: parent; margins: 1 } gradient: Gradient { GradientStop { position: 0; color: "#66000000" } GradientStop { position: 0.2; color: "#00000000" } GradientStop { position: 1; color: "#22000000" } } }
+                        }
+                        Rectangle {      // its badge
+                            anchors.horizontalCenter: parent.horizontalCenter; y: 6; width: gName.width + 16; height: 15; radius: 4; border.width: 1; border.color: "#3a3a3a"
+                            gradient: Gradient { GradientStop { position: 0; color: "#f4f4f2" } GradientStop { position: 0.5; color: "#9a9da1" } GradientStop { position: 1; color: "#dcdcda" } }
+                            Rectangle { anchors { fill: parent; margins: 2 } radius: 2; color: "#141414" }
+                            Text { id: gName; anchors.centerIn: parent; text: "GUITAR AMP"; color: "#ecece8"; font.family: Theme.uiFont; font.pixelSize: 7; font.bold: true; font.letterSpacing: 1.4 }
+                        }
+                    }
+                    LightBar { width: parent.width; name: "Guitar amp"; share: Math.min(1, 2 * (1 - cabs.blend)); live: App.ampHeatGuitar }
+                }
+
+                Column {      // the bass amp: black vinyl, a control strip, and a silver cloth that narrows towards the floor
+                    width: cabs.each; spacing: 6
+                    Rectangle {
+                        id: bassCab
+                        width: parent.width; height: cabs.height - 18; radius: 7; color: "#1a1a1c"; border.width: 1; border.color: "#000000"; clip: true
+                        opacity: 0.45 + 0.55 * Math.min(1, 2 * cabs.blend); layer.enabled: opacity < 1
+                        Image { anchors { fill: parent; margins: 1 } source: "qrc:/MusicBrew/textures/tolex.png"; fillMode: Image.Tile }
+                        Rectangle { anchors { fill: parent; margins: 1 } radius: 6; gradient: Gradient { GradientStop { position: 0; color: "#30ffffff" } GradientStop { position: 0.12; color: "#00000000" } GradientStop { position: 0.85; color: "#00000000" } GradientStop { position: 1; color: "#90000000" } } }
+                        Rectangle {      // the control strip
+                            id: strip
+                            anchors { left: parent.left; right: parent.right; top: parent.top; leftMargin: 10; rightMargin: 10; topMargin: 8 } height: 17; radius: 2; color: "#0a0a0a"; border.width: 1; border.color: "#3a3a3a"
+                            Row {
+                                x: 7; anchors.verticalCenter: parent.verticalCenter; spacing: 5
+                                Repeater { model: 2; Rectangle { width: 6; height: 6; radius: 3; color: "#8c8f93"; border.width: 1; border.color: "#2a2a2a"; anchors.verticalCenter: parent.verticalCenter } }
+                                Repeater { model: 2; Rectangle { width: 9; height: 9; radius: 4.5; color: "#eeeeea"; border.width: 1; border.color: "#777777"; anchors.verticalCenter: parent.verticalCenter } }
+                            }
+                            Rectangle {
+                                anchors.centerIn: parent; width: bName.width + 12; height: 11; radius: 2; color: "#c9a04a"; border.width: 1; border.color: "#6a4e16"
+                                Text { id: bName; anchors.centerIn: parent; text: "BASS AMP"; color: "#2a1c06"; font.family: Theme.uiFont; font.pixelSize: 7; font.bold: true; font.letterSpacing: 1.2 }
+                            }
+                            Rectangle {      // the pilot lamp: brighter the harder the amp works
+                                anchors { right: parent.right; rightMargin: 7; verticalCenter: parent.verticalCenter } width: 7; height: 7; radius: 3.5
+                                color: Qt.rgba(0.25 + 0.75 * App.ampHeatBass, 0.08 + 0.25 * App.ampHeatBass, 0.06, 1); border.width: 1; border.color: "#000000"
+                            }
+                        }
+                        Item {      // the cloth: a wide top narrowing to the bottom
+                            id: cloth
+                            anchors { left: parent.left; right: parent.right; top: strip.bottom; bottom: parent.bottom; leftMargin: 12; rightMargin: 12; topMargin: 8; bottomMargin: 11 }
+                            clip: true
+                            Image { anchors.fill: parent; source: "qrc:/MusicBrew/textures/grille-silver.png"; fillMode: Image.Tile }
+                            Rectangle { anchors.fill: parent; gradient: Gradient { GradientStop { position: 0; color: "#55000000" } GradientStop { position: 0.25; color: "#00000000" } GradientStop { position: 1; color: "#33000000" } } }
+                            // the vinyl cut across the two lower corners
+                            Repeater {
+                                model: 2
+                                Rectangle {
+                                    readonly property real cut: Math.min(cloth.width * 0.16, cloth.height * 0.5)
+                                    width: cloth.height * 1.5; height: cut * 2; color: "#1b1b1d"; antialiasing: true
+                                    x: index === 0 ? -width / 2 : cloth.width - width / 2; y: cloth.height - height / 2 + cut * 0.55
+                                    rotation: index === 0 ? 72 : -72
+                                }
+                            }
+                        }
+                    }
+                    LightBar { width: parent.width; name: "Bass amp"; share: Math.min(1, 2 * cabs.blend); live: App.ampHeatBass }
+                }
+            }
+
         }
 
         // ---------------- the compressor's panel ----------------

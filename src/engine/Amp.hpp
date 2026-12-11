@@ -22,6 +22,8 @@ public:
     void setParam(int i, float v) noexcept override;
     // How hard the amps were being pushed since the last call: 0 clean .. 1 flat out.
     float takeHeat() noexcept { return heat.exchange(0.0f, std::memory_order_relaxed); }
+    // The same for each amp alone: 0 the guitar amp, 1 the bass amp.
+    float takeHeatOf(int amp) noexcept { return (amp ? heatB : heatA).exchange(0.0f, std::memory_order_relaxed); }
 
     struct Biquad
     {
@@ -59,7 +61,7 @@ public:
 private:
     double sr;
     std::atomic<float> values[pCount];
-    std::atomic<float> heat { 0.0f };
+    std::atomic<float> heat { 0.0f }, heatA { 0.0f }, heatB { 0.0f };
     Biquad up[2];
     Voice a, b;
     float toneSet = -1.0f;

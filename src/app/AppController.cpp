@@ -122,7 +122,10 @@ AppController::AppController(bool startAudio, QObject* parent) : QObject(parent)
             auto* comp = t ? dynamic_cast<musicbrew::CompInsert*>(const_cast<musicbrew::Insert*>(t->comp.get())) : nullptr;
             rideNow = rider && rider->enabled.load() ? rider->rideDb() : 0.0;
             auto* ampFx = t ? dynamic_cast<musicbrew::AmpInsert*>(const_cast<musicbrew::Insert*>(t->amp.get())) : nullptr;
-            heatNow = std::max(ampFx && ampFx->enabled.load() ? (double) ampFx->takeHeat() : 0.0, heatNow * 0.8);
+            const bool ampOn = ampFx && ampFx->enabled.load();
+            heatNow = std::max(ampOn ? (double) ampFx->takeHeat() : 0.0, heatNow * 0.8);
+            heatGuitar = std::max(ampOn ? (double) ampFx->takeHeatOf(0) : 0.0, heatGuitar * 0.8);
+            heatBass = std::max(ampOn ? (double) ampFx->takeHeatOf(1) : 0.0, heatBass * 0.8);
             compNow = std::min(comp && comp->enabled.load() ? (double) comp->takeReduction() : 0.0, compNow * 0.85);
             for (auto& tr : session.tracks) if (auto* lv = dynamic_cast<musicbrew::LevelInsert*>(tr.level.get())) lv->collect();
         }

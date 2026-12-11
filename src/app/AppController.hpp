@@ -49,6 +49,8 @@ class AppController : public QObject
     Q_PROPERTY(QString tuneReadout READ tuneReadout NOTIFY tick)              // the note TuneBrew is pulling to, and how far off it was sung
     Q_PROPERTY(double rideDb READ rideDb NOTIFY tick)                         // what LevelBrew is doing right now
     Q_PROPERTY(double ampHeat READ ampHeat NOTIFY tick)                       // how hard AmpBrew is being pushed, 0 to 1
+    Q_PROPERTY(double ampHeatGuitar READ ampHeatGuitar NOTIFY tick)           // the same for AmpBrew's guitar amp alone
+    Q_PROPERTY(double ampHeatBass READ ampHeatBass NOTIFY tick)               // and its bass amp
     Q_PROPERTY(double compDb READ compDb NOTIFY tick)                         // the compressor's gain reduction            // what is being sung and what the voices sing
     // The mixer's master section.
     Q_PROPERTY(bool analog READ analog WRITE setAnalog NOTIFY mixerChanged)
@@ -142,6 +144,8 @@ public:
     double rideDb() const { return rideNow; }
     double compDb() const { return compNow; }
     double ampHeat() const { return heatNow; }
+    double ampHeatGuitar() const { return heatGuitar; }
+    double ampHeatBass() const { return heatBass; }
     int recordState() const { return engine.isCountingIn() ? 1 : (engine.isRecording() || (taking && engine.isRecordArmed())) ? 2 : 0; }
     double inputLevel() const { return inLevel; }
     int recordTrack() const { return taking ? takeTrack : -1; }
@@ -450,7 +454,7 @@ private:
     QString leadNameOf(const musicbrew::Track& t) const;
     QString alignNote;
     void feedRiders();              // gives each LevelBrew its track's audio when that audio has changed
-    double rideNow = 0.0, compNow = 0.0, heatNow = 0.0;
+    double rideNow = 0.0, compNow = 0.0, heatNow = 0.0, heatGuitar = 0.0, heatBass = 0.0;
     const musicbrew::Track* effectTrack() const { return const_cast<AppController*>(this)->effectTrack(); }
     musicbrew::VoxInsert* vox() const;
     void guessSound(musicbrew::Track& t);                    // tags an audio track with what its sound seems to be

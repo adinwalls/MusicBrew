@@ -249,7 +249,7 @@ pull against each other. Plug the guitar straight into the interface, add AmpBre
 on the track to play through it.
 
 - *Drive*: how hard both amps are pushed, from just breaking up to flat out. The loudness is held roughly level,
-  so it adds grit, not volume. The bar on the grille cloth shows how hard the amps are working.
+  so it adds grit, not volume. Beside the knobs sit the two amps, seen from the front: the tweed guitar amp and the black bass amp. The light bar under each is as long as Blend lets that amp through, burns from ember red to white hot as Drive goes up, and glows with the playing.
 - *Blend*: 0 is the guitar amp alone, 100 the bass amp alone, 50 both in full.
 - *Tension*: how far the bass amp trails, 0 to 150 ms (it starts at 60, a slapback).
 - *Tone*: darker or brighter speakers. *Width*: 100 puts one amp on each side, 0 both in the middle.

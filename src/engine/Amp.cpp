@@ -111,7 +111,7 @@ void AmpInsert::process(float* l, float* r, int n) noexcept
     const double outTo = std::pow(10.0, values[pLevel].load(std::memory_order_relaxed) / 20.0);
     const double k = 1.0 - std::exp(-1.0 / (0.03 * sr)), kWait = 1.0 - std::exp(-1.0 / (0.12 * sr));
     const size_t size = line.size();
-    double peak = 0.0;
+    double peakA = 0.0, peakB = 0.0;
     for (int i = 0; i < n; ++i)
     {
         drive += k * (driveTo - drive); gA += k * (gATo - gA); gB += k * (gBTo - gB); wide += k * (wideTo - wide); out += k * (outTo - out);
@@ -125,7 +125,7 @@ void AmpInsert::process(float* l, float* r, int n) noexcept
         for (int o = 0; o < kOver; ++o)
         {
             const double u = up[1].run(up[0].run(o == 0 ? x * kOver : 0.0));
-            double va = a.valve(u, pre, power, peak), vb = b.valve(u, pre, power, peak);
+            double va = a.valve(u, pre, power, peakA), vb = b.valve(u, pre, power, peakB);
             for (auto& f : a.down) va = f.run(va);
             for (auto& f : b.down) vb = f.run(vb);
             if (o == 0) { ya = va; yb = vb; }
@@ -142,8 +142,12 @@ void AmpInsert::process(float* l, float* r, int n) noexcept
         l[i] = (float) ((ya * near + yb * far) * out);
         r[i] = (float) ((yb * near + ya * far) * out);
     }
-    const float h = (float) std::clamp((20.0 * std::log10(peak + 1e-9) + 6.0) / 30.0, 0.0, 1.0);     // -6 dB into the power stage: clean; +24: flat out
+    // -6 dB into the power stage: clean; +24: flat out. An amp that Blend has turned away from shows less.
+    auto hot = [](double peak, double share) { return (float) (std::clamp((20.0 * std::log10(peak + 1e-9) + 6.0) / 30.0, 0.0, 1.0) * std::min(1.0, share)); };
+    const float ha = hot(peakA, gA), hb = hot(peakB, gB), h = std::max(ha, hb);
     if (h > heat.load(std::memory_order_relaxed)) heat.store(h, std::memory_order_relaxed);
+    if (ha > heatA.load(std::memory_order_relaxed)) heatA.store(ha, std::memory_order_relaxed);
+    if (hb > heatB.load(std::memory_order_relaxed)) heatB.store(hb, std::memory_order_relaxed);
 }
 
 } // namespace musicbrew

@@ -66,7 +66,7 @@ foreach(f ${MB_FONTS})
     list(APPEND MB_FONT_FILES resources/fonts/${f})
 endforeach()
 
-set(MB_TEXTURES ash-left.png ash-right.png copper-left.png copper-right.png tweed.png grille.png)
+set(MB_TEXTURES ash-left.png ash-right.png copper-left.png copper-right.png tweed.png grille.png grille-stripe.png grille-silver.png tolex.png)
 foreach(f ${MB_TEXTURES})
     set_source_files_properties(resources/textures/${f} PROPERTIES QT_RESOURCE_ALIAS textures/${f})
     list(APPEND MB_FONT_FILES resources/textures/${f})
