@@ -80,7 +80,7 @@ Window {
     Shortcut { sequences: [StandardKey.Undo]; enabled: !win.menuOpen; onActivated: App.undoTake() }
     Shortcut { sequence: StandardKey.Open; onActivated: songMenu.open() }
     Shortcut { sequence: StandardKey.New; onActivated: songMenu.open() }
-    SongMenu { id: songMenu }
+    SongMenu { id: songMenu; onLeaveAsked: { win.leaving = true; Qt.quit() } }
     SettingsMenu { id: settingsMenu; onAboutAsked: { settingsMenu.close(); aboutScreen.open() } }
     AboutScreen { id: aboutScreen }
     PluginSheet { id: pluginSheet }
@@ -98,15 +98,16 @@ Window {
         }
     }
     readonly property bool menuOpen: songMenu.visible || settingsMenu.visible || aboutScreen.visible || pluginSheet.visible || renaming     // typing in a menu must not trigger the single-key shortcuts
-    // Closing with unsaved changes opens the song menu instead; closing again really quits.
-    property bool closeWarned: false
+    // Closing with unsaved changes asks first: save and close, close without saving, or keep working.
+    // A song with nothing in it, or nothing changed, just closes.
+    property bool leaving: false       // "Don't save" was chosen: let the window go
     onClosing: (close) => {
-        if (App.modified && App.tracks.length > 0 && !closeWarned) {
-            close.accepted = false; closeWarned = true
-            songMenu.open(); songMenu.armed = "quit"
+        if (App.modified && App.tracks.length > 0 && !leaving) {
+            close.accepted = false
+            settingsMenu.close(); aboutScreen.close()
+            songMenu.open(); songMenu.closing = true
         }
     }
-    Connections { target: App; function onSongChanged() { win.closeWarned = false } }
 
     SideStrip { id: leftStrip; anchors { left: parent.left; top: parent.top; bottom: parent.bottom } }
     SideStrip { id: rightStrip; rightSide: true; anchors { right: parent.right; top: parent.top; bottom: parent.bottom } }

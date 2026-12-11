@@ -10,15 +10,17 @@ Item {
     visible: false
     z: 100
     property string armed: ""          // which risky action is waiting for a second click
+    signal leaveAsked()                // close the program and drop the unsaved changes
+    property bool closing: false       // opened because the window was asked to close with unsaved work
     function open() { nameField.text = App.songName; armed = ""; visible = true; nameField.forceActiveFocus(); nameField.selectAll() }
     // The name field gives the keyboard back, or Space, X and the other shortcuts would keep typing into it.
-    function close() { nameField.focus = false; visible = false; armed = ""; if (parent) parent.forceActiveFocus() }
+    function close() { nameField.focus = false; visible = false; armed = ""; closing = false; if (parent) parent.forceActiveFocus() }
     // An action that would lose work asks for a second click instead of a dialog.
     function confirmThen(key, needed, action) { if (!needed || armed === key) { armed = ""; action() } else armed = key }
     function save() {
         const n = nameField.text.trim()
         if (n.length === 0) { nameField.forceActiveFocus(); return }
-        confirmThen("save", n !== App.songName && App.songExists(n), () => { if (App.saveSong(n)) close() })
+        confirmThen("save", n !== App.songName && App.songExists(n), () => { if (App.saveSong(n)) { const leave = closing; close(); if (leave) Qt.quit() } })
     }
 
     MouseArea { anchors.fill: parent; onClicked: root.close() }   // a click outside closes it
@@ -57,10 +59,16 @@ Item {
             Text {
                 width: parent.width; wrapMode: Text.WordWrap
                 text: root.armed === "save" ? "A song with this name already exists. Click again to replace it."
-                    : root.armed === "quit" ? "This song has changes that are not saved. Save it here, or close the window again to quit without saving."
+                    : root.closing ? (App.songName.length > 0 ? "“" + App.songName + "” has changes that are not saved." : "This song has not been saved. Give it a name to keep it, or choose Don't save.")
                     : root.armed.length > 0 ? "This song has changes that are not saved. Click again to lose them."
                     : "Saved in " + App.songsFolder
-                color: root.armed.length > 0 ? Theme.accent : Theme.subText; font.family: Theme.uiFont; font.pixelSize: 11
+                color: root.armed.length > 0 || root.closing ? Theme.accent : Theme.subText; font.family: Theme.uiFont; font.pixelSize: 11
+            }
+            Row {      // the window was asked to close: save, leave without saving, or stay
+                visible: root.closing; spacing: 8
+                PillButton { text: "Save and close"; onClicked: root.save() }
+                PillButton { text: "Don't save"; onClicked: root.leaveAsked() }
+                PillButton { text: "Cancel"; onClicked: root.close() }
             }
             Rectangle { width: parent.width; height: 1; color: Theme.border }
             Row {
