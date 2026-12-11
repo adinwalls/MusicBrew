@@ -337,7 +337,7 @@ the track to the one reverb every track shares; use either or both. Each SpaceBr
    **S** (or Ctrl+T) splits the clip under the playhead in two. Drag the small square at a clip's top corner
    inwards for a **fade** in or out (double-click it to remove the fade); a trimmed or split edge always gets a
    tiny fade of its own so it cannot click. **+** and **-** (keys, or the buttons at the bottom right of the
-   timeline) or Ctrl+wheel **zoom**; **0** shows the whole song again; the view follows the playhead as it plays.
+   timeline) **zoom** in on the playhead, and Ctrl+wheel zooms about the pointer; **0** shows the whole song again; the view follows the playhead as it plays.
    **Ctrl+C** copies the clicked clip, **Ctrl+X** cuts it, **Ctrl+V** pastes at the playhead onto the selected
    audio track (click the ruler to set where; a trimmed clip pastes trimmed).
    A moved clip goes in whole grid steps from where it was, so it stays in time even if it has silence at its
