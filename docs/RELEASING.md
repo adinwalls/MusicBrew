@@ -36,6 +36,9 @@ Each release carries every file twice: once with the version in its name, and on
 (`musicbrew_pop-os-26.04_amd64.deb`). The README's download links point at the second kind through
 `releases/latest/download/...`, so they always fetch the newest release and never need editing.
 
+The 24.04 build also makes `MusicBrew-x86_64.AppImage` (`tools/packaging/make_appimage.sh`), a single file for
+systems a `.deb` does not install on, such as Bazzite on the Ayaneo. It is attached to the release the same way.
+
 Making a release by hand still works too: a tag like `v0.1.4`, pushed or made on the **Releases** page.
 
 ## Automatic updates

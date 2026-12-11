@@ -396,6 +396,7 @@ Notes made while reviewing the preview are design decisions for the real app. Th
 
 | Date | Decision | Section |
 |---|---|---|
+| 2026-12-12 | Bazzite and the Ayaneo get an AppImage: one file with Qt and everything else inside, PipeWire taken from the system. Built from the Pop!_OS 24.04 release build and attached to each release. Chosen over Flatpak because it can be built and started in the release build with no store or runtime to download. Not yet run on Bazzite | 9 |
 | 2026-12-12 | Fills follow the style: in a hip-hop or pop groove the drummer now plays their own fill from that style instead of their rock one. Where the dataset has no recorded fill for a drummer in a style, the fill is the busiest bar of their own grooves in that style (most snare, tom and kick hits in the last two beats). Rock is unchanged. Not heard by me | 5 |
 | 2026-12-12 | Versions can be named: a Name button on each row of the VERSIONS list takes a short note ("before the bridge rewrite"), shown in place of the time. Notes live in the song's version-names.json | 6 |
 | 2026-12-12 | Adin: "please add a 'don't save' option for closing an existing project". Changed: closing a named song with unsaved changes no longer saves silently; it asks Save and close (one click, saved under its name), Don't save, or Cancel, the same as a new song. This replaces the 2026-12-11 save-on-close without asking | 6 |

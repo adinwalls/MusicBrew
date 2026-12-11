@@ -60,6 +60,25 @@ flickering window with that Qt. On 26.04 it uses Wayland.
 
 ## Bazzite (Ayaneo and other handhelds)
 
+### The easy way: the AppImage
+
+Each release from 0.2.1 on carries one more file, `MusicBrew-x86_64.AppImage`: MusicBrew and everything it needs in
+a single file. Nothing is installed.
+
+1. In **Desktop Mode**, download
+   [MusicBrew-x86_64.AppImage](https://github.com/adinwalls/MusicBrew/releases/latest/download/MusicBrew-x86_64.AppImage).
+2. In the file manager, right-click it > **Properties** > **Permissions** > tick **Is executable** (or **Allow
+   executing file as program**).
+3. Double-click it.
+
+It uses the system's own PipeWire for sound, and keeps songs in `~/Music/MusicBrew` like every other install. To
+update, download the new file and delete the old one.
+
+*Built and started on a test machine only; not yet run on Bazzite or the Ayaneo. If it does not start, run it from
+a terminal (`~/Downloads/MusicBrew-x86_64.AppImage`) and send me what it prints.*
+
+### The long way: build it yourself
+
 Bazzite's system is read-only, so nothing is installed onto it. MusicBrew is built and run inside a **Distrobox**: a
 small Fedora container that shares your home folder, screen and sound with the system. Distrobox comes with Bazzite.
 Do all of this in **Desktop Mode**, in a terminal (Ptyxis or Konsole).
