@@ -5,6 +5,33 @@ drummer drummer1 Maya
 about Busy, ghost notes, pushes ahead
 percussion shaker
 fill
+h 0.0062 kick 0.776 0.67 -
+h 0.0208 hat_closed 0.765 0.67 -
+h 0.2562 hat_closed 0.439 0.67 -
+h 0.5042 hat_closed 0.796 0.67 -
+h 0.7438 kick 0.789 0.67 -
+h 0.7438 hat_closed 0.286 0.67 -
+h 0.9979 rimshot 0.987 0.67 -
+h 1.0021 hat_closed 0.745 0.67 -
+h 1.2354 hat_closed 0.367 0.67 -
+h 1.4792 hat_closed 0.928 0.67 -
+h 1.7292 hat_closed 0.275 0.67 -
+h 1.7604 kick 0.789 0.67 -
+h 1.9896 hat_closed 0.836 0.67 -
+h 2.2271 kick 0.609 0.34 -
+h 2.2542 hat_closed 0.224 0.34 -
+h 2.4875 kick 0.789 0.34 -
+h 2.5021 hat_closed 0.775 0.34 -
+h 2.6771 snare 0.059 0.34 -
+h 2.7396 hat_closed 0.214 0.34 -
+h 2.9875 rimshot 1.003 0.34 -
+h 2.9979 hat_closed 0.663 0.34 -
+h 3.2438 kick 1.316 0.34 -
+h 3.2542 hat_open 1.000 0.34 -
+h 3.4833 hat_pedal 0.600 0.34 -
+h 3.5146 hat_closed 0.479 0.34 -
+h 3.7021 kick 0.665 0.34 -
+h 3.7521 hat_closed 0.092 0.34 -
 groove hh-1-00-001 87
 mood Hip-hop head nod
 h 0.0083 hat_closed 0.619 0.00 k

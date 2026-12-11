@@ -84,6 +84,20 @@ def fill_from_grooves(bars, bpm):
     return best[1] if best else None
 
 
+def busiest_bar(bars, bpm):
+    """A drummer with no tom fill in this style still has a bar where the hands get busy: the one with the most
+    snare, tom and kick hits in its last two beats, preferring takes near their usual tempo."""
+    best = None
+    for b in bars:
+        busy = sum(1 for p, n, _ in b['raw'] if p >= 2.0 and (n in TOMS or PIECE.get(n) in ('snare', 'kick')))
+        if busy < 1:
+            continue
+        score = busy - 6 * abs(np.log2(b['bpm'] / bpm))
+        if best is None or score > best[0]:
+            best = (score, [(max(0.0, p), n, v) for p, n, v in b['raw'] if p < 3.95])
+    return best[1] if best else None
+
+
 def p90_by_piece(events):
     by = collections.defaultdict(list)
     for _, n, v in events:
@@ -112,7 +126,7 @@ def main(root, ratings_dir, out_path, style='rock', candidates=None):
         prior = slot_prior(bars)
         index = {(b['file'], b['bar']): b for b in bars}
         median_bpm = float(np.median([c['bpm'] for c in by_drummer[d]]))
-        fill = find_fill(root, d, style, median_bpm) or fill_from_grooves(bars, median_bpm) or []
+        fill = find_fill(root, d, style, median_bpm) or fill_from_grooves(bars, median_bpm) or busiest_bar(bars, median_bpm) or []
         lines += [f'drummer {d} {name}', f'about {about}', f'percussion {percussion}', 'fill']
         fill_p90 = p90_by_piece(fill) if fill else {}
         for p, n, v in fill:

@@ -10,6 +10,7 @@
 #pragma once
 
 #include "DrumKit.hpp"
+#include <map>
 #include <memory>
 #include <string>
 #include <vector>
@@ -48,7 +49,9 @@ struct DrummerLibrary
     struct Drummer
     {
         std::string id, name, about;
-        std::vector<Hit> fill;
+        std::vector<Hit> fill;    // their first style's fill: what they play when a style has none of its own
+        std::map<std::string, std::vector<Hit>> styleFills;   // their fill in each style
+        const std::vector<Hit>& fillFor(const std::string& style) const { auto it = styleFills.find(style); return it != styleFills.end() && !it->second.empty() ? it->second : fill; }
         std::vector<int> grooves; // indices into `grooves`
         std::string percussion;   // the shaken percussion they bring: "shaker", "cabasa" or "tambourine"
     };
@@ -58,7 +61,7 @@ struct DrummerLibrary
     std::vector<std::string> moods;   // every mood name, most used first
 
     static std::shared_ptr<const DrummerLibrary> load(const std::string& path, std::string& error);
-    // Several styles as one library: a drummer who appears in more than one file keeps one card (and their first fill)
+    // Several styles as one library: a drummer who appears in more than one file keeps one card, with a fill for each style,
     // and gains the other styles' grooves. Files that are missing are skipped; the first must load.
     static std::shared_ptr<const DrummerLibrary> loadAll(const std::vector<std::string>& paths, std::string& error);
 

@@ -5,6 +5,19 @@ drummer drummer1 Maya
 about Busy, ghost notes, pushes ahead
 percussion shaker
 fill
+h 0.0000 kick 1.026 0.67 -
+h 0.0000 hat_closed 0.645 0.67 -
+h 0.4146 hat_closed 0.444 0.67 -
+h 0.9146 snare 1.017 0.67 -
+h 0.9313 hat_closed 0.802 0.67 -
+h 1.4083 hat_closed 0.453 0.67 -
+h 1.9042 hat_closed 0.863 0.67 -
+h 2.3375 kick 0.680 0.34 -
+h 2.3854 hat_closed 0.471 0.34 -
+h 2.9083 kick 0.895 0.34 -
+h 2.9313 rimshot 0.849 0.34 -
+h 2.9542 hat_closed 0.288 0.34 -
+h 3.3958 hat_closed 0.453 0.34 -
 groove pop-1-00-001 138
 mood Pop upbeat
 h 0.0000 kick 1.013 0.00 -
@@ -63,6 +76,26 @@ drummer drummer5 Nina
 about Loose and human, lots of ghost notes
 percussion cabasa
 fill
+h 0.0083 hat_closed 0.579 0.67 -
+h 0.0146 kick 0.978 0.67 -
+h 0.4437 hat_closed 0.107 0.67 -
+h 0.4813 sidestick 1.000 0.67 -
+h 1.0062 hat_closed 0.810 0.67 -
+h 1.0187 rimshot 0.944 0.67 -
+h 1.2333 snare 0.356 0.67 -
+h 1.4542 hat_closed 0.215 0.67 -
+h 1.8500 snare 0.080 0.67 -
+h 1.9958 snare 0.062 0.67 -
+h 1.9979 hat_open 1.000 0.67 -
+h 2.0521 snare 0.053 0.34 -
+h 2.4646 kick 1.006 0.34 -
+h 2.4708 hat_closed 0.215 0.34 -
+h 2.9750 hat_closed 0.835 0.34 -
+h 2.9917 rimshot 1.131 0.34 -
+h 3.2938 snare 0.125 0.34 -
+h 3.4396 hat_closed 0.314 0.34 -
+h 3.4708 kick 0.642 0.34 -
+h 3.6688 snare 0.062 0.34 -
 groove pop-5-00-001 138
 mood Pop upbeat
 h 0.0083 hat_closed 0.586 0.00 k
@@ -858,6 +891,18 @@ drummer drummer8 Theo
 about Clean and tight, indie and shuffle
 percussion tambourine
 fill
+h 0.0000 kick 1.028 0.67 -
+h 0.0000 hat_closed 0.820 0.67 -
+h 0.4708 hat_closed 0.458 0.67 -
+h 0.9458 hat_closed 0.820 0.67 -
+h 0.9479 rimshot 1.000 0.67 -
+h 1.4333 hat_closed 0.420 0.67 -
+h 1.9104 hat_closed 0.820 0.67 -
+h 1.9208 kick 0.888 0.67 -
+h 2.3875 hat_closed 0.517 0.34 -
+h 2.9062 kick 0.829 0.34 -
+h 2.9250 rimshot 1.000 0.34 -
+h 2.9250 hat_closed 0.820 0.34 -
 groove pop-8-00-001 138
 mood Pop upbeat
 h 0.0000 kick 0.992 0.00 -

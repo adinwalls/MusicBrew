@@ -926,6 +926,31 @@ int main()
             check(all->drummers.size() == rock->drummers.size() && same, "no new drummer cards, and every rock groove keeps its place (saved songs still open)");
             bool fills = true; for (size_t i = 0; i < rock->drummers.size(); ++i) fills = fills && all->drummers[i].fill.size() == rock->drummers[i].fill.size();
             check(fills, "each drummer keeps their own fill");
+            {
+                // In a hip-hop or pop groove the drummer plays their fill from that style, not their rock one.
+                int own = 0, total = 0; bool rockKept = true;
+                for (const auto& d : all->drummers)
+                {
+                    rockKept = rockKept && d.fillFor("rock").size() == d.fill.size() && (d.fill.empty() || (d.fillFor("rock")[0].beat == d.fill[0].beat && d.fillFor("rock").back().beat == d.fill.back().beat));
+                    for (const char* st : { "hiphop", "pop" })
+                    {
+                        bool plays = false; for (int gi : d.grooves) plays = plays || all->grooves[(size_t) gi].style == st;
+                        if (!plays) continue;
+                        ++total; own += d.styleFills.count(st) && !d.styleFills.at(st).empty();
+                    }
+                }
+                std::printf("      %d of %d drummer and style pairs have their own fill\n", own, total);
+                check(rockKept, "rock grooves keep the rock fill");
+                check(own == total && total == 8, "every drummer who plays hip-hop or pop has a fill in that style");
+                int hg = -1; for (size_t i = 0; i < all->grooves.size(); ++i) if (all->grooves[i].style == "hiphop" && !all->drummers[(size_t) all->grooves[i].drummer].fill.empty() && hg < 0) hg = (int) i;
+                const auto& d = all->drummers[(size_t) all->grooves[(size_t) hg].drummer];
+                musicbrew::DrummerLibrary::Style busy; busy.fills = 0.7;
+                const auto with = all->perform(hg, 0.6, 0.6, 8, false, busy);
+                // the last bar of 8 holds the style's fill: as many hits there as the fill has
+                int inLast = 0; for (const auto& h : with->hits) inLast += h.beat >= 28.0;
+                std::printf("      last bar %d hits, hip-hop fill %zu, rock fill %zu\n", inLast, d.fillFor("hiphop").size(), d.fill.size());
+                check(inLast >= (int) d.fillFor("hiphop").size(), "the fill bar of a hip-hop groove holds the hip-hop fill");
+            }
             int g = -1; for (size_t i = 0; i < all->grooves.size(); ++i) if (all->grooves[i].style == "hiphop" && g < 0) g = (int) i;
             const auto pattern = all->perform(g, 0.6, 0.6, 16);
             check(pattern && pattern->hits.size() > 100, "a hip-hop groove plays 16 bars");

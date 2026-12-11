@@ -15,7 +15,6 @@ bool DrummerLibrary::readInto(DrummerLibrary& out, const std::string& path, std:
     if (!f) { error = "Could not open " + path; return false; }
     DrummerLibrary* lib = &out;
     std::vector<Hit>* target = nullptr;
-    std::vector<Hit> spare;               // a second fill for a drummer who already has one
     std::string style;
     int who = -1;                          // the drummer the lines belong to
     const size_t groovesBefore = lib->grooves.size();
@@ -50,7 +49,7 @@ bool DrummerLibrary::readInto(DrummerLibrary& out, const std::string& path, std:
         }
         else if (key == "about" && who >= 0) { if (lib->drummers[(size_t) who].about.empty()) lib->drummers[(size_t) who].about = rest(); }
         else if (key == "percussion" && who >= 0) { if (lib->drummers[(size_t) who].percussion.empty()) lib->drummers[(size_t) who].percussion = rest(); }
-        else if (key == "fill" && who >= 0) { spare.clear(); target = lib->drummers[(size_t) who].fill.empty() ? &lib->drummers[(size_t) who].fill : &spare; }
+        else if (key == "fill" && who >= 0) { auto& f = lib->drummers[(size_t) who].styleFills[style]; f.clear(); target = &f; }
         else if (key == "groove" && who >= 0)
         {
             Groove g; in >> g.id >> g.bpm;
@@ -61,6 +60,7 @@ bool DrummerLibrary::readInto(DrummerLibrary& out, const std::string& path, std:
         }
         else if (key == "mood" && lib->grooves.size() > groovesBefore) lib->grooves.back().mood = rest();
     }
+    for (auto& d : lib->drummers) if (d.fill.empty()) if (auto it = d.styleFills.find(style); it != d.styleFills.end()) d.fill = it->second;
     if (lib->grooves.size() == groovesBefore) { error = "No grooves in " + path; return false; }
     return true;
 }
@@ -118,7 +118,8 @@ std::shared_ptr<DrumPattern> DrummerLibrary::perform(int groove, double loudness
     const int sourceBars = (int) std::lround(bars / scale);
     const int phrase = (int) std::lround(8 / scale);     // a crash and a fill every 8 of the song's bars
     const double fillAmount = std::clamp(style.fills, 0.0, 1.0);
-    const bool fills = fillAmount >= 0.15 && !d.fill.empty();
+    const std::vector<Hit>& fill = d.fillFor(g.style);   // the fill they play in this groove's style
+    const bool fills = fillAmount >= 0.15 && !fill.empty();
     const double fillFrom = fillAmount >= 0.55 ? 0.0 : 2.0;   // the whole last bar, or its last two beats
     const int fillEvery = std::max(4, fillAmount >= 0.8 ? phrase / 2 : phrase);
     const bool crash = loud >= 0.7;
@@ -157,7 +158,7 @@ std::shared_ptr<DrumPattern> DrummerLibrary::perform(int groove, double loudness
         }
         if (crash && phraseStart) pat->hits.push_back({ bar * 4.0 * scale, Crash, (float) (std::min(127.0, target) / 127.0) });
         if (fillHere)
-            for (const Hit& h : d.fill)
+            for (const Hit& h : fill)
                 if (h.beat >= fillFrom) add(fillBar + h.beat, h.piece, h.rel);
     }
     if (percussion) addPercussion(*pat, g, d, loud, cx, bars, std::clamp(to, 0.48, 0.70));
