@@ -206,6 +206,7 @@ public:
     QStringList kitNames() const;
     int drumKit() const;
     void setDrumKit(int index);
+    Q_INVOKABLE void randomDrummer();      // a player, a groove and a kit picked at random (one step to undo)
     double drumFills() const { auto* t = drummerTrack(); return t ? t->style.fills : 0.5; }
     double drumSwing() const { auto* t = drummerTrack(); return t ? t->style.swing : 0.0; }
     int drumTime() const { auto* t = drummerTrack(); return t ? t->style.time : 0; }

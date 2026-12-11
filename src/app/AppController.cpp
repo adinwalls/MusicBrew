@@ -18,6 +18,7 @@
 #include <QStandardPaths>
 #include <QFileInfo>
 #include <QSettings>
+#include <QRandomGenerator>
 #include <algorithm>
 #include <cmath>
 #include <map>
@@ -1570,6 +1571,46 @@ void AppController::setDrumKit(int index)
         const bool credit = id == QLatin1String("muldjord") || id == QLatin1String("drs");
         say(QStringLiteral("Kit: %1.").arg(kitNames().value(drumKit()))
             + (credit ? QStringLiteral(" If you release music made with this kit, its licence asks for the credit “Drum samples provided by DrumGizmo.org” (see Settings > About).") : QString()));
+    });
+}
+
+// The randomiser: a player, one of their grooves and a kit, all picked at random. With a mood chosen, the
+// groove comes from that mood. One press is one step to undo.
+void AppController::randomDrummer()
+{
+    auto* t = drummerTrack();
+    if (!t || !library || loading) return;
+    std::vector<int> pool;
+    const std::string want = mood.toStdString();
+    for (size_t g = 0; g < library->grooves.size(); ++g) if ((int) g != t->groove && (want.empty() || library->grooves[g].mood == want)) pool.push_back((int) g);
+    if (pool.empty()) return;
+    // The player first, then one of their grooves, so a player with few grooves comes up as often as one with many.
+    std::vector<int> players;
+    for (int g : pool) if (std::find(players.begin(), players.end(), library->grooves[(size_t) g].drummer) == players.end()) players.push_back(library->grooves[(size_t) g].drummer);
+    auto& rng = *QRandomGenerator::global();
+    const int player = players[(size_t) rng.bounded((int) players.size())];
+    std::vector<int> theirs;
+    for (int g : pool) if (library->grooves[(size_t) g].drummer == player) theirs.push_back(g);
+    const int groove = theirs[(size_t) rng.bounded((int) theirs.size())];
+    int kit = rng.bounded(kKitCount - 1);
+    if (kit >= drumKit()) ++kit;                       // never the kit that is already on
+    const QString id = QLatin1String(kKitIds[kit]);
+    const int track = selected;
+    remember();
+    withKits({ id }, [this, id, track, groove] {
+        if (track >= (int) session.tracks.size() || session.tracks[(size_t) track].groove < 0) return;
+        auto& tr = session.tracks[(size_t) track];
+        tr.kit = kits[id]; tr.kitId = id.toStdString();
+        tr.groove = groove;
+        perform(tr);
+        sessionChanged();
+        markChanged();
+        emit drummerChanged();
+        const auto& g = library->grooves[(size_t) groove];
+        const bool credit = id == QLatin1String("muldjord") || id == QLatin1String("drs");
+        say(QStringLiteral("%1 on the %2 kit, playing %3. Press Random again for another, or Ctrl+Z to go back.")
+                .arg(QString::fromStdString(library->drummers[(size_t) g.drummer].name), kitNames().value(drumKit()), grooveTitle())
+            + (credit ? QStringLiteral(" (This kit asks for the credit “Drum samples provided by DrumGizmo.org” on released music.)") : QString()));
     });
 }
 
