@@ -46,6 +46,16 @@ out=$(A sync "First Song" saved); check "once saved state is clean, the open son
 rm -rf "$T/A/First Song.musicbrew"
 out=$(A cloud); check "a song deleted here is not deleted in Dropbox; it is listed as in Dropbox" '[[ "$out" == *"First Song"* && -f "$T/dropbox/Music/My Sóngs/First Song.musicbrew/project.json" ]]'
 
+# Versions: every save leaves a copy in the song's Versions folder, and the notes on them sit beside it. They travel with the song.
+song A "Kept" '{"v":2}'; mkdir -p "$T/A/Kept.musicbrew/Versions"
+echo '{"v":1}' > "$T/A/Kept.musicbrew/Versions/2026-12-01 10.00.00.json"; echo '{"v":2}' > "$T/A/Kept.musicbrew/Versions/2026-12-02 10.00.00.json"
+echo '{"2026-12-01 10.00.00.json":"first try"}' > "$T/A/Kept.musicbrew/version-names.json"
+A sync > /dev/null; B fetch "Kept" > /dev/null
+check "a song's versions and their names arrive on the other computer" 'cmp -s "$T/A/Kept.musicbrew/Versions/2026-12-01 10.00.00.json" "$T/B/Kept.musicbrew/Versions/2026-12-01 10.00.00.json" && cmp -s "$T/A/Kept.musicbrew/Versions/2026-12-02 10.00.00.json" "$T/B/Kept.musicbrew/Versions/2026-12-02 10.00.00.json" && grep -q "first try" "$T/B/Kept.musicbrew/version-names.json"'
+song B "Kept" '{"v":3}'; echo '{"v":3}' > "$T/B/Kept.musicbrew/Versions/2026-12-03 10.00.00.json"
+B sync > /dev/null; out=$(A sync)
+check "a save on B adds its version on A and keeps the older ones" 'grep -q "\"v\":3" "$T/A/Kept.musicbrew/project.json" && [ -f "$T/A/Kept.musicbrew/Versions/2026-12-03 10.00.00.json" ] && [ -f "$T/A/Kept.musicbrew/Versions/2026-12-01 10.00.00.json" ] && ! ls "$T/A" | grep -q "Kept.*from Dropbox"'
+
 song A "Big" '{"big":1}'; head -c 140000000 /dev/zero > "$T/A/Big.musicbrew/Audio/long.wav"
 out=$(A sync); check "a 140 MB file goes up in pieces and arrives intact" 'cmp -s "$T/A/Big.musicbrew/Audio/long.wav" "$T/dropbox/Music/My Sóngs/Big.musicbrew/Audio/long.wav"'
 
