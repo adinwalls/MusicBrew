@@ -27,6 +27,15 @@ Window {
         zoom = z;
         lanes.contentX = Math.max(0, Math.min(Math.max(0, lanes.contentWidth - lanes.width), beatUnder * barWidth - aroundX));
     }
+    // Zooms in on the playhead: it stays where it is on screen, or comes to the middle if it was out of view.
+    function zoomAtPlayhead(factor) {
+        var z = Math.max(1, Math.min(maxZoom, zoom * factor));
+        if (z === zoom) return;
+        var bar = App.positionBeats / 4, x = bar * barWidth - lanes.contentX;
+        if (x < 0 || x > lanes.width) x = lanes.width / 2;
+        zoom = z;
+        lanes.contentX = Math.max(0, Math.min(Math.max(0, lanes.contentWidth - lanes.width), bar * barWidth - x));
+    }
     function showPlayhead() {     // while playing, turn the page when the playhead leaves the view
         var x = App.positionBeats / 4 * barWidth;
         if (zoom > 1 && (x < lanes.contentX || x > lanes.contentX + lanes.width - 30))
@@ -57,8 +66,8 @@ Window {
     Shortcut { sequence: "]"; enabled: !win.menuOpen; onActivated: App.nudgeGrid(1, 0) }
     Shortcut { sequence: "{"; enabled: !win.menuOpen; onActivated: App.nudgeGrid(0, -5) }
     Shortcut { sequence: "}"; enabled: !win.menuOpen; onActivated: App.nudgeGrid(0, 5) }
-    Shortcut { sequences: ["=", "+"]; enabled: !win.menuOpen; onActivated: win.zoomBy(1.5, timeline.width / 2) }
-    Shortcut { sequence: "-"; enabled: !win.menuOpen; onActivated: win.zoomBy(1 / 1.5, timeline.width / 2) }
+    Shortcut { sequences: ["=", "+"]; enabled: !win.menuOpen; onActivated: win.zoomAtPlayhead(1.5) }
+    Shortcut { sequence: "-"; enabled: !win.menuOpen; onActivated: win.zoomAtPlayhead(1 / 1.5) }
     Shortcut { sequence: "0"; enabled: !win.menuOpen; onActivated: { win.zoom = 1; lanes.contentX = 0 } }
     Shortcut { sequences: ["S", "Ctrl+T"]; enabled: !win.menuOpen; onActivated: App.splitAtPlayhead(win.selRegionTrack >= 0 ? win.selRegionTrack : -1, win.selRegionIndex) }
     Shortcut { sequences: [StandardKey.Copy]; enabled: !win.menuOpen; onActivated: App.copyRegion(win.selRegionTrack, win.selRegionIndex, false) }
@@ -372,7 +381,7 @@ Window {
                         opacity: (index === 0 ? win.zoom > 1 : win.zoom < win.maxZoom) ? 0.95 : 0.4
                         Accessible.role: Accessible.Button; Accessible.name: modelData.n
                         Text { anchors.centerIn: parent; text: modelData.t; color: Theme.text; font.family: Theme.uiFont; font.pixelSize: 15; font.bold: true }
-                        TapHandler { onTapped: win.zoomBy(modelData.f, timeline.width / 2) }
+                        TapHandler { onTapped: win.zoomAtPlayhead(modelData.f) }
                     }
                 }
             }
