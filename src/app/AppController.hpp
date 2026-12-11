@@ -263,6 +263,7 @@ public:
     Q_INVOKABLE void stepGroove(int step);   // the next or previous groove in the (mood-filtered) list
     Q_INVOKABLE void removeTrack(int index);
     Q_INVOKABLE void setTrackVolume(int index, double v);
+    Q_INVOKABLE void setTrackName(int index, const QString& name);
     Q_INVOKABLE void setTrackMute(int index, bool on);
     Q_INVOKABLE void setTrackSolo(int index, bool on);
     Q_INVOKABLE void addEffect(const QString& type);

@@ -8,6 +8,7 @@ Rectangle {
     property int index: 0
     property var track: ({})
     property real level: 0
+    signal renaming(bool on)
     readonly property bool selected: App.selectedTrack === index
     height: Theme.trackHeight
     gradient: Gradient {
@@ -31,14 +32,44 @@ Rectangle {
         border.width: 1; border.color: "#30000000"
         Text { anchors.centerIn: parent; text: (root.track.name || "?").substring(0, 2).toUpperCase(); color: "#ffffff"; font.family: Theme.uiFont; font.pixelSize: 10; font.bold: true }
     }
-    Text {
+    Text {   // the name: double-click (or double-tap) to rename the track
+        id: nameText
+        visible: !nameEdit.visible
         anchors { left: badge.right; leftMargin: 8; right: soundTag.visible ? soundTag.left : removeBtn.left; rightMargin: 4; verticalCenter: badge.verticalCenter }
         text: root.track.name || ""; elide: Text.ElideRight
         color: Theme.text; font.family: Theme.uiFont; font.pixelSize: 13; font.bold: true
+        Accessible.name: (root.track.name || "") + ". Double-click to rename."
+        TapHandler {
+            onTapped: App.selectedTrack = root.index
+            onDoubleTapped: { nameEdit.text = root.track.name || ""; nameEdit.visible = true; nameEdit.forceActiveFocus(); nameEdit.selectAll() }
+        }
+    }
+    Rectangle {
+        visible: nameEdit.visible
+        anchors { fill: nameEdit; leftMargin: -5; rightMargin: -3; topMargin: -4; bottomMargin: -4 }
+        radius: 4; color: Theme.lcd; border.width: 1; border.color: Theme.accent
+    }
+    TextInput {
+        id: nameEdit
+        visible: false
+        anchors { left: badge.right; leftMargin: 8; right: removeBtn.left; rightMargin: 8; verticalCenter: badge.verticalCenter }
+        color: Theme.lcdText; font.family: Theme.uiFont; font.pixelSize: 13; font.bold: true
+        maximumLength: 40; clip: true; selectByMouse: true
+        Accessible.role: Accessible.EditableText; Accessible.name: "Track name"
+        function done(keep) {
+            if (!visible) return;
+            visible = false;
+            if (keep) App.setTrackName(root.index, text);
+            root.forceActiveFocus();
+        }
+        onVisibleChanged: root.renaming(visible)      // the single-key shortcuts wait while a name is typed
+        onAccepted: done(true)
+        Keys.onEscapePressed: done(false)
+        onActiveFocusChanged: if (!activeFocus) done(true)
     }
     Text {   // what the sound on the track seems to be; a click steps to the next instrument when the guess is wrong
         id: soundTag
-        visible: root.track.kind === "audio" && !root.track.drummer
+        visible: root.track.kind === "audio" && !root.track.drummer && !nameEdit.visible
         anchors { right: removeBtn.left; rightMargin: 8; verticalCenter: badge.verticalCenter }
         text: root.track.sounds || "?"
         color: Theme.subText; font.family: Theme.uiFont; font.pixelSize: 10

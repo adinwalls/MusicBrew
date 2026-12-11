@@ -84,7 +84,8 @@ Window {
     SettingsMenu { id: settingsMenu; onAboutAsked: { settingsMenu.close(); aboutScreen.open() } }
     AboutScreen { id: aboutScreen }
     PluginSheet { id: pluginSheet }
-    readonly property bool menuOpen: songMenu.visible || settingsMenu.visible || aboutScreen.visible || pluginSheet.visible     // typing in a menu must not trigger the single-key shortcuts
+    property bool renaming: false      // a track's name is being typed
+    readonly property bool menuOpen: songMenu.visible || settingsMenu.visible || aboutScreen.visible || pluginSheet.visible || renaming     // typing in a menu must not trigger the single-key shortcuts
     // Closing with unsaved changes opens the song menu instead; closing again really quits.
     property bool closeWarned: false
     onClosing: (close) => {
@@ -245,7 +246,7 @@ Window {
                 y: 30 - lanes.contentY; width: parent.width - 1
                 Repeater {
                     model: App.tracks.length      // not the list itself: a header must survive its own fader being dragged
-                    TrackHeader { width: parent.width; index: model.index; track: App.tracks[model.index] || ({}); level: App.trackLevels[model.index] || 0 }
+                    TrackHeader { width: parent.width; index: model.index; track: App.tracks[model.index] || ({}); level: App.trackLevels[model.index] || 0; onRenaming: (on) => win.renaming = on }
                 }
             }
             Column {   // empty state and the two ways to get audio in

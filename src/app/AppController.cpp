@@ -2638,6 +2638,15 @@ void AppController::setTrackVolume(int index, double v)
     emit tracksChanged();
 }
 
+void AppController::setTrackName(int index, const QString& name)
+{
+    const QString clean = name.simplified().left(40);
+    if (index < 0 || index >= (int) session.tracks.size() || clean.isEmpty() || clean.toStdString() == session.tracks[(size_t) index].name) return;
+    remember();
+    session.tracks[(size_t) index].name = clean.toStdString();
+    sessionChanged();       // doubles show their lead's name too
+}
+
 void AppController::setTrackMute(int index, bool on)
 {
     remember();

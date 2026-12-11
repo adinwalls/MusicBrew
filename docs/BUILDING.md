@@ -285,6 +285,11 @@ the track to the one reverb every track shares; use either or both. Each SpaceBr
 - Kept simple on purpose: automatic harmonies only (no MIDI-played voices or written-notes mode in MusicBrew).
 - **IN** on the track lets you hear it live while you sing.
 
+## Naming tracks
+
+Double-click a track's name in the track list, type the new name and press Enter (Esc leaves it as it was).
+The name is saved with the song.
+
 ## Other people's plugins (LV2)
 
 Any LV2 effect plugin on the computer (in `~/.lv2` or `/usr/lib/lv2`) can go on a track or on the whole mix, four on each.
