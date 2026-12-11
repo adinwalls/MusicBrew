@@ -105,6 +105,22 @@ foreach(size 48 64 128 256 512)
 endforeach()
 install(FILES THIRD_PARTY.md packaging/copyright DESTINATION ${CMAKE_INSTALL_DATADIR}/doc/musicbrew)
 
+# Automatic updates (see docs/RELEASING.md): once packaging/updates holds the address updates are published at
+# and the public half of the key they are signed with, the package tells Pop!_OS where to look for new versions.
+# MB_POP_VERSION says which Pop!_OS this package is built for ("24.04"), as each has its own list.
+set(MB_POP_VERSION "" CACHE STRING "The Pop!_OS version this package is built for")
+if(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/packaging/updates/url" AND EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/packaging/updates/key.asc" AND MB_POP_VERSION)
+    file(STRINGS "${CMAKE_CURRENT_SOURCE_DIR}/packaging/updates/url" MB_UPDATES_URL LIMIT_COUNT 1)
+    string(STRIP "${MB_UPDATES_URL}" MB_UPDATES_URL)
+    file(WRITE "${CMAKE_CURRENT_BINARY_DIR}/musicbrew.sources"
+        "# Where Pop!_OS looks for new versions of MusicBrew. Delete this file to stop automatic updates.\n"
+        "Types: deb\nURIs: ${MB_UPDATES_URL}\nSuites: ${MB_POP_VERSION}\nComponents: main\nArchitectures: amd64\n"
+        "Signed-By: /usr/share/keyrings/musicbrew.asc\n")
+    install(FILES "${CMAKE_CURRENT_BINARY_DIR}/musicbrew.sources" DESTINATION /etc/apt/sources.list.d)
+    install(FILES packaging/updates/key.asc DESTINATION /usr/share/keyrings RENAME musicbrew.asc)
+    message(STATUS "Automatic updates: ${MB_UPDATES_URL} (Pop!_OS ${MB_POP_VERSION})")
+endif()
+
 set(CPACK_GENERATOR DEB)
 set(CPACK_PACKAGE_NAME musicbrew)
 set(CPACK_PACKAGE_VERSION ${PROJECT_VERSION})
