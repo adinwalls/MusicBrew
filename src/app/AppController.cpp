@@ -278,17 +278,17 @@ static constexpr int kPlugins = musicbrew::TrackRT::kPlugins;
 static musicbrew::Lv2Insert* asPlugin(const std::shared_ptr<musicbrew::Insert>& p) { return dynamic_cast<musicbrew::Lv2Insert*>(p.get()); }
 
 // What a song keeps of its plugins: which one, whether it is on, and everything it was set to.
-static QJsonArray pluginsToJson(const std::shared_ptr<musicbrew::Insert>* slots)
+static QJsonArray pluginsToJson(const std::shared_ptr<musicbrew::Insert>* held)
 {
     QJsonArray out;
     for (int i = 0; i < kPlugins; ++i)
-        if (auto* p = asPlugin(slots[i]))
+        if (auto* p = asPlugin(held[i]))
             out.append(QJsonObject { { "uri", QString::fromStdString(p->info().uri) }, { "name", QString::fromStdString(p->info().name) },
                                      { "enabled", p->enabled.load() }, { "state", QString::fromStdString(p->saveState()) } });
     return out;
 }
 
-static void pluginsFromJson(const QJsonArray& saved, std::shared_ptr<musicbrew::Insert>* slots, double sampleRate, QStringList& problems)
+static void pluginsFromJson(const QJsonArray& saved, std::shared_ptr<musicbrew::Insert>* held, double sampleRate, QStringList& problems)
 {
     int at = 0;
     for (const auto& v : saved)
@@ -301,7 +301,7 @@ static void pluginsFromJson(const QJsonArray& saved, std::shared_ptr<musicbrew::
         const QString state = o.value("state").toString();
         if (!state.isEmpty()) p->loadState(state.toStdString());
         p->enabled.store(o.value("enabled").toBool(true));
-        slots[at++] = p;
+        held[at++] = p;
     }
 }
 
@@ -315,9 +315,9 @@ const std::shared_ptr<musicbrew::Insert>* AppController::pluginSlots(int target)
 QVariantList AppController::pluginList(int target) const
 {
     QVariantList out;
-    const auto* slots = pluginSlots(target);
-    for (int i = 0; slots && i < kPlugins; ++i)
-        if (auto* p = asPlugin(slots[i]))
+    const auto* held = pluginSlots(target);
+    for (int i = 0; held && i < kPlugins; ++i)
+        if (auto* p = asPlugin(held[i]))
             out.append(QVariantMap { { "slot", i }, { "name", QString::fromStdString(p->info().name) }, { "enabled", p->enabled.load() },
                                      { "hasWindow", p->info().hasWindow }, { "open", p->windowOpen() } });
     return out;
@@ -325,9 +325,9 @@ QVariantList AppController::pluginList(int target) const
 
 void AppController::choosePlugin(int target)
 {
-    const auto* slots = pluginSlots(target);
-    if (!slots) { say(QStringLiteral("Select a track first, then add a plugin to it.")); return; }
-    if (std::all_of(slots, slots + kPlugins, [](const auto& p) { return p != nullptr; })) { say(QStringLiteral("That is four plugins already. Remove one to make room.")); return; }
+    const auto* held = pluginSlots(target);
+    if (!held) { say(QStringLiteral("Select a track first, then add a plugin to it.")); return; }
+    if (std::all_of(held, held + kPlugins, [](const auto& p) { return p != nullptr; })) { say(QStringLiteral("That is four plugins already. Remove one to make room.")); return; }
     QVariantList list;
     for (const auto& p : musicbrew::Lv2Insert::available())       // the first call looks through the computer's plugin folders
         list.append(QVariantMap { { "uri", QString::fromStdString(p.uri) }, { "name", QString::fromStdString(p.name) }, { "maker", QString::fromStdString(p.maker) } });
@@ -345,16 +345,16 @@ void AppController::closePluginSheet()
 
 void AppController::addPlugin(int target, const QString& uri)
 {
-    auto* slots = pluginSlots(target);
-    if (!slots || taking || exporting) return;
+    auto* held = pluginSlots(target);
+    if (!held || taking || exporting) return;
     int at = 0;
-    while (at < kPlugins && slots[at]) ++at;
+    while (at < kPlugins && held[at]) ++at;
     if (at >= kPlugins) { say(QStringLiteral("That is four plugins already. Remove one to make room.")); return; }
     std::string error;
     auto p = musicbrew::Lv2Insert::create(uri.toStdString(), engine.sampleRate(), error);
     if (!p) { say(QString::fromStdString(error)); return; }
     remember();
-    slots[at] = p;
+    held[at] = p;
     sheet.clear();
     sessionChanged();
     say(QStringLiteral("%1 is on %2.").arg(QString::fromStdString(p->info().name), target == 1 ? QStringLiteral("the master") : QStringLiteral("“%1”").arg(QString::fromStdString(session.tracks[(size_t) selected].name))));
@@ -363,28 +363,28 @@ void AppController::addPlugin(int target, const QString& uri)
 
 void AppController::removePlugin(int target, int slot)
 {
-    auto* slots = pluginSlots(target);
-    if (!slots || slot < 0 || slot >= kPlugins || !slots[slot] || taking || exporting) return;
+    auto* held = pluginSlots(target);
+    if (!held || slot < 0 || slot >= kPlugins || !held[slot] || taking || exporting) return;
     remember();
-    if (auto* p = asPlugin(slots[slot])) p->closeWindow();
-    slots[slot].reset();
+    if (auto* p = asPlugin(held[slot])) p->closeWindow();
+    held[slot].reset();
     if (sheet.value("mode").toString() == QLatin1String("knobs") && sheet.value("target").toInt() == target && sheet.value("slot").toInt() == slot) sheet.clear();
     sessionChanged();
 }
 
 void AppController::setPluginEnabled(int target, int slot, bool on)
 {
-    auto* slots = pluginSlots(target);
-    if (!slots || slot < 0 || slot >= kPlugins || !slots[slot]) return;
-    slots[slot]->enabled.store(on);
+    auto* held = pluginSlots(target);
+    if (!held || slot < 0 || slot >= kPlugins || !held[slot]) return;
+    held[slot]->enabled.store(on);
     markChanged();
     emit pluginsChanged();
 }
 
 void AppController::showPlugin(int target, int slot)
 {
-    auto* slots = pluginSlots(target);
-    auto* p = slots && slot >= 0 && slot < kPlugins ? asPlugin(slots[slot]) : nullptr;
+    auto* held = pluginSlots(target);
+    auto* p = held && slot >= 0 && slot < kPlugins ? asPlugin(held[slot]) : nullptr;
     if (!p) return;
     const QString name = QString::fromStdString(p->info().name);
     if (p->info().hasWindow)
@@ -393,7 +393,7 @@ void AppController::showPlugin(int target, int slot)
         const QString onto = target == 1 ? QStringLiteral("master") : QString::fromStdString(session.tracks[(size_t) selected].name);
         if (p->openWindow(QStringLiteral("%1 on %2 - MusicBrew").arg(name, onto).toStdString(), error))
         {
-            if (std::find(shownPlugins.begin(), shownPlugins.end(), slots[slot]) == shownPlugins.end()) shownPlugins.push_back(slots[slot]);
+            if (std::find(shownPlugins.begin(), shownPlugins.end(), held[slot]) == shownPlugins.end()) shownPlugins.push_back(held[slot]);
             markChanged();      // what is changed in the plugin's own window is saved with the song
             emit pluginsChanged();
             return;
@@ -413,9 +413,9 @@ QVariantList AppController::pluginValues() const
 {
     QVariantList out;
     if (sheet.value("mode").toString() != QLatin1String("knobs")) return out;
-    const auto* slots = pluginSlots(sheet.value("target").toInt());
+    const auto* held = pluginSlots(sheet.value("target").toInt());
     const int slot = sheet.value("slot").toInt();
-    if (auto* p = slots && slot >= 0 && slot < kPlugins ? asPlugin(slots[slot]) : nullptr)
+    if (auto* p = held && slot >= 0 && slot < kPlugins ? asPlugin(held[slot]) : nullptr)
         for (int i = 0; i < (int) p->knobs().size(); ++i) out.append((double) p->param(i));
     return out;
 }
@@ -423,9 +423,9 @@ QVariantList AppController::pluginValues() const
 void AppController::setPluginKnob(int knob, double value)
 {
     if (sheet.value("mode").toString() != QLatin1String("knobs")) return;
-    auto* slots = pluginSlots(sheet.value("target").toInt());
+    auto* held = pluginSlots(sheet.value("target").toInt());
     const int slot = sheet.value("slot").toInt();
-    auto* p = slots && slot >= 0 && slot < kPlugins ? asPlugin(slots[slot]) : nullptr;
+    auto* p = held && slot >= 0 && slot < kPlugins ? asPlugin(held[slot]) : nullptr;
     if (!p || knob < 0 || knob >= (int) p->knobs().size()) return;
     const auto& k = p->knobs()[(size_t) knob];
     p->setParam(knob, (float) std::clamp(k.whole || k.toggle ? std::round(value) : value, (double) k.min, (double) k.max));
