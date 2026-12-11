@@ -32,9 +32,19 @@ Rectangle {
         Text { anchors.centerIn: parent; text: (root.track.name || "?").substring(0, 2).toUpperCase(); color: "#ffffff"; font.family: Theme.uiFont; font.pixelSize: 10; font.bold: true }
     }
     Text {
-        anchors { left: badge.right; leftMargin: 8; right: removeBtn.left; rightMargin: 4; verticalCenter: badge.verticalCenter }
+        anchors { left: badge.right; leftMargin: 8; right: soundTag.visible ? soundTag.left : removeBtn.left; rightMargin: 4; verticalCenter: badge.verticalCenter }
         text: root.track.name || ""; elide: Text.ElideRight
         color: Theme.text; font.family: Theme.uiFont; font.pixelSize: 13; font.bold: true
+    }
+    Text {   // what the sound on the track seems to be; a click steps to the next instrument when the guess is wrong
+        id: soundTag
+        visible: root.track.kind === "audio" && !root.track.drummer
+        anchors { right: removeBtn.left; rightMargin: 8; verticalCenter: badge.verticalCenter }
+        text: root.track.sounds || "?"
+        color: Theme.subText; font.family: Theme.uiFont; font.pixelSize: 10
+        Accessible.role: Accessible.Button; Accessible.name: "Sound on " + (root.track.name || "") + ": " + (root.track.sounds || "not known") + ". Press to change."
+        TapHandler { onTapped: App.nextTrackSound(root.index) }
+        HoverHandler { cursorShape: Qt.PointingHandCursor }
     }
     Text {
         id: removeBtn

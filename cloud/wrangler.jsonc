@@ -1,0 +1,9 @@
+// Settings for MusicBrew's service on Cloudflare (see docs/RELEASING.md, "Automatic updates").
+{
+  "name": "musicbrew",
+  "main": "src/index.js",
+  "compatibility_date": "2026-06-01",
+  // The signed update lists, written into cloud/public by cloud/make-apt-repo.sh when a version is released.
+  "assets": { "directory": "./public", "binding": "ASSETS" },
+  "vars": { "RELEASES": "https://github.com/adinwalls/MusicBrew/releases/download" }
+}

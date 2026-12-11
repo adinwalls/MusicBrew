@@ -267,6 +267,7 @@ public:
     // Starts a take on the selected audio track (or a new one) after a one-bar count-in; again to stop.
     Q_INVOKABLE void record();
     Q_INVOKABLE void seek(double beats) { returnBeat = std::clamp(beats, 0.0, songLength - 0.001); engine.seek(returnBeat); }
+    Q_INVOKABLE void nextTrackSound(int index);             // the tag beside a track's name: steps to the next instrument (for when the guess is wrong)
     Q_INVOKABLE void setTrackMonitor(int index, bool on);   // hear the input through this track and its effect
     Q_INVOKABLE void exportMix(const QString& file = QString());   // what you hear, as a WAV file
     Q_INVOKABLE void matchTempo(int track = -1);
@@ -419,5 +420,6 @@ private:
     double rideNow = 0.0, compNow = 0.0, heatNow = 0.0;
     const musicbrew::Track* effectTrack() const { return const_cast<AppController*>(this)->effectTrack(); }
     musicbrew::VoxInsert* vox() const;
+    void guessSound(musicbrew::Track& t);                    // tags an audio track with what its sound seems to be
     void setTrackValue(int index, const char* key, double v, std::atomic<float> musicbrew::TrackShared::* field, double lo);
 };

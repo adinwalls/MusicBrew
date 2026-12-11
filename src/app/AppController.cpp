@@ -1,5 +1,6 @@
 // MusicBrew - the bridge between the QML interface and the engine.
 #include "../engine/Tempo.hpp"
+#include "../engine/Guess.hpp"
 #include <QCoreApplication>
 #include <QGuiApplication>
 #include <QCursor>
@@ -248,6 +249,7 @@ void AppController::finishTake()
     takeL.clear(); takeR.clear();
     remember();
     const int older = placeTake(session.tracks[(size_t) takeTrack], { clip, (double) start / engine.samplesPerBeat() });
+    if (peak >= 0.003) guessSound(session.tracks[(size_t) takeTrack]);
     alignNote.clear();
     sessionChanged();
     say(peak < 0.003 ? QStringLiteral("Recorded %1 s, but it is silent. Check the input in your system's sound settings.").arg(seconds, 0, 'f', 1)
@@ -368,6 +370,34 @@ void AppController::updateInput()
     engine.monitorOn.store(monitor && output.inputRunning());
     if (listening && !monitor && output.running()) output.startInput();          // Settings is showing the input's level
     if (!monitor && !taking && !listening) output.stopInput();
+}
+
+// Listens to the longest clip on an audio track and tags the track with the instrument it seems to be.
+// A tag the person chose, or one already there, is left alone.
+void AppController::guessSound(musicbrew::Track& t)
+{
+    if (t.kind != "audio" || t.groove >= 0 || t.kit || t.soundsChosen || !t.sounds.empty()) return;
+    const musicbrew::AudioClip* longest = nullptr;
+    for (const auto& reg : t.regions) if (reg.clip && (!longest || reg.clip->frames() > longest->frames())) longest = reg.clip.get();
+    if (!longest) return;
+    t.sounds = musicbrew::guessInstrument(longest->left, longest->right, longest->sampleRate).name;
+}
+
+void AppController::nextTrackSound(int index)
+{
+    if (index < 0 || index >= (int) session.tracks.size()) return;
+    musicbrew::Track& t = session.tracks[(size_t) index];
+    if (t.kind != "audio" || t.groove >= 0 || t.kit) return;
+    static const char* const kSounds[] = { "", "Guitar", "Bass", "Vocal", "Keys", "Synth", "Drums" };
+    constexpr int count = 7;
+    int at = 0;
+    for (int i = 0; i < count; ++i) if (t.sounds == kSounds[i]) at = i;
+    remember(QStringLiteral("sound%1").arg(index));
+    t.sounds = kSounds[(at + 1) % count];
+    t.soundsChosen = true;
+    markChanged();
+    if (index < trackList.size()) { QVariantMap m = trackList[index].toMap(); m["sounds"] = QString::fromStdString(t.sounds); trackList[index] = m; }
+    emit tracksChanged();
 }
 
 void AppController::setTrackMonitor(int index, bool on)
@@ -1411,7 +1441,7 @@ void AppController::sessionChanged()
         if (t.drums)
             for (int b = 0; b < musicbrew::kBuses; ++b)
                 kit.append(QVariantMap { { "name", b == musicbrew::BusPercussion ? percussionOf(t) : QString::fromLatin1(musicbrew::busName(b)) }, { "volume", (double) t.drums->gain[b].load() }, { "mute", t.drums->mute[b].load() } });
-        trackList.append(QVariantMap { { "name", QString::fromStdString(t.name) }, { "kind", QString::fromStdString(t.kind) },
+        trackList.append(QVariantMap { { "name", QString::fromStdString(t.name) }, { "kind", QString::fromStdString(t.kind) }, { "sounds", QString::fromStdString(t.sounds) },
                                        { "volume", (double) t.shared->gain.load() }, { "mute", t.shared->mute.load() },
                                        { "solo", t.shared->solo.load() }, { "regions", regions }, { "monitor", t.shared->monitor.load() },
                                        { "double", t.guide != nullptr }, { "sync", t.sync }, { "lead", leadNameOf(t) },
@@ -1443,6 +1473,7 @@ bool AppController::addFile(const QString& path, const QString& kind, double sta
         for (double b = startBeat; b < musicbrew::Engine::kMinBeats; b += repeatEveryBeats) t.regions.push_back({ clip, b });
     else
         t.regions.push_back({ clip, startBeat });
+    guessSound(t);
     session.tracks.push_back(std::move(t));
     return true;
 }
@@ -1761,6 +1792,7 @@ bool AppController::saveTo(const QString& folder, bool recovery)
     for (const auto& t : session.tracks)
     {
         QJsonObject o { { "name", QString::fromStdString(t.name) }, { "kind", QString::fromStdString(t.kind) },
+                        { "sounds", QString::fromStdString(t.sounds) }, { "soundsChosen", t.soundsChosen },
                         { "volume", (double) t.shared->gain.load() }, { "mute", t.shared->mute.load() }, { "solo", t.shared->solo.load() },
                         { "pan", (double) t.shared->pan.load() }, { "space", (double) t.shared->send.load() }, { "tape", (double) t.shared->tape.load() }, { "drive", (double) t.shared->drive.load() } };
         QJsonArray regions;
@@ -1889,6 +1921,8 @@ void AppController::openSong(const QString& path)
             musicbrew::Track t;
             t.name = o.value("name").toString().toStdString();
             t.kind = o.value("kind").toString("audio").toStdString();
+            t.sounds = o.value("sounds").toString().toStdString();
+            t.soundsChosen = o.value("soundsChosen").toBool(false);
             doubleOf.push_back(o.contains("doubleOf") ? o.value("doubleOf").toInt(-1) : -1);
             t.sync = std::clamp(o.value("sync").toInt(2), 0, 3);
             t.shared->gain.store((float) std::clamp(o.value("volume").toDouble(0.8), 0.0, 1.0));
