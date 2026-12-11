@@ -235,8 +235,15 @@ Window {
             anchors { left: parent.left; top: bar.bottom; bottom: editor.top }
             width: 220; color: Theme.header; clip: true; visible: !win.mixer
             Rectangle { anchors.right: parent.right; width: 1; height: parent.height; color: Theme.border; z: 2 }
+            WheelHandler {   // the wheel over the track names scrolls the tracks, as it does over the timeline
+                onWheel: (ev) => {
+                    const step = ev.pixelDelta.y !== 0 ? ev.pixelDelta.y : ev.angleDelta.y / 120 * Theme.trackHeight * 0.6;
+                    lanes.contentY = Math.max(0, Math.min(Math.max(0, lanes.contentHeight - lanes.height), lanes.contentY - step));
+                }
+            }
             Item {
-                id: headTop; width: parent.width; height: 30
+                id: headTop; width: parent.width; height: 30; z: 1      // stays on top when the tracks scroll under it
+                Rectangle { anchors.fill: parent; color: Theme.header }
                 Text { x: 12; anchors.verticalCenter: parent.verticalCenter; text: "TRACKS"; color: Theme.label; font.family: Theme.uiFont; font.pixelSize: 11; font.bold: true; font.letterSpacing: 1.8 }
                 Row {   // add a track
                     anchors { right: parent.right; rightMargin: 8; verticalCenter: parent.verticalCenter }
