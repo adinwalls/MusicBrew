@@ -1392,8 +1392,11 @@ void AppController::sessionChanged()
     const double spb = engine.sampleRate() * 60.0 / session.tempo;
     songLength = session.lengthBeats(engine.sampleRate());
     trackList.clear();
+    laneList.clear();
+    int colour = -1;        // audio tracks take the colours in turn; a double wears its lead's
     for (const auto& t : session.tracks)
     {
+        if (t.kind != "drums" && !t.guide) ++colour;
         QVariantList regions;
         for (const auto& r : t.regions)
         {
@@ -1443,17 +1446,19 @@ void AppController::sessionChanged()
                 kit.append(QVariantMap { { "name", b == musicbrew::BusPercussion ? percussionOf(t) : QString::fromLatin1(musicbrew::busName(b)) }, { "volume", (double) t.drums->gain[b].load() }, { "mute", t.drums->mute[b].load() } });
         trackList.append(QVariantMap { { "name", QString::fromStdString(t.name) }, { "kind", QString::fromStdString(t.kind) }, { "sounds", QString::fromStdString(t.sounds) },
                                        { "volume", (double) t.shared->gain.load() }, { "mute", t.shared->mute.load() },
-                                       { "solo", t.shared->solo.load() }, { "regions", regions }, { "monitor", t.shared->monitor.load() },
+                                       { "solo", t.shared->solo.load() }, { "colour", std::max(0, colour) }, { "monitor", t.shared->monitor.load() },
                                        { "double", t.guide != nullptr }, { "sync", t.sync }, { "lead", leadNameOf(t) },
                                        { "pan", (double) t.shared->pan.load() }, { "send", (double) t.shared->send.load() }, { "tape", (double) t.shared->tape.load() },
                                        { "drive", (double) t.shared->drive.load() }, { "drummer", t.groove >= 0 },
                                        { "effect", t.insert ? QString::fromLatin1(t.insert->type()) : QString() },
                                        { "effects", QString::fromLatin1(t.level ? "LVL " : "") + QString::fromLatin1(t.tune ? "TUNE " : "") + QString::fromLatin1(t.insert ? "VOX " : "") + QString::fromLatin1(t.amp ? "AMP " : "") + QString::fromLatin1(t.eq ? "EQ " : "") + QString::fromLatin1(t.comp ? "COMP " : "") + QString::fromLatin1(t.space ? "SPACE" : "") },
                                        { "kitName", t.kit ? QString::fromStdString(t.kit->name) : QString() }, { "kit", kit } });
+        laneList.append(QVariant(regions));
     }
     if (selected >= (int) session.tracks.size()) { selected = (int) session.tracks.size() - 1; emit selectedTrackChanged(); emit drummerChanged(); }
     emit effectChanged();
     emit tracksChanged();
+    emit lanesChanged();
 }
 
 bool AppController::addFile(const QString& path, const QString& kind, double startBeat, int repeatEveryBeats)

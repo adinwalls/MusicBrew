@@ -55,9 +55,7 @@ QtObject {
         const t = tracks ? tracks[index] : undefined
         if (!t) return audioRegion
         if (t.kind === "drums") return drumRegion
-        let n = -1
-        for (let i = 0; i <= index; ++i) if (tracks[i] && tracks[i].kind !== "drums" && !tracks[i].double) ++n
-        return audioRegions[Math.max(0, n) % audioRegions.length]
+        return audioRegions[Math.max(0, t.colour || 0) % audioRegions.length]
     }
     readonly property color meterOff: dark ? "#33808080" : "#40808080"
 }

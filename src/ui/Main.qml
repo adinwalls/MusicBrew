@@ -278,18 +278,19 @@ Window {
                 Column {
                     width: lanes.contentWidth
                     Repeater {
-                        model: App.tracks
+                        model: App.tracks.length      // not the list itself: a lane (and its waveforms) must survive a fader being dragged
                         Item {
                             id: lane
                             width: lanes.contentWidth; height: Theme.trackHeight
-                            readonly property string kind: modelData.kind
+                            readonly property var track: App.tracks[index] || ({})
+                            readonly property string kind: track.kind || "audio"
                             readonly property int trackIndex: index
                             z: laneRegions.count > 0 && win.selRegionTrack === index ? 2 : 0   // a region dragged to another track stays on top
-                            opacity: modelData.mute ? 0.45 : 1.0
+                            opacity: lane.track.mute ? 0.45 : 1.0
                             Rectangle { anchors.bottom: parent.bottom; width: parent.width; height: 1; color: Theme.border }
                             Repeater {
                                 id: laneRegions
-                                model: modelData.regions
+                                model: App.lanes[lane.trackIndex] || []
                                 RegionItem {
                                     region: modelData; kind: lane.kind; barWidth: win.barWidth
                                     trackIndex: lane.trackIndex; regionIndex: index
