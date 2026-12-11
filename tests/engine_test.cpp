@@ -6,6 +6,7 @@
 #include "../src/engine/TrackEffects.hpp"
 #include "../src/engine/Align.hpp"
 #include "../src/engine/Amp.hpp"
+#include "../src/engine/Guess.hpp"
 #include <sndfile.h>
 #include <cstdio>
 #include <map>
@@ -1002,6 +1003,65 @@ int main()
         check(rangeAfter < rangeBefore - 4.0, "the compressor brings loud hits and the quiet bed at least 4 dB closer");
         check(std::fabs(whole(l) - whole(dry)) < 1.5, "its loudness is matched to within 1.5 dB");
         check(comp.takeReduction() < -3.0f, "its meter shows the gain reduction");
+    }
+
+    {   // Guessing the instrument from the sound: made-up signals that behave like each one.
+        const int n = (int) (8 * sr);
+        auto tone = [&](double hz, double t, int harmonics) { double v = 0.0; for (int h = 1; h <= harmonics; ++h) v += std::sin(2.0 * M_PI * hz * h * t) / h; return v; };
+        auto plucked = [&](std::initializer_list<double> notes, double each, double fadePerSecond, int harmonics) {
+            std::vector<float> x((size_t) n);
+            std::vector<double> list(notes);
+            for (int i = 0; i < n; ++i)
+            {
+                const double t = (double) i / sr, in = std::fmod(t, each);
+                const double hz = list[(size_t) (t / each) % list.size()];
+                x[(size_t) i] = (float) (0.3 * tone(hz, in, harmonics) * std::pow(10.0, -fadePerSecond * in / 20.0) * std::min(1.0, in / 0.004));
+            }
+            return x;
+        };
+        const std::vector<float> none;
+        // A bass: low notes, one at a time, ringing slowly.
+        check(guessInstrument(plucked({ 55.0, 65.4, 73.4, 82.4 }, 0.5, 6.0, 6), none, sr).name == "Bass", "a low plucked line is called a bass");
+        // A guitar: notes an octave or two higher that fade quickly after each pluck.
+        check(guessInstrument(plucked({ 196.0, 246.9, 293.7, 329.6, 392.0 }, 0.4, 25.0, 8), none, sr).name == "Guitar", "plucked notes that ring out are called a guitar");
+        // A synth: the same notes held dead level.
+        check(guessInstrument(plucked({ 196.0, 246.9, 293.7, 329.6, 392.0 }, 0.5, 0.0, 12), none, sr).name == "Synth", "steady held notes are called a synth");
+        // A voice: held notes whose pitch never sits still (vibrato and drift).
+        {
+            std::vector<float> x((size_t) n);
+            double phase = 0.0;
+            for (int i = 0; i < n; ++i)
+            {
+                const double t = (double) i / sr, in = std::fmod(t, 1.2);
+                const double base = (int) (t / 1.2) % 2 ? 247.0 : 220.0;
+                const double cents = 35.0 * std::sin(2.0 * M_PI * 5.5 * t) + 20.0 * std::sin(2.0 * M_PI * 0.7 * t);
+                phase += 2.0 * M_PI * base * std::pow(2.0, cents / 1200.0) / sr;
+                double v = 0.0;
+                for (int h = 1; h <= 8; ++h) v += std::sin(phase * h) / h;
+                x[(size_t) i] = (float) (0.3 * v * (in < 1.0 ? std::min(1.0, in / 0.05) * std::min(1.0, (1.0 - in) / 0.05) : 0.0));
+            }
+            check(guessInstrument(x, none, sr).name == "Vocal", "notes whose pitch wavers the way singing does are called a vocal");
+        }
+        // Drums: bursts of noise, three a second.
+        {
+            std::vector<float> x((size_t) n);
+            unsigned seed = 12345u;
+            for (int i = 0; i < n; ++i)
+            {
+                seed = seed * 1664525u + 1013904223u;
+                const double in = std::fmod((double) i / sr, 1.0 / 3.0);
+                x[(size_t) i] = (float) (0.5 * ((double) (seed >> 8) / 8388608.0 - 1.0) * std::pow(10.0, -150.0 * in / 20.0));
+            }
+            check(guessInstrument(x, none, sr).name == "Drums", "bursts of noise are called drums");
+        }
+        check(guessInstrument(std::vector<float>((size_t) n, 0.0f), none, sr).name.empty(), "silence is not called anything");
+        // Something it has no business naming: steady noise.
+        {
+            std::vector<float> x((size_t) n);
+            unsigned seed = 99u;
+            for (auto& v : x) { seed = seed * 1664525u + 1013904223u; v = (float) (0.2 * ((double) (seed >> 8) / 8388608.0 - 1.0)); }
+            check(guessInstrument(x, none, sr).name.empty(), "steady noise is left without a name");
+        }
     }
 
     std::printf(failures ? "%d FAILED\n" : "all passed\n", failures);
