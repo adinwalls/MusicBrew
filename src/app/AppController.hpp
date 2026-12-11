@@ -63,11 +63,14 @@ class AppController : public QObject
     Q_PROPERTY(QString audioStatus READ audioStatus NOTIFY tick)
     Q_PROPERTY(bool audioOk READ audioOk NOTIFY tick)
     Q_PROPERTY(bool metronome READ metronome WRITE setMetronome NOTIFY metronomeChanged)
+    // "tracks" changes with every move of a fader, so it stays light: the clips (with their waveforms) are in "lanes",
+    // which only changes when the song itself does.
     Q_PROPERTY(QVariantList tracks READ tracks NOTIFY tracksChanged)
-    Q_PROPERTY(double songBeats READ songBeats NOTIFY tracksChanged)
+    Q_PROPERTY(QVariantList lanes READ lanes NOTIFY lanesChanged)               // per track, its clips
+    Q_PROPERTY(double songBeats READ songBeats NOTIFY lanesChanged)
     Q_PROPERTY(double punchStart READ punchStart NOTIFY punchChanged)   // beats; -1: no punch range
     Q_PROPERTY(double punchEnd READ punchEnd NOTIFY punchChanged)
-    Q_PROPERTY(double gridOffset READ gridOffset NOTIFY tracksChanged)
+    Q_PROPERTY(double gridOffset READ gridOffset NOTIFY lanesChanged)
     Q_PROPERTY(QString songKey READ songKey NOTIFY keyChanged)             // "A minor", or empty if not known
     Q_PROPERTY(QString songKeyShort READ songKeyShort NOTIFY keyChanged)   // "A min"
     Q_PROPERTY(QStringList keyChoices READ keyChoices NOTIFY keyChanged)   // every key the song might be, most likely first
@@ -97,7 +100,7 @@ class AppController : public QObject
     Q_PROPERTY(int drummer READ drummer NOTIFY drummerChanged)
     Q_PROPERTY(QVariantList grooves READ grooves NOTIFY drummerChanged)
     Q_PROPERTY(int groove READ groove NOTIFY drummerChanged)
-    Q_PROPERTY(QVariantList sections READ sections NOTIFY tracksChanged)
+    Q_PROPERTY(QVariantList sections READ sections NOTIFY lanesChanged)
     Q_PROPERTY(int sectionIndex READ sectionIndex NOTIFY drummerChanged)
     Q_PROPERTY(double drumLoudness READ drumLoudness NOTIFY drummerChanged)
     Q_PROPERTY(double drumComplexity READ drumComplexity NOTIFY drummerChanged)
@@ -170,6 +173,7 @@ public:
     bool metronome() const { return engine.getMetronome(); }
     void setMetronome(bool on);
     QVariantList tracks() const { return trackList; }
+    QVariantList lanes() const { return laneList; }
     QVariantList trackLevels() const { return levels; }
     QString message() const { return msg; }
     int selectedTrack() const { return selected; }
@@ -311,6 +315,7 @@ signals:
     void volumeChanged();
     void metronomeChanged();
     void tracksChanged();
+    void lanesChanged();
     void snapChanged();
     void inputsChanged();
     void punchChanged();
@@ -332,7 +337,7 @@ private:
 
     musicbrew::Engine engine;
     musicbrew::Session session;
-    QVariantList trackList, levels, kitLevelList;
+    QVariantList trackList, laneList, levels, kitLevelList;
     double kitLevel[musicbrew::kBuses] = {};
     int selected = -1;
     bool loading = false;
