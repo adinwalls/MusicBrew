@@ -40,7 +40,9 @@ Rectangle {
     Text { x: 7; y: 2; width: parent.width - 12; elide: Text.ElideRight; text: root.region.name || ""; color: "#ffffff"; font.family: Theme.uiFont; font.pixelSize: 10; font.bold: true }
     Canvas {
         id: wave
-        x: 0; y: 17; width: parent.width; height: parent.height - 19
+        // While an edge is being dragged the picture keeps its place and scale, and the region's edge crops it:
+        // you see exactly what the trim keeps. (Audio brought back by dragging outwards is drawn on letting go.)
+        x: -root.cutL; y: 17; width: Math.max(4, root.len * root.beatW - 2); height: parent.height - 19
         property var peaks: root.region.peaks || []
         property var hits: root.region.hits || []
         onPeaksChanged: requestPaint()
