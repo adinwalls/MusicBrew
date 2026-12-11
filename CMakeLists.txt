@@ -103,9 +103,10 @@ include(GNUInstallDirs)
 install(TARGETS musicbrew RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR})
 install(DIRECTORY resources/kits resources/drummer resources/demo DESTINATION ${CMAKE_INSTALL_DATADIR}/musicbrew)
 install(FILES packaging/musicbrew.desktop DESTINATION ${CMAKE_INSTALL_DATADIR}/applications)
-foreach(size 48 64 128 256 512)
+foreach(size 16 24 32 48 64 128 256 512)
     install(FILES packaging/icons/musicbrew-${size}.png DESTINATION ${CMAKE_INSTALL_DATADIR}/icons/hicolor/${size}x${size}/apps RENAME musicbrew.png)
 endforeach()
+install(FILES packaging/icons/musicbrew.svg DESTINATION ${CMAKE_INSTALL_DATADIR}/icons/hicolor/scalable/apps)
 install(FILES THIRD_PARTY.md packaging/copyright DESTINATION ${CMAKE_INSTALL_DATADIR}/doc/musicbrew)
 
 # Automatic updates (see docs/RELEASING.md): once packaging/updates holds the address updates are published at
