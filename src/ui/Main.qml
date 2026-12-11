@@ -84,7 +84,19 @@ Window {
     SettingsMenu { id: settingsMenu; onAboutAsked: { settingsMenu.close(); aboutScreen.open() } }
     AboutScreen { id: aboutScreen }
     PluginSheet { id: pluginSheet }
-    property bool renaming: false      // a track's name is being typed
+    property var renameBox: null       // the box a track's name is being typed in
+    readonly property bool renaming: renameBox !== null
+    // Enter and Esc end the typing even if the box has lost the keyboard, and so does a click anywhere else.
+    Shortcut { sequences: ["Return", "Enter"]; enabled: win.renaming; onActivated: win.renameBox.done(true) }
+    Shortcut { sequence: "Escape"; enabled: win.renaming; onActivated: win.renameBox.done(false) }
+    MouseArea {
+        anchors.fill: parent; z: 200; visible: win.renaming
+        onPressed: (mouse) => {
+            const p = win.renameBox.mapFromItem(this, mouse.x, mouse.y);
+            if (!win.renameBox.contains(p)) win.renameBox.done(true);
+            mouse.accepted = false;      // the click still does what it would have done
+        }
+    }
     readonly property bool menuOpen: songMenu.visible || settingsMenu.visible || aboutScreen.visible || pluginSheet.visible || renaming     // typing in a menu must not trigger the single-key shortcuts
     // Closing with unsaved changes opens the song menu instead; closing again really quits.
     property bool closeWarned: false
@@ -246,7 +258,7 @@ Window {
                 y: 30 - lanes.contentY; width: parent.width - 1
                 Repeater {
                     model: App.tracks.length      // not the list itself: a header must survive its own fader being dragged
-                    TrackHeader { width: parent.width; index: model.index; track: App.tracks[model.index] || ({}); level: App.trackLevels[model.index] || 0; onRenaming: (on) => win.renaming = on }
+                    TrackHeader { width: parent.width; index: model.index; track: App.tracks[model.index] || ({}); level: App.trackLevels[model.index] || 0; onRenaming: (on) => { if (on) win.renameBox = editor; else if (win.renameBox === editor) win.renameBox = null } }
                 }
             }
             Column {   // empty state and the two ways to get audio in
