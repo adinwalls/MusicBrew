@@ -27,7 +27,7 @@ Rectangle {
     Rectangle {   // colour badge
         id: badge
         x: root.track.double ? 26 : 10; y: 9; width: 26; height: 26; radius: 13
-        color: root.track.kind === "drums" ? Theme.drumRegion : Theme.audioRegion
+        color: Theme.trackColor(App.tracks, root.index)
         border.width: 1; border.color: "#30000000"
         Text { anchors.centerIn: parent; text: (root.track.name || "?").substring(0, 2).toUpperCase(); color: "#ffffff"; font.family: Theme.uiFont; font.pixelSize: 10; font.bold: true }
     }

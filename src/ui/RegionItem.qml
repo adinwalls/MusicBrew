@@ -24,7 +24,7 @@ Rectangle {
     readonly property bool busy: mover.active || leftCut.active || rightCut.active || fadeInDrag.active || fadeOutDrag.active
     z: busy ? 5 : 0
     opacity: mover.active ? 0.8 : 1
-    readonly property color base: kind === "drums" ? Theme.drumRegion : Theme.audioRegion
+    readonly property color base: kind === "drums" ? Theme.drumRegion : Theme.trackColor(App.tracks, trackIndex)
     x: start * beatW + 1 + moveX + cutL
     width: Math.max(4, len * beatW - 2 - cutL + cutR)
     y: 4 + moveY; height: Theme.trackHeight - 8
