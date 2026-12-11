@@ -55,6 +55,8 @@ Other options: `--theme light` or `--theme dark`, `--touch`, `--no-audio`, `--pl
 `--screenshot file.png`, `--quit-after 5000`.
 
 To force a display type: `QT_QPA_PLATFORM=wayland build/musicbrew` or `QT_QPA_PLATFORM=xcb build/musicbrew`.
+On Pop!_OS 24.04 (Qt 6.4) MusicBrew starts through X11 by itself, because Wayland on COSMIC gives an empty,
+flickering window with that Qt. On 26.04 it uses Wayland.
 
 ## Bazzite (Ayaneo and other handhelds)
 
