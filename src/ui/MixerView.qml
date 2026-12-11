@@ -252,6 +252,9 @@ Rectangle {
                     onMoved: (v) => App.spaceReturn = v
                 }
             }
+            // Other people's plugins on the whole mix: after the console and tape, before the master fader.
+            Engraved { text: "PLUGINS" }
+            PluginStrip { target: 1; width: masterCol.width }
         }
         // master fader
         Item {

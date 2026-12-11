@@ -1,6 +1,7 @@
 // MusicBrew - the bridge between the QML interface and the engine.
 #include "../engine/Tempo.hpp"
 #include "../engine/Guess.hpp"
+#include "../plugins/Lv2Host.hpp"
 #include <QCoreApplication>
 #include <QGuiApplication>
 #include <QCursor>
@@ -125,15 +126,21 @@ AppController::AppController(bool startAudio, QObject* parent) : QObject(parent)
             compNow = std::min(comp && comp->enabled.load() ? (double) comp->takeReduction() : 0.0, compNow * 0.85);
             for (auto& tr : session.tracks) if (auto* lv = dynamic_cast<musicbrew::LevelInsert*>(tr.level.get())) lv->collect();
         }
+        idlePlugins();
         emit tick();
     });
     timer.start(33);
+    connect(this, &AppController::selectedTrackChanged, this, [this] {
+        if (!sheet.isEmpty() && sheet.value("target").toInt() == 0) sheet.clear();     // the sheet was about the track that was selected
+        emit pluginsChanged(); emit pluginValuesChanged();
+    });
 }
 
 AppController::~AppController()
 {
     if (loader.joinable()) loader.join();
     output.stop();
+    for (auto& p : shownPlugins) static_cast<musicbrew::Lv2Insert*>(p.get())->closeWindow();
     QDir(autosaveFolder()).removeRecursively();      // a normal close: nothing to recover next time
 }
 
@@ -265,6 +272,183 @@ static std::array<std::shared_ptr<musicbrew::Insert> musicbrew::Track::*, 7> fxS
     return { &musicbrew::Track::level, &musicbrew::Track::tune, &musicbrew::Track::insert, &musicbrew::Track::amp, &musicbrew::Track::eq, &musicbrew::Track::comp, &musicbrew::Track::space };
 }
 
+// ---------------- other people's plugins ----------------
+
+static constexpr int kPlugins = musicbrew::TrackRT::kPlugins;
+static musicbrew::Lv2Insert* asPlugin(const std::shared_ptr<musicbrew::Insert>& p) { return dynamic_cast<musicbrew::Lv2Insert*>(p.get()); }
+
+// What a song keeps of its plugins: which one, whether it is on, and everything it was set to.
+static QJsonArray pluginsToJson(const std::shared_ptr<musicbrew::Insert>* slots)
+{
+    QJsonArray out;
+    for (int i = 0; i < kPlugins; ++i)
+        if (auto* p = asPlugin(slots[i]))
+            out.append(QJsonObject { { "uri", QString::fromStdString(p->info().uri) }, { "name", QString::fromStdString(p->info().name) },
+                                     { "enabled", p->enabled.load() }, { "state", QString::fromStdString(p->saveState()) } });
+    return out;
+}
+
+static void pluginsFromJson(const QJsonArray& saved, std::shared_ptr<musicbrew::Insert>* slots, double sampleRate, QStringList& problems)
+{
+    int at = 0;
+    for (const auto& v : saved)
+    {
+        if (at >= kPlugins) break;
+        const QJsonObject o = v.toObject();
+        std::string error;
+        auto p = musicbrew::Lv2Insert::create(o.value("uri").toString().toStdString(), sampleRate, error);
+        if (!p) { problems << QStringLiteral("the plugin “%1” (is it installed?)").arg(o.value("name").toString(o.value("uri").toString())); continue; }
+        const QString state = o.value("state").toString();
+        if (!state.isEmpty()) p->loadState(state.toStdString());
+        p->enabled.store(o.value("enabled").toBool(true));
+        slots[at++] = p;
+    }
+}
+
+const std::shared_ptr<musicbrew::Insert>* AppController::pluginSlots(int target) const
+{
+    if (target == 1) return session.masterPlugins;
+    if (selected < 0 || selected >= (int) session.tracks.size()) return nullptr;
+    return session.tracks[(size_t) selected].plugins;
+}
+
+QVariantList AppController::pluginList(int target) const
+{
+    QVariantList out;
+    const auto* slots = pluginSlots(target);
+    for (int i = 0; slots && i < kPlugins; ++i)
+        if (auto* p = asPlugin(slots[i]))
+            out.append(QVariantMap { { "slot", i }, { "name", QString::fromStdString(p->info().name) }, { "enabled", p->enabled.load() },
+                                     { "hasWindow", p->info().hasWindow }, { "open", p->windowOpen() } });
+    return out;
+}
+
+void AppController::choosePlugin(int target)
+{
+    const auto* slots = pluginSlots(target);
+    if (!slots) { say(QStringLiteral("Select a track first, then add a plugin to it.")); return; }
+    if (std::all_of(slots, slots + kPlugins, [](const auto& p) { return p != nullptr; })) { say(QStringLiteral("That is four plugins already. Remove one to make room.")); return; }
+    QVariantList list;
+    for (const auto& p : musicbrew::Lv2Insert::available())       // the first call looks through the computer's plugin folders
+        list.append(QVariantMap { { "uri", QString::fromStdString(p.uri) }, { "name", QString::fromStdString(p.name) }, { "maker", QString::fromStdString(p.maker) } });
+    sheet = { { "mode", QStringLiteral("choose") }, { "target", target }, { "list", list },
+              { "onto", target == 1 ? QStringLiteral("the master") : QStringLiteral("“%1”").arg(QString::fromStdString(session.tracks[(size_t) selected].name)) } };
+    emit pluginsChanged();
+}
+
+void AppController::closePluginSheet()
+{
+    if (sheet.isEmpty()) return;
+    sheet.clear();
+    emit pluginsChanged();
+}
+
+void AppController::addPlugin(int target, const QString& uri)
+{
+    auto* slots = pluginSlots(target);
+    if (!slots || taking || exporting) return;
+    int at = 0;
+    while (at < kPlugins && slots[at]) ++at;
+    if (at >= kPlugins) { say(QStringLiteral("That is four plugins already. Remove one to make room.")); return; }
+    std::string error;
+    auto p = musicbrew::Lv2Insert::create(uri.toStdString(), engine.sampleRate(), error);
+    if (!p) { say(QString::fromStdString(error)); return; }
+    remember();
+    slots[at] = p;
+    sheet.clear();
+    sessionChanged();
+    say(QStringLiteral("%1 is on %2.").arg(QString::fromStdString(p->info().name), target == 1 ? QStringLiteral("the master") : QStringLiteral("“%1”").arg(QString::fromStdString(session.tracks[(size_t) selected].name))));
+    showPlugin(target, at);
+}
+
+void AppController::removePlugin(int target, int slot)
+{
+    auto* slots = pluginSlots(target);
+    if (!slots || slot < 0 || slot >= kPlugins || !slots[slot] || taking || exporting) return;
+    remember();
+    if (auto* p = asPlugin(slots[slot])) p->closeWindow();
+    slots[slot].reset();
+    if (sheet.value("mode").toString() == QLatin1String("knobs") && sheet.value("target").toInt() == target && sheet.value("slot").toInt() == slot) sheet.clear();
+    sessionChanged();
+}
+
+void AppController::setPluginEnabled(int target, int slot, bool on)
+{
+    auto* slots = pluginSlots(target);
+    if (!slots || slot < 0 || slot >= kPlugins || !slots[slot]) return;
+    slots[slot]->enabled.store(on);
+    markChanged();
+    emit pluginsChanged();
+}
+
+void AppController::showPlugin(int target, int slot)
+{
+    auto* slots = pluginSlots(target);
+    auto* p = slots && slot >= 0 && slot < kPlugins ? asPlugin(slots[slot]) : nullptr;
+    if (!p) return;
+    const QString name = QString::fromStdString(p->info().name);
+    if (p->info().hasWindow)
+    {
+        std::string error;
+        const QString onto = target == 1 ? QStringLiteral("master") : QString::fromStdString(session.tracks[(size_t) selected].name);
+        if (p->openWindow(QStringLiteral("%1 on %2 - MusicBrew").arg(name, onto).toStdString(), error))
+        {
+            if (std::find(shownPlugins.begin(), shownPlugins.end(), slots[slot]) == shownPlugins.end()) shownPlugins.push_back(slots[slot]);
+            markChanged();      // what is changed in the plugin's own window is saved with the song
+            emit pluginsChanged();
+            return;
+        }
+        say(QString::fromStdString(error));
+    }
+    QVariantList knobs;
+    for (const auto& k : p->knobs())
+        knobs.append(QVariantMap { { "name", QString::fromStdString(k.name) }, { "min", k.min }, { "max", k.max }, { "def", k.def }, { "toggle", k.toggle }, { "whole", k.whole } });
+    if (knobs.isEmpty()) { if (!p->info().hasWindow) say(QStringLiteral("%1 has nothing to set.").arg(name)); return; }
+    sheet = { { "mode", QStringLiteral("knobs") }, { "target", target }, { "slot", slot }, { "name", name }, { "knobs", knobs } };
+    emit pluginsChanged();
+    emit pluginValuesChanged();
+}
+
+QVariantList AppController::pluginValues() const
+{
+    QVariantList out;
+    if (sheet.value("mode").toString() != QLatin1String("knobs")) return out;
+    const auto* slots = pluginSlots(sheet.value("target").toInt());
+    const int slot = sheet.value("slot").toInt();
+    if (auto* p = slots && slot >= 0 && slot < kPlugins ? asPlugin(slots[slot]) : nullptr)
+        for (int i = 0; i < (int) p->knobs().size(); ++i) out.append((double) p->param(i));
+    return out;
+}
+
+void AppController::setPluginKnob(int knob, double value)
+{
+    if (sheet.value("mode").toString() != QLatin1String("knobs")) return;
+    auto* slots = pluginSlots(sheet.value("target").toInt());
+    const int slot = sheet.value("slot").toInt();
+    auto* p = slots && slot >= 0 && slot < kPlugins ? asPlugin(slots[slot]) : nullptr;
+    if (!p || knob < 0 || knob >= (int) p->knobs().size()) return;
+    const auto& k = p->knobs()[(size_t) knob];
+    p->setParam(knob, (float) std::clamp(k.whole || k.toggle ? std::round(value) : value, (double) k.min, (double) k.max));
+    markChanged();
+    emit pluginValuesChanged();     // only the values: the knobs themselves stay as they are while one is dragged
+}
+
+// About 30 times a second: plugin windows need their turn, and one whose plugin has left the song is closed.
+void AppController::idlePlugins()
+{
+    if (shownPlugins.empty()) return;
+    bool changed = false;
+    for (size_t i = shownPlugins.size(); i-- > 0;)
+    {
+        auto* p = static_cast<musicbrew::Lv2Insert*>(shownPlugins[i].get());
+        bool inSong = std::find(std::begin(session.masterPlugins), std::end(session.masterPlugins), shownPlugins[i]) != std::end(session.masterPlugins);
+        for (const auto& t : session.tracks) inSong = inSong || std::find(std::begin(t.plugins), std::end(t.plugins), shownPlugins[i]) != std::end(t.plugins);
+        if (inSong) p->idle(); else p->closeWindow();
+        if (!p->windowOpen()) { shownPlugins.erase(shownPlugins.begin() + (long) i); changed = true; }
+    }
+    if (changed) emit pluginsChanged();
+}
+
 AppController::UndoState AppController::capture() const
 {
     UndoState u;
@@ -285,6 +469,7 @@ AppController::UndoState AppController::capture() const
     u.masterLoud = engine.masterLoud.load();
     u.volume = engine.getVolume(); u.masterTape = engine.masterTape.load(); u.masterDrive = engine.masterDrive.load();
     u.spaceReturn = engine.spaceReturn.load(); u.spacePreset = engine.spacePreset.load(); u.analog = engine.analog.load();
+    for (int i = 0; i < musicbrew::TrackRT::kPlugins; ++i) u.masterPlugins[i] = session.masterPlugins[i];
     return u;
 }
 
@@ -316,6 +501,8 @@ void AppController::restore(const UndoState& u)
     engine.masterLoud.store(u.masterLoud);
     engine.setVolume(u.volume); engine.masterTape.store(u.masterTape); engine.masterDrive.store(u.masterDrive);
     engine.spaceReturn.store(u.spaceReturn); engine.spacePreset.store(u.spacePreset); engine.analog.store(u.analog);
+    for (int i = 0; i < musicbrew::TrackRT::kPlugins; ++i) session.masterPlugins[i] = u.masterPlugins[i];
+    sheet.clear();
     if (selected >= (int) session.tracks.size()) selected = (int) session.tracks.size() - 1;
     trackLevel.assign(session.tracks.size(), 0.0);
     sessionChanged();
@@ -1451,7 +1638,7 @@ void AppController::sessionChanged()
                                        { "pan", (double) t.shared->pan.load() }, { "send", (double) t.shared->send.load() }, { "tape", (double) t.shared->tape.load() },
                                        { "drive", (double) t.shared->drive.load() }, { "drummer", t.groove >= 0 },
                                        { "effect", t.insert ? QString::fromLatin1(t.insert->type()) : QString() },
-                                       { "effects", QString::fromLatin1(t.level ? "LVL " : "") + QString::fromLatin1(t.tune ? "TUNE " : "") + QString::fromLatin1(t.insert ? "VOX " : "") + QString::fromLatin1(t.amp ? "AMP " : "") + QString::fromLatin1(t.eq ? "EQ " : "") + QString::fromLatin1(t.comp ? "COMP " : "") + QString::fromLatin1(t.space ? "SPACE" : "") },
+                                       { "effects", (QString::fromLatin1(t.level ? "LVL " : "") + QString::fromLatin1(t.tune ? "TUNE " : "") + QString::fromLatin1(t.insert ? "VOX " : "") + QString::fromLatin1(t.amp ? "AMP " : "") + QString::fromLatin1(t.eq ? "EQ " : "") + QString::fromLatin1(t.comp ? "COMP " : "") + QString::fromLatin1(t.space ? "SPACE " : "") + QString::fromLatin1(std::any_of(std::begin(t.plugins), std::end(t.plugins), [](const auto& p) { return p != nullptr; }) ? "PLUG" : "")).trimmed() },
                                        { "kitName", t.kit ? QString::fromStdString(t.kit->name) : QString() }, { "kit", kit } });
         laneList.append(QVariant(regions));
     }
@@ -1459,6 +1646,7 @@ void AppController::sessionChanged()
     emit effectChanged();
     emit tracksChanged();
     emit lanesChanged();
+    emit pluginsChanged();
 }
 
 bool AppController::addFile(const QString& path, const QString& kind, double startBeat, int repeatEveryBeats)
@@ -1713,6 +1901,8 @@ void AppController::newSong()
 {
     if (taking) return;
     session.tracks.clear();
+    for (auto& p : session.masterPlugins) p.reset();
+    sheet.clear();
     session.tempo = 120.0; session.gridOffset = 0.0; session.sections.clear();
     session.keyRoot = -1; session.keyMinor = false; session.keyChoices.clear(); emit keyChanged();
     undoStack.clear(); redoStack.clear();
@@ -1858,6 +2048,7 @@ bool AppController::saveTo(const QString& folder, bool recovery)
         if (t.guide)
             for (int i = 0; i < (int) session.tracks.size(); ++i)
                 if (session.tracks[(size_t) i].shared == t.guide) { o["doubleOf"] = i; o["sync"] = t.sync; }
+        if (const QJsonArray plugins = pluginsToJson(t.plugins); !plugins.isEmpty()) o["plugins"] = plugins;
         tracks.append(o);
     }
     QJsonArray savedChoices;
@@ -1867,6 +2058,7 @@ bool AppController::saveTo(const QString& folder, bool recovery)
                              { "mixer", QJsonObject { { "analog", analog() }, { "level", volume() }, { "tape", masterTape() }, { "drive", masterDrive() }, { "loud", masterLoud() }, { "spaceLevel", spaceReturn() },
                                                       { "space", QString::fromUtf8(spacebrew::kPresets[spacePreset()].id) } } } };
     QJsonObject rootOut = root;
+    if (const QJsonArray plugins = pluginsToJson(session.masterPlugins); !plugins.isEmpty()) rootOut["masterPlugins"] = plugins;
     if (!session.sections.empty())
     {
         QJsonArray secs;
@@ -2010,12 +2202,16 @@ void AppController::openSong(const QString& path)
                 }
                 performInto(t);
             }
+            pluginsFromJson(o.value("plugins").toArray(), t.plugins, engine.sampleRate(), problems);
             made.push_back(std::move(t));
         }
         for (size_t i = 0; i < made.size() && i < doubleOf.size(); ++i)      // doubles find their leads again
             if (doubleOf[i] >= 0 && doubleOf[i] < (int) made.size() && doubleOf[i] != (int) i) made[i].guide = made[(size_t) doubleOf[i]].shared;
         engine.setPlaying(false); engine.rewind();
         session.tracks = std::move(made);
+        for (auto& p : session.masterPlugins) p.reset();
+        pluginsFromJson(root.value("masterPlugins").toArray(), session.masterPlugins, engine.sampleRate(), problems);
+        sheet.clear();
         undoStack.clear();
         session.tempo = std::clamp(std::round(root.value("tempo").toDouble(120.0) * 100.0) / 100.0, 40.0, 240.0);
         session.gridOffset = std::clamp(root.value("gridOffset").toDouble(0.0), 0.0, 3.9999);

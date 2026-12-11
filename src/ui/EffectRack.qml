@@ -132,7 +132,12 @@ Rectangle {
                 TapHandler { onTapped: App.addDouble() }
             }
         }
+        PluginStrip {   // other people's plugins on this track, after its own effects
+            target: 0
+            anchors { right: readout.visible ? readout.left : parent.right; rightMargin: readout.visible ? 12 : 0; verticalCenter: parent.verticalCenter }
+        }
         Rectangle {   // what the effect hears and sings
+            id: readout
             visible: root.open === "voxbrew" || root.open === "tunebrew"
             anchors { right: parent.right; verticalCenter: parent.verticalCenter }
             height: Math.round(28 * root.u); width: Math.round(330 * Math.min(root.u, 1.1)); radius: 6; color: Theme.lcd; border.width: 1; border.color: Theme.border

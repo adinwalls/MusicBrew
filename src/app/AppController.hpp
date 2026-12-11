@@ -14,6 +14,7 @@
 #include <QUrl>
 #include <QVariantList>
 #include <functional>
+#include <utility>
 #include <map>
 #include <memory>
 #include <map>
@@ -38,6 +39,12 @@ class AppController : public QObject
     // The rack: every effect a track can have, in the order the sound passes through them:
     // [{type, name, role, about, present, enabled, knobs: [{name, min, max, def, unit, value}]}]
     Q_PROPERTY(QVariantList rack READ rack NOTIFY effectChanged)
+    // Other people's plugins (LV2): up to four on each track and four on the master. A "target" is 0 for the
+    // selected track and 1 for the master.
+    Q_PROPERTY(QVariantList trackPlugins READ trackPlugins NOTIFY pluginsChanged)      // [{slot, name, enabled, hasWindow, open}]
+    Q_PROPERTY(QVariantList masterPlugins READ masterPlugins NOTIFY pluginsChanged)
+    Q_PROPERTY(QVariantMap pluginSheet READ pluginSheet NOTIFY pluginsChanged)         // {} | {mode: "choose", target, onto, list[]} | {mode: "knobs", target, slot, name, knobs[]}
+    Q_PROPERTY(QVariantList pluginValues READ pluginValues NOTIFY pluginValuesChanged) // where the knobs in the sheet stand
     Q_PROPERTY(QVariantMap levelCurve READ levelCurve NOTIFY effectChanged)   // LevelBrew's picture: {seconds, level[], ride[]}
     Q_PROPERTY(QString tuneReadout READ tuneReadout NOTIFY tick)              // the note TuneBrew is pulling to, and how far off it was sung
     Q_PROPERTY(double rideDb READ rideDb NOTIFY tick)                         // what LevelBrew is doing right now
@@ -173,6 +180,10 @@ public:
     bool metronome() const { return engine.getMetronome(); }
     void setMetronome(bool on);
     QVariantList tracks() const { return trackList; }
+    QVariantList trackPlugins() const { return pluginList(0); }
+    QVariantList masterPlugins() const { return pluginList(1); }
+    QVariantMap pluginSheet() const { return sheet; }
+    QVariantList pluginValues() const;
     QVariantList lanes() const { return laneList; }
     QVariantList trackLevels() const { return levels; }
     QString message() const { return msg; }
@@ -255,6 +266,13 @@ public:
     Q_INVOKABLE void setTrackMute(int index, bool on);
     Q_INVOKABLE void setTrackSolo(int index, bool on);
     Q_INVOKABLE void addEffect(const QString& type);
+    Q_INVOKABLE void choosePlugin(int target);                 // opens the list of plugins on this computer
+    Q_INVOKABLE void closePluginSheet();
+    Q_INVOKABLE void addPlugin(int target, const QString& uri);
+    Q_INVOKABLE void removePlugin(int target, int slot);
+    Q_INVOKABLE void setPluginEnabled(int target, int slot, bool on);
+    Q_INVOKABLE void showPlugin(int target, int slot);         // its own window, or its knobs if it has none
+    Q_INVOKABLE void setPluginKnob(int knob, double value);    // a knob in the open sheet
     Q_INVOKABLE void removeEffect(const QString& type);
     Q_INVOKABLE void setEffectEnabled(const QString& type, bool on);
     Q_INVOKABLE void addDouble();                           // a second take under the selected vocal, kept in time with it
@@ -311,6 +329,8 @@ signals:
     void playingChanged();
     void mixerChanged();
     void effectChanged();
+    void pluginsChanged();
+    void pluginValuesChanged();
     void tempoChanged();
     void volumeChanged();
     void metronomeChanged();
@@ -403,8 +423,15 @@ private:
         std::vector<musicbrew::Section> sections;
         double tempo, gridOffset; int keyRoot; bool keyMinor; std::vector<std::pair<int, bool>> keyChoices;
         float volume, masterTape, masterDrive, spaceReturn, masterLoud; int spacePreset; bool analog;
+        std::shared_ptr<musicbrew::Insert> masterPlugins[musicbrew::TrackRT::kPlugins];
     };
     std::vector<UndoState> undoStack, redoStack;
+    const std::shared_ptr<musicbrew::Insert>* pluginSlots(int target) const;
+    std::shared_ptr<musicbrew::Insert>* pluginSlots(int target) { return const_cast<std::shared_ptr<musicbrew::Insert>*>(std::as_const(*this).pluginSlots(target)); }
+    QVariantList pluginList(int target) const;
+    void idlePlugins();
+    QVariantMap sheet;
+    std::vector<std::shared_ptr<musicbrew::Insert>> shownPlugins;      // those with their window open
     UndoState capture() const;
     void restore(const UndoState& u);
     QString lastUndoTag;
