@@ -9,6 +9,7 @@ Rectangle {
     property var track: ({})
     property real level: 0
     signal renaming(bool on)
+    readonly property alias editor: nameEdit      // the box the name is typed in, while it is open
     readonly property bool selected: App.selectedTrack === index
     height: Theme.trackHeight
     gradient: Gradient {
@@ -41,7 +42,7 @@ Rectangle {
         Accessible.name: (root.track.name || "") + ". Double-click to rename."
         TapHandler {
             onTapped: App.selectedTrack = root.index
-            onDoubleTapped: { nameEdit.text = root.track.name || ""; nameEdit.visible = true; nameEdit.forceActiveFocus(); nameEdit.selectAll() }
+            onDoubleTapped: { App.selectedTrack = root.index; nameEdit.text = root.track.name || ""; nameEdit.visible = true; nameEdit.forceActiveFocus(); nameEdit.selectAll() }
         }
     }
     Rectangle {
@@ -58,9 +59,10 @@ Rectangle {
         Accessible.role: Accessible.EditableText; Accessible.name: "Track name"
         function done(keep) {
             if (!visible) return;
+            const hadKeys = activeFocus;
             visible = false;
             if (keep) App.setTrackName(root.index, text);
-            root.forceActiveFocus();
+            if (hadKeys) root.forceActiveFocus();      // not when another name box has just taken the keyboard
         }
         onVisibleChanged: root.renaming(visible)      // the single-key shortcuts wait while a name is typed
         onAccepted: done(true)
