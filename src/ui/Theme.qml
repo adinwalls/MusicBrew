@@ -47,5 +47,17 @@ QtObject {
     readonly property color stripGrain: dark ? "#305a2c14" : "#308a6a3c"
     readonly property color drumRegion: dark ? "#c9773f" : "#E0582A"
     readonly property color audioRegion: dark ? "#3a9a86" : "#3F7FD6"
+    // Audio tracks take these in turn, top to bottom, so neighbours are easy to tell apart. The first is audioRegion.
+    readonly property var audioRegions: dark ? ["#3a9a86", "#7f9c3e", "#b88a34", "#4690b4"] : ["#3F7FD6", "#4c9336", "#8f62b8", "#2a8f9c"]
+    // The colour of track number "index" in "tracks" (App.tracks): copper for a Drummer, the next audio colour for
+    // each audio track, and a double wears its lead's colour.
+    function trackColor(tracks, index) {
+        const t = tracks ? tracks[index] : undefined
+        if (!t) return audioRegion
+        if (t.kind === "drums") return drumRegion
+        let n = -1
+        for (let i = 0; i <= index; ++i) if (tracks[i] && tracks[i].kind !== "drums" && !tracks[i].double) ++n
+        return audioRegions[Math.max(0, n) % audioRegions.length]
+    }
     readonly property color meterOff: dark ? "#33808080" : "#40808080"
 }

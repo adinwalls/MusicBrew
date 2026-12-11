@@ -55,7 +55,7 @@ Rectangle {
                     id: strip
                     readonly property var t: App.tracks[index] || ({ name: "", kind: "audio", effect: "", volume: 0.8, pan: 0, send: 0, tape: 0, drive: 0 })
                     readonly property bool selected: App.selectedTrack === index
-                    readonly property color tint: strip.t.kind === "drums" ? Theme.drumRegion : Theme.audioRegion
+                    readonly property color tint: Theme.trackColor(App.tracks, index)
                     width: root.stripW; height: row.height
                     color: index % 2 ? root.faceAlt : root.face
                     Rectangle { anchors.right: parent.right; width: 1; height: parent.height; color: "#000000"; opacity: 0.35 }

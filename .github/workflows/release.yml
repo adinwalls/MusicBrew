@@ -80,6 +80,9 @@ jobs:
           test -x /usr/bin/musicbrew
           test -d /usr/share/musicbrew/kits/big-rusty && test -f /usr/share/musicbrew/drummer/rock.txt
           QT_QPA_PLATFORM=offscreen musicbrew --no-audio --quit-after 2000
+          # Open a song with tracks on it too, and stop if the interface reports a mistake in its own code.
+          QT_QPA_PLATFORM=offscreen musicbrew --no-audio --demo-stems --quit-after 3000 2>&1 | tee ui.log
+          if grep -E "ReferenceError|TypeError|SyntaxError|is not defined|Cannot assign|Unable to assign" ui.log; then echo "The interface reported errors."; exit 1; fi
 
       - uses: actions/upload-artifact@v4
         with:

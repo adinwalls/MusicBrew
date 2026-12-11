@@ -89,7 +89,7 @@ Rectangle {
     Item {
         id: header
         x: 16; width: parent.width - 32; height: Math.round(40 * root.u)
-        Rectangle { id: dot; anchors.verticalCenter: parent.verticalCenter; width: 8; height: 8; radius: 4; color: Theme.audioRegion }
+        Rectangle { id: dot; anchors.verticalCenter: parent.verticalCenter; width: 8; height: 8; radius: 4; color: Theme.trackColor(App.tracks, App.selectedTrack) }
         Text { id: title; anchors { left: dot.right; leftMargin: 10; verticalCenter: parent.verticalCenter } text: "EFFECTS"; color: Theme.text; font.family: Theme.uiFont; font.pixelSize: 13; font.bold: true; font.letterSpacing: 2 }
         Text { id: trackName; anchors { left: title.right; leftMargin: 14; verticalCenter: parent.verticalCenter } text: root.track ? root.track.name : ""; color: Theme.subText; font.family: Theme.uiFont; font.pixelSize: 12 }
         // Doubles: a vocal gets a button that adds a second take under it; a double shows how tightly it follows its lead.
