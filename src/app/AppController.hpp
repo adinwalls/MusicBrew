@@ -251,6 +251,7 @@ public:
     Q_INVOKABLE void openSong(const QString& path);
     // Goes back to an earlier save of the open song. Unsaved work is saved first, so it becomes a version too: nothing is lost.
     Q_INVOKABLE bool restoreVersion(const QString& file);
+    Q_INVOKABLE void nameVersion(const QString& file, const QString& label);   // a note on a version; empty removes it
     QObject* dropbox() const { return cloud; }
     QStringList inputNames() const;
     int inputIndex() const;

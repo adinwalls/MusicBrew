@@ -63,7 +63,7 @@ Your songs are not touched.
 | **Vocals** | **TuneBrew** tunes a voice with one knob, from gentle to robot. **VoxBrew** adds harmonies in key. **LevelBrew** evens out a take. **Doubles** line a second take up with the lead. |
 | **Guitar** | **AmpBrew**: two small valve amps side by side, a guitar amp and a bass amp, in a tweed cabinet. |
 | **Mixing** | EQ with a de-esser, a compressor, **SpaceBrew** reverb and echo, and an analog-style desk with tape, a tube Drive and a Loud knob on the master. |
-| **Songs** | Finds the tempo and key of a track you drop in. Autosave, with recovery after a crash. Export the mix or every track. Optional Dropbox sync. |
+| **Songs** | Finds the tempo and key of a track you drop in. Autosave, with recovery after a crash. Every save is kept as a version you can go back to. Export the mix or every track. Optional Dropbox sync. |
 
 ![AmpBrew in the effects rack](docs/screenshots/ampbrew.png)
 

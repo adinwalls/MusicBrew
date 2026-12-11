@@ -399,7 +399,14 @@ Click the song name under "MusicBrew" (top left), or press Ctrl+S or Ctrl+O:
 - Type a name and press Enter (or **Save**). After that, Ctrl+S saves straight away. A dot after the name means there are unsaved changes.
 - **Open** lists your saved songs, newest first; click one to open it. **New song** starts again.
 - Anything that would lose work (replacing a song of the same name, opening or starting another song with unsaved
-  changes, closing the window) asks for a second click instead of a dialog.
+  changes) asks for a second click instead of a dialog.
+- **Closing the window** with unsaved changes asks: **Save and close** (a song that has a name is saved under it in
+  one click; a new one asks for a name), **Don't save**, or **Cancel**. An empty or unchanged song just closes.
+- **Versions:** every save also keeps a copy of the song file, and none is ever removed. In the song menu, click
+  **VERSIONS** beside OPEN to list them, newest first. Click one, then click it again, to go back to it. Unsaved work
+  is saved as a version first, and going back never removes the later ones. **Name** on a row gives that version a
+  note, such as "before the bridge rewrite". The copies are small: they live in the song's `Versions/` folder and
+  share the song's audio, which is never deleted while the song exists.
 - Songs live in `~/Music/MusicBrew/`, each a folder `<name>.musicbrew` holding `project.json` and an `Audio/` folder
   with a copy of every audio file the song uses, so a song still opens after the originals move. To back a song up
   or send it to someone, copy that folder. `build/musicbrew path/to/Song.musicbrew` opens one from anywhere.

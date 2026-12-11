@@ -11,11 +11,12 @@ Item {
     z: 100
     property string armed: ""          // which risky action is waiting for a second click
     signal leaveAsked()                // close the program and drop the unsaved changes
+    property string namingFile: ""     // the version whose name is being typed
     property bool showVersions: false  // the list shows the open song's earlier saves instead of the songs
     property bool closing: false       // opened because the window was asked to close with unsaved work
     function open() { nameField.text = App.songName; armed = ""; showVersions = false; visible = true; nameField.forceActiveFocus(); nameField.selectAll() }
     // The name field gives the keyboard back, or Space, X and the other shortcuts would keep typing into it.
-    function close() { nameField.focus = false; visible = false; armed = ""; closing = false; if (parent) parent.forceActiveFocus() }
+    function close() { nameField.focus = false; visible = false; armed = ""; closing = false; namingFile = ""; if (parent) parent.forceActiveFocus() }
     // An action that would lose work asks for a second click instead of a dialog.
     function confirmThen(key, needed, action) { if (!needed || armed === key) { armed = ""; action() } else armed = key }
     function goBack(key, file) { confirmThen(key, true, () => { if (App.restoreVersion(file)) close() }) }
@@ -160,12 +161,38 @@ Item {
                         width: versionList.width; height: Math.round(40 * Theme.unit); radius: Math.min(Theme.radius, 6)
                         color: modelData.current ? Theme.accent : verArea.containsMouse ? (Theme.dark ? "#1affffff" : "#12000000") : "transparent"
                         Accessible.role: Accessible.Button; Accessible.name: "Go back to the version from " + modelData.when
-                        Column {
-                            anchors { left: parent.left; leftMargin: 10; right: parent.right; rightMargin: 10; verticalCenter: parent.verticalCenter }
-                            Text { width: parent.width; elide: Text.ElideRight; text: root.armed === key ? "Go back to this version? Click again." : modelData.when + (modelData.current ? "  ·  open now" : ""); color: modelData.current ? Theme.accentText : Theme.text; font.family: Theme.uiFont; font.pixelSize: 13; font.bold: true }
-                            Text { text: modelData.detail; color: modelData.current ? Theme.accentText : Theme.subText; opacity: 0.8; font.family: Theme.uiFont; font.pixelSize: 10 }
-                        }
+                        readonly property bool naming: root.namingFile === modelData.file
+                        readonly property color ink: modelData.current ? Theme.accentText : Theme.text
                         MouseArea { id: verArea; anchors.fill: parent; hoverEnabled: true; onClicked: root.goBack(key, modelData.file) }
+                        Column {
+                            anchors { left: parent.left; leftMargin: 10; right: noteButton.left; rightMargin: 6; verticalCenter: parent.verticalCenter }
+                            Text {
+                                width: parent.width; elide: Text.ElideRight; visible: !naming
+                                text: root.armed === key ? "Go back to this version? Click again." : (modelData.label.length > 0 ? modelData.label : modelData.when) + (modelData.current ? "  ·  open now" : "")
+                                color: ink; font.family: Theme.uiFont; font.pixelSize: 13; font.bold: true
+                            }
+                            TextInput {      // the note being typed
+                                id: noteField
+                                width: parent.width; visible: naming; clip: true; maximumLength: 60; selectByMouse: true
+                                color: ink; selectionColor: Theme.dark ? "#ffffff" : "#000000"; selectedTextColor: Theme.dark ? "#000000" : "#ffffff"
+                                font.family: Theme.uiFont; font.pixelSize: 13; font.bold: true
+                                Accessible.role: Accessible.EditableText; Accessible.name: "Name for the version from " + modelData.when
+                                onVisibleChanged: if (visible) { text = modelData.label; forceActiveFocus(); selectAll() }
+                                onAccepted: { const f = modelData.file, t = text; root.namingFile = ""; App.nameVersion(f, t) }
+                                Keys.onEscapePressed: root.namingFile = ""
+                                Text { visible: noteField.text.length === 0; text: "Name this version, then Enter"; color: ink; opacity: 0.6; font: noteField.font }
+                            }
+                            Text { text: (modelData.label.length > 0 ? modelData.when + "  ·  " : "") + modelData.detail; color: modelData.current ? Theme.accentText : Theme.subText; opacity: 0.8; font.family: Theme.uiFont; font.pixelSize: 10 }
+                        }
+                        Rectangle {      // give the version a name
+                            id: noteButton
+                            anchors { right: parent.right; rightMargin: 6; verticalCenter: parent.verticalCenter }
+                            width: noteText.width + 14; height: Math.round(24 * Theme.unit); radius: 6
+                            color: noteArea.containsMouse ? (Theme.dark ? "#22ffffff" : "#18000000") : "transparent"; border.width: 1; border.color: modelData.current ? "#55000000" : Theme.border
+                            Accessible.role: Accessible.Button; Accessible.name: "Name the version from " + modelData.when
+                            Text { id: noteText; anchors.centerIn: parent; text: naming ? "Done" : modelData.label.length > 0 ? "Rename" : "Name"; color: ink; font.family: Theme.uiFont; font.pixelSize: 10; font.bold: true }
+                            MouseArea { id: noteArea; anchors.fill: parent; hoverEnabled: true; onClicked: { if (naming) noteField.accepted(); else { root.armed = ""; root.namingFile = modelData.file } } }
+                        }
                     }
                     Text {
                         anchors.centerIn: parent; visible: versionList.count === 0 && root.showVersions

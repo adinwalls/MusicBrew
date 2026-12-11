@@ -2113,6 +2113,22 @@ void AppController::keepVersion(const QDir& song, QByteArray bytes, QDateTime wh
     if (out.open(QIODevice::WriteOnly) && out.write(bytes) == bytes.size()) out.commit();      // a version that fails to write must not fail the save
 }
 
+// The notes people give versions ("before the new bridge") live beside them, in the song's version-names.json.
+static QJsonObject versionNames(const QDir& song) { return QJsonDocument::fromJson(readAll(song.filePath(QStringLiteral("version-names.json")))).object(); }
+
+void AppController::nameVersion(const QString& file, const QString& label)
+{
+    if (name.isEmpty() || QFileInfo(file).fileName() != file) return;
+    const QDir song(QDir(songsFolder()).filePath(name + QStringLiteral(".musicbrew")));
+    if (!QFile::exists(song.filePath(QStringLiteral("Versions/") + file))) return;
+    QJsonObject names = versionNames(song);
+    const QString text = label.simplified().left(60);
+    if (text.isEmpty()) names.remove(file); else names[file] = text;
+    QSaveFile out(song.filePath(QStringLiteral("version-names.json")));
+    if (!out.open(QIODevice::WriteOnly) || out.write(QJsonDocument(names).toJson()) < 0 || !out.commit()) { say(QStringLiteral("Could not keep that name: %1").arg(out.errorString())); return; }
+    emit songChanged();
+}
+
 QVariantList AppController::versions() const
 {
     QVariantList out;
@@ -2121,6 +2137,7 @@ QVariantList AppController::versions() const
     const QByteArray now = readAll(song.filePath(QStringLiteral("project.json")));
     const QDate today = QDate::currentDate();
     const QStringList files = versionFiles(song);
+    const QJsonObject names = versionNames(song);
     // Two versions can hold the same song; the one gone back to is the one that is open, else the newest that matches.
     bool marked = false;
     const bool wentBack = files.contains(restored) && readAll(song.filePath(QStringLiteral("Versions/") + restored)) == now;
@@ -2134,7 +2151,7 @@ QVariantList AppController::versions() const
         const int n = (int) root.value("tracks").toArray().size();
         const bool current = !marked && (wentBack ? file == restored : bytes == now);     // the newest one that matches what is saved now
         marked = marked || current;
-        out.append(QVariantMap { { "file", file }, { "when", day + when.toString(QStringLiteral(", HH:mm:ss")) }, { "current", current },
+        out.append(QVariantMap { { "file", file }, { "when", day + when.toString(QStringLiteral(", HH:mm:ss")) }, { "current", current }, { "label", names.value(file).toString() },
                                  { "detail", QStringLiteral("%1 %2 · %3 BPM").arg(n).arg(n == 1 ? QStringLiteral("track") : QStringLiteral("tracks")).arg(root.value("tempo").toDouble(120.0)) } });
     }
     return out;

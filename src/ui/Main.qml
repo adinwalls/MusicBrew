@@ -98,13 +98,12 @@ Window {
         }
     }
     readonly property bool menuOpen: songMenu.visible || settingsMenu.visible || aboutScreen.visible || pluginSheet.visible || renaming     // typing in a menu must not trigger the single-key shortcuts
-    // Closing with unsaved changes: a named song is saved without asking; a new one asks first (save and close,
-    // don't save, or cancel), and so does a named one if the save fails.
+    // Closing with unsaved changes asks first: save and close, don't save, or cancel. A song that has a name is
+    // saved under it in one click.
     // A song with nothing in it, or nothing changed, just closes.
     property bool leaving: false       // "Don't save" was chosen: let the window go
     onClosing: (close) => {
         if (App.modified && App.tracks.length > 0 && !leaving) {
-            if (App.songName.length > 0 && App.saveSong("")) return      // a song that has a name saves itself on the way out
             close.accepted = false
             settingsMenu.close(); aboutScreen.close()
             songMenu.open(); songMenu.closing = true
