@@ -84,6 +84,14 @@ jobs:
           QT_QPA_PLATFORM=offscreen musicbrew --no-audio --demo-stems --quit-after 3000 2>&1 | tee ui.log
           if grep -E "ReferenceError|TypeError|SyntaxError|is not defined|Cannot assign|Unable to assign" ui.log; then echo "The interface reported errors."; exit 1; fi
 
+      - name: TEMP picture of the track colours
+        if: matrix.pop == '24.04'
+        run: |
+          for t in dark light; do
+            QT_QPA_PLATFORM=offscreen musicbrew --no-audio --demo-stems --theme $t --screenshot shot-$t.png --quit-after 4000 || true
+            echo "SHOT-BEGIN-$t"; base64 -w 0 shot-$t.png; echo; echo "SHOT-END-$t"
+          done
+
       - uses: actions/upload-artifact@v4
         with:
           name: musicbrew-deb-pop-os-${{ matrix.pop }}
