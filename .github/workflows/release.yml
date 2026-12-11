@@ -84,16 +84,6 @@ jobs:
           QT_QPA_PLATFORM=offscreen musicbrew --no-audio --demo-stems --quit-after 3000 2>&1 | tee ui.log
           if grep -E "ReferenceError|TypeError|SyntaxError|is not defined|Cannot assign|Unable to assign" ui.log; then echo "The interface reported errors."; exit 1; fi
 
-      - name: TEMP picture of the track tags
-        if: matrix.pop == '24.04'
-        run: |
-          apt-get install -y curl
-          b=https://raw.githubusercontent.com/MTG/essentia-audio/master/recorded
-          curl -sL -o Guitar1.ogg $b/Guitar-A4-432-1.ogg; curl -sL -o Singing.wav $b/vignesh.wav; curl -sL -o Voice.flac $b/long_voice.flac
-          curl -sL -o Flamenco.flac $b/flamenco.flac; curl -sL -o Piano.wav $b/mozart_c_major_30sec.wav; curl -sL -o Sax.wav $b/359500__mtg__sax-tenor-e-major.wav
-          QT_QPA_PLATFORM=offscreen musicbrew Guitar1.ogg Singing.wav Voice.flac Flamenco.flac Piano.wav Sax.wav --no-audio --theme dark --screenshot shot.png --quit-after 6000 2>&1 | tail -5 || true
-          echo "SHOT-BEGIN"; base64 -w 0 shot.png; echo; echo "SHOT-END"
-
       - uses: actions/upload-artifact@v4
         with:
           name: musicbrew-deb-pop-os-${{ matrix.pop }}
