@@ -2069,12 +2069,90 @@ bool AppController::saveTo(const QString& folder, bool recovery)
         rootOut["sections"] = secs;
     }
     if (recovery) { rootOut["recovery"] = true; rootOut["songName"] = name; rootOut["keptAt"] = QDateTime::currentDateTime().toString(QStringLiteral("d MMM, HH:mm")); }
+    const QByteArray bytes = QJsonDocument(rootOut).toJson();
+    if (!recovery) keepVersion(dir, QByteArray(), QDateTime());      // a song from before versions existed: its last save becomes the first version
     QSaveFile out(dir.filePath(QStringLiteral("project.json")));    // written whole or not at all
-    if (!out.open(QIODevice::WriteOnly) || out.write(QJsonDocument(rootOut).toJson()) < 0 || !out.commit())
+    if (!out.open(QIODevice::WriteOnly) || out.write(bytes) < 0 || !out.commit())
     {
         say(QStringLiteral("Could not write the song: %1").arg(out.errorString()));
         return false;
     }
+    if (!recovery) keepVersion(dir, bytes, QDateTime::currentDateTime());
+    return true;
+}
+
+// Versions: every save also leaves a copy of the song file in Versions/, named by its time, and none is ever
+// removed. The audio is not copied again: a song's Audio folder only ever grows, so every version still finds its takes.
+static QStringList versionFiles(const QDir& song)
+{
+    return QDir(song.filePath(QStringLiteral("Versions"))).entryList({ QStringLiteral("*.json") }, QDir::Files, QDir::Name | QDir::Reversed);
+}
+static QByteArray readAll(const QString& path) { QFile f(path); return f.open(QIODevice::ReadOnly) ? f.readAll() : QByteArray(); }
+
+// With no bytes given: if the song has a save but no versions yet, that save becomes the first version.
+void AppController::keepVersion(const QDir& song, QByteArray bytes, QDateTime when)
+{
+    const QStringList have = versionFiles(song);
+    if (bytes.isEmpty())
+    {
+        const QFileInfo last(song.filePath(QStringLiteral("project.json")));
+        if (!have.isEmpty() || !last.exists()) return;
+        bytes = readAll(last.filePath()); when = last.lastModified();
+        if (bytes.isEmpty()) return;
+    }
+    const QDir dir(song.filePath(QStringLiteral("Versions")));
+    if (!have.isEmpty() && readAll(dir.filePath(have.first())) == bytes) return;      // nothing changed since the last one
+    if (!song.mkpath(QStringLiteral("Versions"))) return;
+    QString file = when.toString(QStringLiteral("yyyy-MM-dd HH.mm.ss"));
+    for (int n = 2; dir.exists(file + QStringLiteral(".json")) || (!have.isEmpty() && file + QStringLiteral(".json") < have.first()); ++n)
+    {
+        if (n > 50) return;
+        file = QDateTime::currentDateTime().toString(QStringLiteral("yyyy-MM-dd HH.mm.ss")) + QStringLiteral(" %1").arg(n);     // always after the newest
+    }
+    QSaveFile out(dir.filePath(file + QStringLiteral(".json")));
+    if (out.open(QIODevice::WriteOnly) && out.write(bytes) == bytes.size()) out.commit();      // a version that fails to write must not fail the save
+}
+
+QVariantList AppController::versions() const
+{
+    QVariantList out;
+    if (name.isEmpty()) return out;
+    const QDir song(QDir(songsFolder()).filePath(name + QStringLiteral(".musicbrew")));
+    const QByteArray now = readAll(song.filePath(QStringLiteral("project.json")));
+    const QDate today = QDate::currentDate();
+    const QStringList files = versionFiles(song);
+    // Two versions can hold the same song; the one gone back to is the one that is open, else the newest that matches.
+    bool marked = false;
+    const bool wentBack = files.contains(restored) && readAll(song.filePath(QStringLiteral("Versions/") + restored)) == now;
+    for (const QString& file : files)
+    {
+        const QByteArray bytes = readAll(song.filePath(QStringLiteral("Versions/") + file));
+        const QJsonObject root = QJsonDocument::fromJson(bytes).object();
+        if (root.value("format").toString() != QLatin1String("MusicBrew song")) continue;
+        const QDateTime when = QDateTime::fromString(file.left(19), QStringLiteral("yyyy-MM-dd HH.mm.ss"));
+        const QString day = when.date() == today ? QStringLiteral("Today") : when.date() == today.addDays(-1) ? QStringLiteral("Yesterday") : when.toString(QStringLiteral("d MMM yyyy"));
+        const int n = (int) root.value("tracks").toArray().size();
+        const bool current = !marked && (wentBack ? file == restored : bytes == now);     // the newest one that matches what is saved now
+        marked = marked || current;
+        out.append(QVariantMap { { "file", file }, { "when", day + when.toString(QStringLiteral(", HH:mm:ss")) }, { "current", current },
+                                 { "detail", QStringLiteral("%1 %2 · %3 BPM").arg(n).arg(n == 1 ? QStringLiteral("track") : QStringLiteral("tracks")).arg(root.value("tempo").toDouble(120.0)) } });
+    }
+    return out;
+}
+
+bool AppController::restoreVersion(const QString& file)
+{
+    if (loading || taking || name.isEmpty()) return false;
+    const QString keep = name;
+    if (dirty && !saveSong()) return false;                     // what is open now becomes a version first
+    const QDir song(QDir(songsFolder()).filePath(keep + QStringLiteral(".musicbrew")));
+    const QByteArray bytes = QFileInfo(file).fileName() == file ? readAll(song.filePath(QStringLiteral("Versions/") + file)) : QByteArray();
+    if (QJsonDocument::fromJson(bytes).object().value("format").toString() != QLatin1String("MusicBrew song")) { say(QStringLiteral("That version could not be read.")); return false; }
+    QSaveFile out(song.filePath(QStringLiteral("project.json")));
+    if (!out.open(QIODevice::WriteOnly) || out.write(bytes) < 0 || !out.commit()) { say(QStringLiteral("Could not go back to that version: %1").arg(out.errorString())); return false; }
+    restored = file;
+    openSong(song.path());
+    emit songsChanged();
     return true;
 }
 

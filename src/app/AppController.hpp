@@ -100,6 +100,7 @@ class AppController : public QObject
     Q_PROPERTY(QObject* dropbox READ dropbox CONSTANT)                    // sign-in, folder and sync status, for the settings page
     Q_PROPERTY(QVariantList songs READ songs NOTIFY songsChanged)       // [{name, path, when}], newest first
     Q_PROPERTY(QString songsFolder READ songsFolder CONSTANT)
+    Q_PROPERTY(QVariantList versions READ versions NOTIFY songChanged)  // every save of the open song: [{file, when, detail, current}], newest first
     // The Drummer editor, for the selected track when it is a Drummer track.
     Q_PROPERTY(bool drummerShown READ drummerShown NOTIFY drummerChanged)
     Q_PROPERTY(QVariantList drummers READ drummers NOTIFY drummerChanged)
@@ -199,6 +200,7 @@ public:
     bool modified() const { return dirty; }
     QVariantList songs() const;
     QString songsFolder() const;
+    QVariantList versions() const;
 
     bool drummerShown() const { return drummerTrack() != nullptr; }
     QVariantList drummers() const;
@@ -247,6 +249,8 @@ public:
     Q_INVOKABLE bool songExists(const QString& name) const;
     Q_INVOKABLE bool deleteSong(const QString& path);       // moves a saved song to the wastebasket
     Q_INVOKABLE void openSong(const QString& path);
+    // Goes back to an earlier save of the open song. Unsaved work is saved first, so it becomes a version too: nothing is lost.
+    Q_INVOKABLE bool restoreVersion(const QString& file);
     QObject* dropbox() const { return cloud; }
     QStringList inputNames() const;
     int inputIndex() const;
@@ -254,6 +258,7 @@ public:
     bool inputListening() const { return listening; }
     void setInputListening(bool on);
     QString version() const { return QStringLiteral(MB_VERSION); }
+    void keepVersion(const class QDir& song, QByteArray bytes, QDateTime when);
     bool saveTo(const QString& folder, bool recovery = false);    // any folder; used by saveSong(), autosave and the tests
     Q_INVOKABLE bool recover();             // opens what autosave kept, if MusicBrew did not close properly last time
     QString autosaveFolder() const;
@@ -382,6 +387,7 @@ private:
     void autosave();
     QString name;
     bool dirty = false;
+    QString restored;            // the version last gone back to
     QString percussionOf(const musicbrew::Track& t) const;                  // regenerates the track's region from its groove and pad
     std::vector<double> trackLevel;
     QString msg;
