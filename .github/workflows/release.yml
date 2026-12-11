@@ -88,7 +88,8 @@ jobs:
         if: matrix.pop == '24.04'
         run: |
           for t in dark light; do
-            QT_QPA_PLATFORM=offscreen musicbrew --no-audio --demo-stems --theme $t --screenshot shot-$t.png --quit-after 4000 || true
+            for n in 1 2 3 4 5 6; do { printf 'RIFF\314\272\006\000WAVEfmt \020\000\000\000\001\000\001\000\104\254\000\000\210\130\001\000\002\000\020\000data\250\272\006\000'; head -c 441000 /dev/urandom; } > Take$n.wav; done
+            QT_QPA_PLATFORM=offscreen musicbrew Take1.wav Take2.wav Take3.wav Take4.wav Take5.wav Take6.wav --no-audio --theme $t --screenshot shot-$t.png --quit-after 5000 || true
             echo "SHOT-BEGIN-$t"; base64 -w 0 shot-$t.png; echo; echo "SHOT-END-$t"
           done
 
