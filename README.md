@@ -1,4 +1,7 @@
-<p align="center"><img src="packaging/icons/musicbrew-128.png" alt="" width="96"></p>
+<p align="center"><picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/brand/musicbrew-logo-on-dark.svg">
+  <img src="docs/brand/musicbrew-logo-on-light.svg" alt="musicbrew" width="360">
+</picture></p>
 
 # MusicBrew
 
