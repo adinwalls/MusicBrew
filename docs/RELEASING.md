@@ -38,6 +38,42 @@ Each release carries every file twice: once with the version in its name, and on
 
 Making a release by hand still works too: a tag like `v0.1.4`, pushed or made on the **Releases** page.
 
+## Automatic updates
+
+Once this is set up, a computer that has MusicBrew gets each new version through Pop!_OS's own updates, the
+same way it gets everything else. Nobody downloads a file again.
+
+How it works: every release, GitHub writes a short signed list ("the newest MusicBrew is 0.1.6, here is the
+file") and publishes it to a small service on Cloudflare (`cloud/`). Each `.deb` tells Pop!_OS that address and
+carries the public half of the signing key, so the computer can check the list is really from us. The packages
+themselves stay on GitHub Releases; the service passes requests for them on.
+
+It needs four things, once. Until all four are there, releases work exactly as before and nothing is announced.
+
+1. **A signing key.** On your own computer:
+   ```bash
+   gpg --quick-generate-key "MusicBrew updates" ed25519 sign never
+   ```
+   ```bash
+   gpg --armor --export "MusicBrew updates" > key.asc
+   ```
+   ```bash
+   gpg --armor --export-secret-keys "MusicBrew updates"
+   ```
+   The first makes the key (leave the passphrase empty: GitHub has to use it unattended). The second writes the
+   public half to `key.asc`. The third prints the private half: add it as a repository secret named
+   `APT_SIGNING_KEY` (**Settings** > **Secrets and variables** > **Actions**). Paste it only there. Keep a copy
+   somewhere safe: if it is lost, computers that already have MusicBrew can no longer update by themselves.
+2. **The public half in the repository**, as `packaging/updates/key.asc`.
+3. **The address**, as one line in `packaging/updates/url`, ending in `/apt`. Either the service's own address
+   (`https://musicbrew.<your name>.workers.dev/apt`) or a name of your own pointed at it in Cloudflare. Choose
+   with care: every installed copy remembers this address.
+4. **Cloudflare's permission to publish**, as two more repository secrets: `CLOUDFLARE_ACCOUNT_ID` (on the
+   Cloudflare dashboard's home page) and `CLOUDFLARE_API_TOKEN` (Cloudflare: **My Profile** > **API Tokens** >
+   **Create Token** > the **Edit Cloudflare Workers** template).
+
+Someone who would rather not get updates deletes `/etc/apt/sources.list.d/musicbrew.sources`.
+
 ## What the build does
 
 `.github/workflows/release.yml`, once on a fresh Ubuntu 26.04 machine and once on 24.04 (what each Pop!_OS is built on;
