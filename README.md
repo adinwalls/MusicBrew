@@ -17,8 +17,9 @@ analog-style desk. Simple enough to start a song in a minute; deep enough to fin
 
 You need a computer running **Pop!_OS 26.04 or 24.04**. Not sure which? Open **Settings** > **System** > **About**.
 
-1. **Download.** Go to [Releases](../../releases/latest) and download the `.deb` file with your Pop!_OS version
-   in its name (for example `musicbrew_0.1.1_pop-os-26.04_amd64.deb`). The other one will refuse to install.
+1. **Download** the file for your version of Pop!_OS (the other one will refuse to install):
+   - [**MusicBrew for Pop!_OS 26.04**](https://github.com/adinwalls/MusicBrew/releases/latest/download/musicbrew_pop-os-26.04_amd64.deb)
+   - [**MusicBrew for Pop!_OS 24.04**](https://github.com/adinwalls/MusicBrew/releases/latest/download/musicbrew_pop-os-24.04_amd64.deb)
 2. **Install.** Open your Downloads folder and double-click the file, then press **Install**.
 3. **Open.** Press the Super key, type **MusicBrew**, and press Enter.
 
@@ -34,7 +35,7 @@ sudo apt install ~/Downloads/musicbrew_*.deb
 ```
 </details>
 
-**To update:** download the newest `.deb` from [Releases](../../releases/latest) and install it the same way.
+**To update:** download again from the same two links above (they always give the newest version) and install it the same way.
 Your songs are not touched.
 
 **To remove:** open Terminal and run `sudo apt remove musicbrew`. Your songs stay in your Music folder.

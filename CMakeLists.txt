@@ -1,6 +1,7 @@
 cmake_minimum_required(VERSION 3.21)
-# The version of a release comes from its tag (the release workflow passes it in); a build from source says 0.1.0.
-set(MB_RELEASE_VERSION "0.1.0" CACHE STRING "The version number this build reports and is packaged as")
+# The version comes from the VERSION file; changing it on main is what makes a release (docs/RELEASING.md).
+file(STRINGS "${CMAKE_CURRENT_SOURCE_DIR}/VERSION" MB_VERSION_FILE LIMIT_COUNT 1)
+set(MB_RELEASE_VERSION "${MB_VERSION_FILE}" CACHE STRING "The version number this build reports and is packaged as")
 project(MusicBrew VERSION ${MB_RELEASE_VERSION} LANGUAGES CXX)
 
 set(CMAKE_CXX_STANDARD 20)

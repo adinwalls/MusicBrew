@@ -1,7 +1,9 @@
 # Builds MusicBrew's .deb for Pop!_OS, once for each version listed under "pop" below
 # (26.04 and 24.04; each is built on the Ubuntu of the same number, which Pop!_OS is made from).
 # A .deb only installs on the version it was built for, so each file carries the version in its name.
-#  - Push a tag like v0.1.0: builds, tests, and publishes a release with the .deb files attached.
+#  - Change the number in the VERSION file on main: builds, tests, and publishes that release with the .deb files
+#    attached. This is the normal way to release (docs/RELEASING.md). A number that was already released does nothing more.
+#  - Push a tag like v0.1.0: the same, for a release made by hand.
 #  - "Run workflow" by hand: builds and tests, and leaves the .deb files on the run's page (no release).
 # The engines are private linked repositories, so the checkout needs the ENGINES_TOKEN secret (docs/RELEASING.md).
 name: Release
@@ -9,6 +11,8 @@ name: Release
 on:
   push:
     tags: ['v*']
+    branches: [main]
+    paths: [VERSION]
   workflow_dispatch:
 
 permissions:
@@ -40,10 +44,21 @@ jobs:
       - name: Work out the version
         id: version
         shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |
-          if [[ "$GITHUB_REF" == refs/tags/v* ]]; then v="${GITHUB_REF_NAME#v}"; else v="0.0.0.$(date +%Y%m%d%H%M)"; fi
-          if ! [[ "$v" =~ ^[0-9]+(\.[0-9]+){1,3}$ ]]; then echo "A release tag must look like v0.1.0 (got $GITHUB_REF_NAME)"; exit 1; fi
-          echo "version=$v" >> "$GITHUB_OUTPUT"
+          # tag: the release this run publishes ("" for a test build). A tag push names it; on main the VERSION file does.
+          tag=""
+          if [[ "$GITHUB_REF" == refs/tags/v* ]]; then v="${GITHUB_REF_NAME#v}"; tag="$GITHUB_REF_NAME"
+          elif [[ "$GITHUB_EVENT_NAME" == push && "$GITHUB_REF" == refs/heads/main ]]; then v="$(tr -d '[:space:]' < VERSION)"; tag="v$v"
+          else v="0.0.0.$(date +%Y%m%d%H%M)"; fi
+          if ! [[ "$v" =~ ^[0-9]+(\.[0-9]+){1,3}$ ]]; then echo "A version must look like 0.1.0 (got $v)"; exit 1; fi
+          # A VERSION that was already released with its files is left alone.
+          if [[ -n "$tag" && "$GITHUB_REF" == refs/heads/main ]]; then
+            n=$(gh release view "$tag" --repo "$GITHUB_REPOSITORY" --json assets --jq '[.assets[] | select(.name | contains("pop-os-${{ matrix.pop }}"))] | length' 2>/dev/null || echo 0)
+            if [[ "$n" -gt 0 ]]; then echo "$tag already has its Pop!_OS ${{ matrix.pop }} files; building without publishing."; tag=""; fi
+          fi
+          echo "version=$v" >> "$GITHUB_OUTPUT"; echo "tag=$tag" >> "$GITHUB_OUTPUT"
 
       - name: Build
         run: |
@@ -72,13 +87,17 @@ jobs:
           path: build/musicbrew_*.deb
 
       - name: Publish the release
-        if: startsWith(github.ref, 'refs/tags/v')
+        if: steps.version.outputs.tag != ''
+        shell: bash
         env:
           GH_TOKEN: ${{ github.token }}
+          TAG: ${{ steps.version.outputs.tag }}
         run: |
-          # A release drafted on the website already exists; a tag pushed from a terminal has none yet.
+          # A release drafted on the website already exists; otherwise this makes it (and its tag, on this commit).
           # Both builds reach this step, so whichever is second finds the release already made.
-          gh release view "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" > /dev/null 2>&1 || \
-            gh release create "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --title "MusicBrew ${{ steps.version.outputs.version }}" --generate-notes || \
-            gh release view "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" > /dev/null
-          gh release upload "$GITHUB_REF_NAME" build/musicbrew_*.deb --repo "$GITHUB_REPOSITORY" --clobber
+          gh release view "$TAG" --repo "$GITHUB_REPOSITORY" > /dev/null 2>&1 || \
+            gh release create "$TAG" --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --title "MusicBrew ${{ steps.version.outputs.version }}" --generate-notes || \
+            gh release view "$TAG" --repo "$GITHUB_REPOSITORY" > /dev/null
+          # The same file again under a name without the version, so the README's download links never change.
+          cp build/musicbrew_*.deb "build/musicbrew_pop-os-${{ matrix.pop }}_amd64.deb"
+          gh release upload "$TAG" build/musicbrew_*.deb --repo "$GITHUB_REPOSITORY" --clobber

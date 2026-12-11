@@ -25,16 +25,18 @@ variable**, name `DROPBOX_APP_KEY`, value the app key from Dropbox's developer s
 
 Releases are numbered like `0.1.0`. The last number goes up for fixes, the middle one for new features.
 
-**From the GitHub website** (no terminal):
+**Change the number in the `VERSION` file** on the `main` branch (it holds one line, for example `0.1.4`) and
+push. That is all: GitHub builds the `.deb` files, makes the release and its tag, and attaches the files.
+On the website: open `VERSION`, press the pencil, change the number, **Commit changes**.
 
-1. Open the repository's **Releases** page > **Draft a new release**.
-2. **Choose a tag**: type the new version with a `v` in front, for example `v0.1.0`, and pick **Create new tag**.
-3. Press **Publish release**.
+About five minutes later the release is out. Progress shows under the **Actions** tab. Nothing happens if the
+number is one that was already released.
 
-**Or from a terminal:** `git tag v0.1.0 && git push origin v0.1.0`
+Each release carries every file twice: once with the version in its name, and once without
+(`musicbrew_pop-os-26.04_amd64.deb`). The README's download links point at the second kind through
+`releases/latest/download/...`, so they always fetch the newest release and never need editing.
 
-About five minutes later the `.deb` appears on that release. Progress shows under the **Actions** tab.
-If you published from the website, the build adds the file to the release you made.
+Making a release by hand still works too: a tag like `v0.1.4`, pushed or made on the **Releases** page.
 
 ## What the build does
 
