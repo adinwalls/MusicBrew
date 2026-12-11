@@ -48,6 +48,7 @@ Item {
                         onTextEdited: root.armed = ""
                         onAccepted: root.save()
                         Keys.onEscapePressed: root.close()
+                        onVisibleChanged: if (!visible) focus = false
                         Text { anchors.verticalCenter: parent.verticalCenter; visible: nameField.text.length === 0; text: "Name this song"; color: Theme.subText; opacity: 0.7; font: nameField.font }
                     }
                 }

@@ -12,7 +12,8 @@ Item {
     signal aboutAsked()
     property bool codeAsked: false         // the browser has been sent to Dropbox; waiting for the code
     function open() { visible = true; App.inputListening = true }
-    function close() { App.inputListening = false; codeField.focus = false; keyField.focus = false; folderField.focus = false; visible = false; if (parent) parent.forceActiveFocus() }
+    // The text boxes must let go of the keyboard, or Space, Delete and the other keys keep typing into a box nobody can see.
+    function close() { App.inputListening = false; codeField.input.focus = false; keyField.input.focus = false; folderField.input.focus = false; visible = false; if (parent) parent.forceActiveFocus() }
     MouseArea { anchors.fill: parent; onClicked: root.close() }
 
     component Heading: Text { color: Theme.label; font.family: Theme.uiFont; font.pixelSize: 11; font.bold: true; font.letterSpacing: 1.8 }
@@ -38,6 +39,7 @@ Item {
             Accessible.role: Accessible.EditableText; Accessible.name: parent.hint
             onAccepted: parent.accepted()
             Keys.onEscapePressed: root.close()
+            onVisibleChanged: if (!visible) focus = false      // a box that is hidden while being typed in gives the keyboard back
             Text { anchors.verticalCenter: parent.verticalCenter; visible: input.text.length === 0; text: parent.parent.hint; color: Theme.subText; opacity: 0.7; font: input.font }
         }
     }
