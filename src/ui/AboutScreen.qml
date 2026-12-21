@@ -59,6 +59,8 @@ Item {
                 Heading { text: "DRUM KITS" }
                 Credit { what: "Muldjord and DRS kits"; who: "Drum samples provided by DrumGizmo.org. MuldjordKit 3.0 by Lars Muldjord; DRSKit 2.1 by Deva and Lars Muldjord with DRSDrums. Creative Commons Attribution 4.0, adapted (mixed down and trimmed) for MusicBrew." }
                 Credit { what: "Big Rusty, Swirly and Unruly kits"; who: "Karoryfer Samples. Public domain (CC0)." }
+                Credit { what: "The Piano"; who: "Salamander Grand Piano V3 by Alexander Holm. Creative Commons Attribution 3.0, adapted (fewer samples, shortened) for MusicBrew." }
+                Credit { what: "The Bass"; who: "Growlybass by Karoryfer Samples. Public domain (CC0)." }
                 Credit { what: "Virtuosity kit, shaker, cabasa and tambourine"; who: "Versilian Studios, Virtuosity Drums. Public domain (CC0)." }
                 Credit { what: "808 kit"; who: "Synthesised for MusicBrew." }
 

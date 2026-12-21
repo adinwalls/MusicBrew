@@ -28,6 +28,7 @@ int main(int argc, char** argv)
                      { "touch", "Start in the touch profile." },
                      { "demo", "Load the demo: a Drummer track playing Big Rusty Drums." },
                      { "demo-stems", "Load four recorded drum stems as audio tracks." },
+                     { "demo-keys", "Load four bars of piano, bass and pad." },
                      { "play", "Start playing straight away." },
                      { "record", "Start a take after this many milliseconds, and stop it one second before quitting (for tests).", "ms" },
                      { "save-to", "Save the song to this folder just before quitting (for tests).", "folder" },
@@ -51,9 +52,10 @@ int main(int argc, char** argv)
     if (engine.rootObjects().isEmpty()) return 1;
 
     // Work that autosave kept from a session that did not close properly comes back, unless something else was asked for.
-    if (cli.positionalArguments().isEmpty() && !cli.isSet("demo") && !cli.isSet("demo-stems")) controller.recover();
+    if (cli.positionalArguments().isEmpty() && !cli.isSet("demo") && !cli.isSet("demo-stems") && !cli.isSet("demo-keys")) controller.recover();
     if (cli.isSet("demo")) controller.loadDemo();
     if (cli.isSet("demo-stems")) controller.loadStemsDemo();
+    if (cli.isSet("demo-keys")) controller.loadKeysDemo();
     QList<QUrl> files;
     for (const QString& f : cli.positionalArguments())
     {

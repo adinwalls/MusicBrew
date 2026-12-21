@@ -76,6 +76,7 @@ AppController::AppController(bool startAudio, QObject* parent) : QObject(parent)
     }
     sessionChanged();
     dirty = false;
+    midi.start([this](int note, int velocity) { noteIn(note, velocity); });
     output.setInputTarget(s.value("audio/input").toString().toStdString());
     if (startAudio) output.start(48000, 256);
 
@@ -110,6 +111,22 @@ AppController::AppController(bool startAudio, QObject* parent) : QObject(parent)
             }
         // Recording: drain what the input has captured; when the engine stops, turn it into a region.
         inLevel = std::max((double) engine.takeInputPeak(), inLevel * 0.82);
+        if (midi.changes() != midiSeen) { midiSeen = midi.changes(); emit midiChanged(); }      // a keyboard was plugged in or pulled out
+        {
+            std::lock_guard<std::mutex> hold(liveLock);
+            if (heldChanged)
+            {
+                heldChanged = false; heldList.clear();
+                for (int n = 0; n < 128; ++n) if (heldNow[n]) heldList.append(n);
+                QMetaObject::invokeMethod(this, &AppController::heldNotesChanged, Qt::QueuedConnection);
+            }
+        }
+        if (noteTaking)
+        {
+            if (wasCountingIn && !engine.isCountingIn()) countInEnded = std::chrono::steady_clock::now();
+            wasCountingIn = engine.isCountingIn();
+            if (engine.isPlaying()) takeEndBeat = std::max(takeEndBeat, engine.positionBeats());
+        }
         if (taking)
         {
             float l[8192], r[8192];
@@ -144,6 +161,7 @@ AppController::AppController(bool startAudio, QObject* parent) : QObject(parent)
 AppController::~AppController()
 {
     if (loader.joinable()) loader.join();
+    midi.stop();
     output.stop();
     for (auto& p : shownPlugins) static_cast<musicbrew::Lv2Insert*>(p.get())->closeWindow();
     QDir(autosaveFolder()).removeRecursively();      // a normal close: nothing to recover next time
@@ -183,6 +201,20 @@ void AppController::record()
     if (exporting) return;
     if (!output.running()) { say(QStringLiteral("Recording needs the audio to be running.")); return; }
     if (engine.isPlaying()) setPlaying(false);
+    if (instrumentTrack())        // an instrument track records the notes that are played, not sound
+    {
+        takeTrack = selected;
+        takeL.clear(); takeR.clear();
+        taking = true;
+        { std::lock_guard<std::mutex> hold(liveLock); played.clear(); noteTaking = true; }
+        wasCountingIn = true; countInEnded = std::chrono::steady_clock::now();
+        engine.punchFrom.store(-1); engine.punchTo.store(-1);
+        returnBeat = engine.positionBeats(); takeEndBeat = returnBeat;
+        engine.startRecording(4);
+        wasPlaying = true; emit playingChanged();
+        say(QStringLiteral("Count-in… then play “%1”. Press Space or the record button to stop.").arg(QString::fromStdString(session.tracks[(size_t) takeTrack].name)));
+        return;
+    }
     // Record onto the selected track if it is an audio track, otherwise onto a new one.
     if (selected < 0 || selected >= (int) session.tracks.size() || session.tracks[(size_t) selected].groove >= 0 || session.tracks[(size_t) selected].kit)
         addAudioTrack();
@@ -216,6 +248,7 @@ void AppController::finishTake()
     float l[8192], r[8192];
     for (size_t n; (n = engine.readCaptured(l, r, 8192)) > 0;) { takeL.insert(takeL.end(), l, l + n); takeR.insert(takeR.end(), r, r + n); }
     updateInput();
+    if (noteTaking) { takeL.clear(); takeR.clear(); finishNotes(); return; }
     int64_t start = engine.recordStart();
     const int64_t punchFrom = engine.punchFrom.exchange(-1), punchTo = engine.punchTo.exchange(-1);
     // What was played along to left the speakers late and came back through the input later still:
@@ -752,13 +785,30 @@ double AppController::snapMove(double start, double deltaBeats, double pixelsPer
 void AppController::moveRegion(int track, int index, double startBeat, int toTrack)
 {
     if (taking || exporting || track < 0 || track >= (int) session.tracks.size()) return;
+    if (session.tracks[(size_t) track].synth)      // a clip of notes: in time, or onto another instrument track
+    {
+        auto& notes = session.tracks[(size_t) track].noteRegions;
+        if (index < 0 || index >= (int) notes.size()) return;
+        remember();
+        musicbrew::NoteRegion r = notes[(size_t) index];
+        r.startBeat = std::max(0.0, startBeat);
+        if (toTrack != track && toTrack >= 0 && toTrack < (int) session.tracks.size() && session.tracks[(size_t) toTrack].synth)
+        {
+            notes.erase(notes.begin() + index);
+            session.tracks[(size_t) toTrack].noteRegions.push_back(r);
+            setSelectedTrack(toTrack);
+        }
+        else notes[(size_t) index] = r;
+        sessionChanged();
+        return;
+    }
     auto& from = session.tracks[(size_t) track].regions;
     if (index < 0 || index >= (int) from.size()) return;
     remember();
     musicbrew::Region r = from[(size_t) index];
     r.startBeat = std::max(0.0, startBeat);
     const bool other = toTrack != track && toTrack >= 0 && toTrack < (int) session.tracks.size()
-                       && session.tracks[(size_t) toTrack].groove < 0 && !session.tracks[(size_t) toTrack].kit;
+                       && session.tracks[(size_t) toTrack].groove < 0 && !session.tracks[(size_t) toTrack].kit && !session.tracks[(size_t) toTrack].synth;
     if (other)
     {
         from.erase(from.begin() + index);
@@ -773,6 +823,18 @@ void AppController::moveRegion(int track, int index, double startBeat, int toTra
 void AppController::trimRegion(int track, int index, double startBeat, double endBeat)
 {
     if (taking || exporting || track < 0 || track >= (int) session.tracks.size()) return;
+    if (session.tracks[(size_t) track].synth)      // the notes stay where they are in the song; the clip's edges decide which are played
+    {
+        auto& notes = session.tracks[(size_t) track].noteRegions;
+        if (index < 0 || index >= (int) notes.size()) return;
+        remember();
+        auto& r = notes[(size_t) index];
+        const double a = std::max(0.0, startBeat), b = std::max(a + 0.25, endBeat);
+        for (auto& n : r.notes) n.beat -= a - r.startBeat;
+        r.startBeat = a; r.lengthBeats = b - a;
+        sessionChanged();
+        return;
+    }
     auto& list = session.tracks[(size_t) track].regions;
     if (index < 0 || index >= (int) list.size()) return;
     remember();
@@ -925,6 +987,33 @@ void AppController::splitAtPlayhead(int track, int index)
     auto& list = session.tracks[(size_t) track].regions;
     const double spb = engine.sampleRate() * 60.0 / session.tempo;
     const double beat = returnBeat >= 0.0 && !engine.isPlaying() ? returnBeat : engine.positionBeats();
+    if (session.tracks[(size_t) track].synth)
+    {
+        auto& notes = session.tracks[(size_t) track].noteRegions;
+        std::vector<musicbrew::NoteRegion> cutUp;
+        bool cutAny = false;
+        for (int i = 0; i < (int) notes.size(); ++i)
+        {
+            const musicbrew::NoteRegion& r = notes[(size_t) i];
+            const double into = beat - r.startBeat;
+            if ((index >= 0 && i != index) || into < 0.05 || into > r.lengthBeats - 0.05) { cutUp.push_back(r); continue; }
+            if (!cutAny) { remember(); cutAny = true; }
+            musicbrew::NoteRegion left = r, right = r;
+            left.lengthBeats = into; left.notes.clear();
+            right.startBeat = beat; right.lengthBeats = r.lengthBeats - into; right.notes.clear();
+            for (const auto& n : r.notes)        // a note belongs to the piece it starts in; one held across the cut stops there
+            {
+                if (n.beat < into) { left.notes.push_back(n); left.notes.back().length = std::min(n.length, into - n.beat); }
+                else { right.notes.push_back(n); right.notes.back().beat -= into; }
+            }
+            cutUp.push_back(left); cutUp.push_back(right);
+        }
+        if (!cutAny) { say(QStringLiteral("Put the playhead on a clip (click the ruler), select its track, then split.")); return; }
+        notes = std::move(cutUp);
+        sessionChanged();
+        say(QStringLiteral("Split at the playhead. Ctrl+Z joins it again."));
+        return;
+    }
     const int64_t cut = (int64_t) std::llround(beat * spb), least = (int64_t) (0.02 * engine.sampleRate());
     std::vector<musicbrew::Region> made;
     bool any = false;
@@ -964,6 +1053,15 @@ void AppController::setRegionFade(int track, int index, double inBeats, double o
 void AppController::removeRegion(int track, int index)
 {
     if (taking || exporting || track < 0 || track >= (int) session.tracks.size()) return;
+    if (auto& notes = session.tracks[(size_t) track].noteRegions; session.tracks[(size_t) track].synth)
+    {
+        if (index < 0 || index >= (int) notes.size()) return;
+        remember();
+        notes.erase(notes.begin() + index);
+        sessionChanged();
+        say(QStringLiteral("Clip removed. Ctrl+Z brings it back."));
+        return;
+    }
     auto& list = session.tracks[(size_t) track].regions;
     if (index < 0 || index >= (int) list.size()) return;
     remember();
@@ -975,8 +1073,17 @@ void AppController::removeRegion(int track, int index)
 void AppController::copyRegion(int track, int index, bool cut)
 {
     if (taking || exporting || track < 0 || track >= (int) session.tracks.size()) return;
+    if (auto& notes = session.tracks[(size_t) track].noteRegions; session.tracks[(size_t) track].synth)
+    {
+        if (index < 0 || index >= (int) notes.size()) { say(QStringLiteral("Click a clip first, then copy it.")); return; }
+        copiedNotes = notes[(size_t) index]; notesCopied = true; copied = {};
+        if (cut) { remember(); notes.erase(notes.begin() + index); sessionChanged(); }
+        say(QStringLiteral("%1 “%2”. Click the ruler where it should go, select an instrument track, and press Ctrl+V.").arg(cut ? QStringLiteral("Cut") : QStringLiteral("Copied"), QString::fromStdString(copiedNotes.name)));
+        return;
+    }
     auto& list = session.tracks[(size_t) track].regions;
     if (index < 0 || index >= (int) list.size()) { say(QStringLiteral("Click a clip first, then copy it.")); return; }
+    notesCopied = false;
     copied = list[(size_t) index];
     copiedFrom = session.tracks[(size_t) track].shared;
     const QString clipName = QString::fromStdString(copied.clip->name);
@@ -993,8 +1100,22 @@ void AppController::copyRegion(int track, int index, bool cut)
 void AppController::pasteRegion()
 {
     if (taking || exporting) return;
+    if (notesCopied)
+    {
+        int onto = instrumentTrack() ? selected : -1;
+        for (int i = 0; onto < 0 && i < (int) session.tracks.size(); ++i) if (session.tracks[(size_t) i].synth) onto = i;
+        if (onto < 0) { say(QStringLiteral("Select an instrument track to paste onto.")); return; }
+        remember();
+        musicbrew::NoteRegion r = copiedNotes;
+        r.startBeat = std::max(0.0, editBeat());
+        session.tracks[(size_t) onto].noteRegions.push_back(r);
+        setSelectedTrack(onto);
+        sessionChanged();
+        say(QStringLiteral("Pasted “%1” onto “%2”.").arg(QString::fromStdString(r.name), QString::fromStdString(session.tracks[(size_t) onto].name)));
+        return;
+    }
     if (!copied.clip) { say(QStringLiteral("Nothing to paste. Click a clip and press Ctrl+C first.")); return; }
-    auto audio = [this](int i) { return i >= 0 && i < (int) session.tracks.size() && session.tracks[(size_t) i].groove < 0 && !session.tracks[(size_t) i].kit; };
+    auto audio = [this](int i) { return i >= 0 && i < (int) session.tracks.size() && session.tracks[(size_t) i].groove < 0 && !session.tracks[(size_t) i].kit && !session.tracks[(size_t) i].synth; };
     int to = audio(selected) ? selected : -1;
     if (to < 0) for (int i = 0; i < (int) session.tracks.size(); ++i) if (audio(i) && session.tracks[(size_t) i].shared == copiedFrom.lock()) to = i;
     if (to < 0) { say(QStringLiteral("Select an audio track to paste onto.")); return; }
@@ -1708,6 +1829,19 @@ void AppController::sessionChanged()
                                          { "fadeInBeats", r.fadeIn * session.tempo / 60.0 }, { "fadeOutBeats", r.fadeOut * session.tempo / 60.0 },
                                          { "beforeBeats", (double) r.offset / spb }, { "afterBeats", (double) ((int64_t) r.clip->frames() - r.offset - r.frames()) / spb } });
         }
+        for (const auto& r : t.noteRegions)
+        {
+            QVariantList notes;      // flat: beat, length, pitch, velocity, ...
+            int lo = 127, hi = 0;
+            for (const auto& n : r.notes)
+            {
+                if (n.beat < -1e-6 || n.beat >= r.lengthBeats - 1e-6) continue;
+                notes.append(n.beat); notes.append(std::min(n.length, r.lengthBeats - n.beat)); notes.append(n.pitch); notes.append((double) n.velocity);
+                lo = std::min(lo, n.pitch); hi = std::max(hi, n.pitch);
+            }
+            regions.append(QVariantMap { { "startBeat", r.startBeat }, { "lengthBeats", r.lengthBeats }, { "name", QString::fromStdString(r.name) }, { "midi", true },
+                                         { "notes", notes }, { "low", lo }, { "high", hi }, { "beforeBeats", 100000.0 }, { "afterBeats", 100000.0 } });
+        }
         QVariantList kit;
         for (size_t ri = 0; ri < t.drumRegions.size(); ++ri)
         {
@@ -1729,13 +1863,14 @@ void AppController::sessionChanged()
                                        { "solo", t.shared->solo.load() }, { "colour", std::max(0, colour) }, { "monitor", t.shared->monitor.load() },
                                        { "double", t.guide != nullptr }, { "audio", !t.regions.empty() }, { "followsTempo", !t.regions.empty() && std::all_of(t.regions.begin(), t.regions.end(), [](const musicbrew::Region& r) { return r.follows; }) }, { "sync", t.sync }, { "lead", leadNameOf(t) },
                                        { "pan", (double) t.shared->pan.load() }, { "send", (double) t.shared->send.load() }, { "tape", (double) t.shared->tape.load() },
-                                       { "drive", (double) t.shared->drive.load() }, { "drummer", t.groove >= 0 },
+                                       { "drive", (double) t.shared->drive.load() }, { "drummer", t.groove >= 0 }, { "instrument", QString::fromStdString(t.instrumentId) },
                                        { "effect", t.insert ? QString::fromLatin1(t.insert->type()) : QString() },
                                        { "effects", (QString::fromLatin1(t.level ? "LVL " : "") + QString::fromLatin1(t.tune ? "TUNE " : "") + QString::fromLatin1(t.insert ? "VOX " : "") + QString::fromLatin1(t.amp ? "AMP " : "") + QString::fromLatin1(t.eq ? "EQ " : "") + QString::fromLatin1(t.comp ? "COMP " : "") + QString::fromLatin1(t.space ? "SPACE " : "") + QString::fromLatin1(std::any_of(std::begin(t.plugins), std::end(t.plugins), [](const auto& p) { return p != nullptr; }) ? "PLUG" : "")).trimmed() },
                                        { "kitName", t.kit ? QString::fromStdString(t.kit->name) : QString() }, { "kit", kit } });
         laneList.append(QVariant(regions));
     }
     if (selected >= (int) session.tracks.size()) { selected = (int) session.tracks.size() - 1; emit selectedTrackChanged(); emit drummerChanged(); }
+    updateLive();
     emit effectChanged();
     emit tracksChanged();
     emit lanesChanged();
@@ -1783,6 +1918,7 @@ void AppController::setSelectedTrack(int index)
     index = std::clamp(index, -1, (int) session.tracks.size() - 1);
     if (index == selected) return;
     selected = index;
+    updateLive();
     emit selectedTrackChanged();
     emit drummerChanged();
     emit effectChanged();
@@ -2123,6 +2259,17 @@ bool AppController::saveTo(const QString& folder, bool recovery)
             simple(t.space.get(), musicbrew::SpaceInsert::kKnobs, musicbrew::SpaceInsert::pCount);
             if (!fx.isEmpty()) o["effects"] = fx;
         }
+        if (t.synth)
+        {
+            QJsonArray clips;
+            for (const auto& r : t.noteRegions)
+            {
+                QJsonArray notes;
+                for (const auto& n : r.notes) notes.append(QJsonArray { n.beat, n.length, n.pitch, (double) n.velocity });
+                clips.append(QJsonObject { { "name", QString::fromStdString(r.name) }, { "startBeat", r.startBeat }, { "lengthBeats", r.lengthBeats }, { "notes", notes } });
+            }
+            o["instrument"] = QJsonObject { { "sound", QString::fromStdString(t.instrumentId) }, { "clips", clips } };
+        }
         if (t.groove >= 0 && library && t.drums)
         {
             QJsonArray kitLevels, kitMutes;
@@ -2372,6 +2519,28 @@ void AppController::openSong(const QString& path)
                     if (params.contains(QLatin1String(voxbrew::kSpecs[i].symbol))) v->setParam(i, (float) params.value(QLatin1String(voxbrew::kSpecs[i].symbol)).toDouble());
                 v->enabled.store(e.value("enabled").toBool(true));
                 t.insert = v;
+            }
+            if (o.contains("instrument"))
+            {
+                const QJsonObject in = o.value("instrument").toObject();
+                const QString sound = in.value("sound").toString(QStringLiteral("piano"));
+                t.instrument = instrumentFor(sound);
+                if (!t.instrument) { problems << QStringLiteral("the instrument of “%1”").arg(QString::fromStdString(t.name)); continue; }
+                t.kind = "instrument"; t.instrumentId = sound.toStdString(); t.synth = std::make_shared<musicbrew::InstrumentShared>();
+                for (const auto& cv : in.value("clips").toArray())
+                {
+                    const QJsonObject c = cv.toObject();
+                    musicbrew::NoteRegion r;
+                    r.name = c.value("name").toString().toStdString();
+                    r.startBeat = std::max(0.0, c.value("startBeat").toDouble()); r.lengthBeats = std::max(0.25, c.value("lengthBeats").toDouble(4.0));
+                    for (const auto& nv : c.value("notes").toArray())
+                    {
+                        const QJsonArray n = nv.toArray();
+                        if (n.size() < 4) continue;
+                        r.notes.push_back({ n[0].toDouble(), std::max(0.01, n[1].toDouble()), std::clamp(n[2].toInt(60), 0, 127), (float) std::clamp(n[3].toDouble(0.8), 0.0, 1.0) });
+                    }
+                    t.noteRegions.push_back(std::move(r));
+                }
             }
             if (o.contains("drummer"))
             {
@@ -2810,6 +2979,183 @@ void AppController::loadStemsDemo()
         say(QStringLiteral("Demo loaded: four drum tracks at 110 BPM. These are imported files, so they keep their speed if the tempo changes."));
     }
     sessionChanged();
+}
+
+// ---------------- instrument tracks ----------------
+
+static const char* const kInstrumentIds[] = { "piano", "bass", "pad" };
+static const char* const kInstrumentNames[] = { "Piano", "Bass", "Pad" };
+static constexpr int kInstrumentCount = 3;
+QStringList AppController::instrumentNames() const { QStringList out; for (const char* n : kInstrumentNames) out << QLatin1String(n); return out; }
+
+std::shared_ptr<const musicbrew::Instrument> AppController::instrumentFor(const QString& id)
+{
+    if (auto it = instruments.find(id); it != instruments.end()) return it->second;
+    std::shared_ptr<const musicbrew::Instrument> made;
+    if (id == QLatin1String("pad")) made = musicbrew::Instrument::makePad();
+    else if (id == QLatin1String("piano") || id == QLatin1String("bass"))
+    {
+        std::string error;
+        made = musicbrew::Instrument::load(sharedFolder("instruments", MB_INSTRUMENTS_DIR).filePath(id).toStdString(), engine.sampleRate(), error);
+        if (!made) say(QStringLiteral("Could not load the %1: %2").arg(id, QString::fromStdString(error)));
+    }
+    if (made) instruments[id] = made;
+    return made;
+}
+
+musicbrew::Track* AppController::instrumentTrack()
+{
+    if (selected < 0 || selected >= (int) session.tracks.size()) return nullptr;
+    auto& t = session.tracks[(size_t) selected];
+    return t.synth && t.instrument ? &t : nullptr;
+}
+
+int AppController::instrument() const
+{
+    const auto* t = instrumentTrack();
+    for (int i = 0; t && i < kInstrumentCount; ++i) if (t->instrumentId == kInstrumentIds[i]) return i;
+    return -1;
+}
+
+void AppController::addInstrument(const QString& id)
+{
+    if (taking || session.tracks.size() >= 32) return;
+    int which = 0;
+    for (int i = 0; i < kInstrumentCount; ++i) if (id == QLatin1String(kInstrumentIds[i])) which = i;
+    auto sound = instrumentFor(QLatin1String(kInstrumentIds[which]));
+    if (!sound) return;
+    remember();
+    musicbrew::Track t;
+    t.name = kInstrumentNames[which]; t.kind = "instrument";
+    t.instrument = sound; t.instrumentId = kInstrumentIds[which]; t.synth = std::make_shared<musicbrew::InstrumentShared>();
+    t.shared->send.store(which == 1 ? 0.0f : 0.3f);       // a bass stays dry
+    session.tracks.push_back(std::move(t));
+    sessionChanged();
+    setSelectedTrack((int) session.tracks.size() - 1);
+    say(midi.keyboards().empty() ? QStringLiteral("%1 added. Click the keys below to play it; a MIDI keyboard is picked up as soon as it is plugged in. R records what you play.").arg(QLatin1String(kInstrumentNames[which]))
+                                 : QStringLiteral("%1 added. Play it from your keyboard; R records what you play.").arg(QLatin1String(kInstrumentNames[which])));
+}
+
+void AppController::setInstrument(int index)
+{
+    auto* t = instrumentTrack();
+    if (!t || taking || index < 0 || index >= kInstrumentCount || index == instrument()) return;
+    auto sound = instrumentFor(QLatin1String(kInstrumentIds[index]));
+    if (!sound) return;
+    remember();
+    for (const char* n : kInstrumentNames) if (t->name == n) { t->name = kInstrumentNames[index]; break; }      // the name follows, unless it was changed by hand
+    for (auto& r : t->noteRegions) for (const char* n : kInstrumentNames) if (r.name == n) { r.name = kInstrumentNames[index]; break; }
+    t->instrument = sound; t->instrumentId = kInstrumentIds[index];
+    sessionChanged();
+}
+
+QString AppController::midiStatus() const
+{
+    if (!midi.running()) return QStringLiteral("MIDI is not available on this computer. Click the keys to play.");
+    const auto names = midi.keyboards();
+    if (names.empty()) return QStringLiteral("No MIDI keyboard found. Plug one in, or click the keys.");
+    QStringList list;
+    for (const auto& n : names) list << QString::fromStdString(n);
+    return QStringLiteral("Playing from ") + list.join(QStringLiteral(", "));
+}
+
+// The keyboard plays the selected track. Keys still held when the selection moves are let go on the track they were played on.
+void AppController::updateLive()
+{
+    auto* t = instrumentTrack();
+    std::shared_ptr<musicbrew::InstrumentShared> now = t ? t->synth : nullptr;
+    std::lock_guard<std::mutex> hold(liveLock);
+    if (now == liveSynth) return;
+    if (liveSynth)
+    {
+        for (int n = 0; n < 128; ++n) if (heldNow[n]) liveSynth->push((uint8_t) n, 0);
+        liveSynth->push(255, 0);
+    }
+    for (bool& h : heldNow) h = false;
+    heldChanged = true;
+    liveSynth = std::move(now);
+}
+
+// A key pressed or let go, on a MIDI keyboard (its own thread) or on the screen.
+void AppController::noteIn(int note, int velocity)
+{
+    std::lock_guard<std::mutex> hold(liveLock);
+    if (!liveSynth) return;
+    liveSynth->push((uint8_t) note, (uint8_t) velocity);
+    if (note < 128) { heldNow[note] = velocity > 0; heldChanged = true; }
+    if (noteTaking) played.push_back({ engine.positionBeats(), note, velocity, engine.isCountingIn(), std::chrono::steady_clock::now() });
+}
+
+void AppController::playNote(int pitch, double velocity)
+{
+    if (pitch < 0 || pitch > 127) return;
+    noteIn(pitch, velocity <= 0.0 ? 0 : std::clamp((int) std::lround(velocity * 127.0), 1, 127));
+}
+
+// Turns what was played during the take into a clip of notes.
+void AppController::finishNotes()
+{
+    std::vector<Played> events;
+    { std::lock_guard<std::mutex> hold(liveLock); noteTaking = false; events.swap(played); }
+    const int64_t start = engine.recordStart();
+    if (start < 0 || takeTrack < 0 || takeTrack >= (int) session.tracks.size() || !session.tracks[(size_t) takeTrack].synth) { say(QStringLiteral("Nothing was recorded.")); return; }
+    const double startBeat = (double) start / engine.samplesPerBeat();
+    // A key is pressed to what is heard, and that left the engine a moment earlier.
+    const double late = output.outputLatency() * session.tempo / 60.0;
+    const double endBeat = std::max(startBeat + 0.25, takeEndBeat - late);
+    musicbrew::NoteRegion clip;
+    clip.name = session.tracks[(size_t) takeTrack].name;
+    clip.startBeat = startBeat;
+    std::vector<musicbrew::PlayedKey> keys;
+    for (const auto& e : events)
+    {
+        if (e.countingIn)       // played during the count-in: a first note that came a touch early still counts, the rest was warming up
+        {
+            if (e.velocity > 0 && e.note < 128 && std::chrono::duration<double>(countInEnded - e.at).count() > 0.2) continue;
+            keys.push_back({ 0.0, e.note, e.velocity });
+        }
+        else keys.push_back({ e.beat - late - startBeat, e.note, e.velocity });
+    }
+    clip.notes = musicbrew::notesFromKeys(keys, endBeat - startBeat);
+    if (clip.notes.empty()) { say(QStringLiteral("Nothing was played.")); return; }
+    clip.lengthBeats = std::max(1.0, std::ceil(endBeat - startBeat - 1e-6));
+    remember();
+    session.tracks[(size_t) takeTrack].noteRegions.push_back(clip);
+    const int count = (int) session.tracks[(size_t) takeTrack].noteRegions.back().notes.size();
+    sessionChanged();
+    say(QStringLiteral("Recorded %1 %2 onto “%3”. Ctrl+Z undoes it.").arg(count).arg(count == 1 ? QStringLiteral("note") : QStringLiteral("notes"), QString::fromStdString(clip.name)));
+}
+
+// A short song for trying the instruments: four bars of piano chords over a bass line and a pad.
+void AppController::loadKeysDemo()
+{
+    session.tracks.clear();
+    const int chords[4][3] = { { 57, 60, 64 }, { 53, 57, 60 }, { 48, 52, 55 }, { 55, 59, 62 } };      // A minor, F, C, G
+    const int roots[4] = { 33, 29, 36, 31 };
+    for (int which = 0; which < kInstrumentCount; ++which)
+    {
+        auto sound = instrumentFor(QLatin1String(kInstrumentIds[which]));
+        if (!sound) continue;
+        musicbrew::Track t;
+        t.name = kInstrumentNames[which]; t.kind = "instrument";
+        t.instrument = sound; t.instrumentId = kInstrumentIds[which]; t.synth = std::make_shared<musicbrew::InstrumentShared>();
+        t.shared->send.store(which == 1 ? 0.0f : 0.3f);
+        musicbrew::NoteRegion r;
+        r.name = t.name; r.startBeat = 0.0; r.lengthBeats = 16.0;
+        for (int bar = 0; bar < 4; ++bar)
+        {
+            if (which == 0) for (int beat = 0; beat < 4; ++beat) for (int k = 0; k < 3; ++k) r.notes.push_back({ bar * 4.0 + beat, 0.9, chords[bar][k], beat == 0 ? 0.8f : 0.55f });
+            if (which == 1) for (int half = 0; half < 8; ++half) r.notes.push_back({ bar * 4.0 + half * 0.5, 0.45, roots[bar] + (half == 7 ? 7 : 0), half % 2 == 0 ? 0.8f : 0.6f });
+            if (which == 2) for (int k = 0; k < 3; ++k) r.notes.push_back({ bar * 4.0, 4.0, chords[bar][k] + 12, 0.6f });
+        }
+        t.noteRegions.push_back(std::move(r));
+        session.tracks.push_back(std::move(t));
+    }
+    session.tempo = 96.0;
+    engine.setMetronome(false);
+    emit tempoChanged(); emit metronomeChanged();
+    sessionChanged();
+    setSelectedTrack(0);
 }
 
 void AppController::removeTrack(int index)

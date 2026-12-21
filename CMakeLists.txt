@@ -20,6 +20,7 @@ pkg_check_modules(PIPEWIRE REQUIRED IMPORTED_TARGET libpipewire-0.3)
 pkg_check_modules(SNDFILE REQUIRED IMPORTED_TARGET sndfile)
 pkg_check_modules(SAMPLERATE REQUIRED IMPORTED_TARGET samplerate)
 pkg_check_modules(LILV REQUIRED IMPORTED_TARGET lilv-0)        # finds and loads other people's LV2 plugins
+pkg_check_modules(ALSA REQUIRED IMPORTED_TARGET alsa)          # MIDI keyboards (the ALSA sequencer)
 pkg_check_modules(X11 REQUIRED IMPORTED_TARGET x11)            # a plugin's own window
 
 qt_standard_project_setup()
@@ -42,16 +43,18 @@ set_target_properties(mbdsp PROPERTIES AUTOMOC OFF POSITION_INDEPENDENT_CODE ON)
 qt_add_executable(musicbrew
     src/app/main.cpp
     src/app/AppController.cpp src/app/AppController.hpp
+    src/audio/MidiInput.cpp src/audio/MidiInput.hpp
     src/app/Dropbox.cpp src/app/Dropbox.hpp
     src/plugins/Lv2Host.cpp src/plugins/Lv2Host.hpp
     src/audio/PipeWireOutput.cpp src/audio/PipeWireOutput.hpp
     src/engine/AudioClip.cpp src/engine/AudioClip.hpp
     src/engine/DrumKit.cpp src/engine/DrumKit.hpp
     src/engine/Drummer.cpp src/engine/Drummer.hpp
+    src/engine/Instrument.cpp src/engine/Instrument.hpp
     src/engine/Engine.hpp src/engine/Session.hpp)
 
 set(MB_QML Main.qml Theme.qml SideStrip.qml RoundButton.qml RecordButton.qml Knob.qml LevelMeter.qml Segment.qml
-    TrackHeader.qml SmallToggle.qml RegionItem.qml PillButton.qml DrummerEditor.qml SongMenu.qml SettingsMenu.qml AboutScreen.qml MixerView.qml Fader.qml VuMeter.qml TapeReels.qml MiniKnob.qml DriveTube.qml EffectRack.qml PluginStrip.qml PluginSheet.qml)
+    TrackHeader.qml SmallToggle.qml RegionItem.qml InstrumentPanel.qml PillButton.qml DrummerEditor.qml SongMenu.qml SettingsMenu.qml AboutScreen.qml MixerView.qml Fader.qml VuMeter.qml TapeReels.qml MiniKnob.qml DriveTube.qml EffectRack.qml PluginStrip.qml PluginSheet.qml)
 set(MB_QML_FILES "")
 foreach(f ${MB_QML})
     set_source_files_properties(src/ui/${f} PROPERTIES QT_RESOURCE_ALIAS ${f})
@@ -81,11 +84,11 @@ qt_add_qml_module(musicbrew
 
 target_compile_definitions(musicbrew PRIVATE MB_VERSION="${PROJECT_VERSION}")
 target_compile_definitions(musicbrew PRIVATE MB_DROPBOX_APP_KEY="${MB_DROPBOX_APP_KEY}")
-target_link_libraries(musicbrew PRIVATE mbdsp Qt6::Core Qt6::Gui Qt6::Qml Qt6::Quick Qt6::Network PkgConfig::PIPEWIRE PkgConfig::SNDFILE PkgConfig::SAMPLERATE PkgConfig::LILV PkgConfig::X11 ${CMAKE_DL_LIBS})
-target_compile_definitions(musicbrew PRIVATE MB_DEMO_DIR="${CMAKE_SOURCE_DIR}/resources/demo" MB_KITS_DIR="${CMAKE_SOURCE_DIR}/resources/kits" MB_DRUMMER_DIR="${CMAKE_SOURCE_DIR}/resources/drummer")
+target_link_libraries(musicbrew PRIVATE mbdsp Qt6::Core Qt6::Gui Qt6::Qml Qt6::Quick Qt6::Network PkgConfig::PIPEWIRE PkgConfig::SNDFILE PkgConfig::SAMPLERATE PkgConfig::LILV PkgConfig::ALSA PkgConfig::X11 ${CMAKE_DL_LIBS})
+target_compile_definitions(musicbrew PRIVATE MB_DEMO_DIR="${CMAKE_SOURCE_DIR}/resources/demo" MB_KITS_DIR="${CMAKE_SOURCE_DIR}/resources/kits" MB_DRUMMER_DIR="${CMAKE_SOURCE_DIR}/resources/drummer" MB_INSTRUMENTS_DIR="${CMAKE_SOURCE_DIR}/resources/instruments")
 
 # Headless engine test (no Qt, no audio device).
-add_executable(engine-test tests/engine_test.cpp src/engine/AudioClip.cpp src/engine/DrumKit.cpp src/engine/Drummer.cpp)
+add_executable(engine-test tests/engine_test.cpp src/engine/AudioClip.cpp src/engine/DrumKit.cpp src/engine/Drummer.cpp src/engine/Instrument.cpp)
 target_compile_definitions(engine-test PRIVATE MB_SOURCE_DIR="${CMAKE_SOURCE_DIR}")
 target_link_libraries(engine-test PRIVATE mbdsp PkgConfig::SNDFILE PkgConfig::SAMPLERATE pthread)
 enable_testing()
@@ -101,7 +104,7 @@ add_test(NAME dropbox COMMAND ${CMAKE_SOURCE_DIR}/tests/dropbox_test.sh ${CMAKE_
 # "cmake --install" lays the program out the way Linux expects; "cpack" in the build folder wraps that into a .deb.
 include(GNUInstallDirs)
 install(TARGETS musicbrew RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR})
-install(DIRECTORY resources/kits resources/drummer resources/demo DESTINATION ${CMAKE_INSTALL_DATADIR}/musicbrew)
+install(DIRECTORY resources/kits resources/drummer resources/demo resources/instruments DESTINATION ${CMAKE_INSTALL_DATADIR}/musicbrew)
 install(FILES packaging/musicbrew.desktop DESTINATION ${CMAKE_INSTALL_DATADIR}/applications)
 foreach(size 16 24 32 48 64 128 256 512)
     install(FILES packaging/icons/musicbrew-${size}.png DESTINATION ${CMAKE_INSTALL_DATADIR}/icons/hicolor/${size}x${size}/apps RENAME musicbrew.png)

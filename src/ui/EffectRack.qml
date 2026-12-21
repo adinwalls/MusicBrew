@@ -95,7 +95,7 @@ Rectangle {
         // Doubles: a vocal gets a button that adds a second take under it; a double shows how tightly it follows its lead.
         Rectangle {
             id: addDoubleButton
-            visible: !!root.track && !root.track.double
+            visible: !!root.track && !root.track.double && !root.track.instrument
             anchors { left: trackName.right; leftMargin: 18; verticalCenter: parent.verticalCenter }
             height: Math.round(24 * root.u); width: addDoubleText.width + 22; radius: 6; color: "transparent"; border.width: 1; border.color: Theme.border
             Accessible.role: Accessible.Button; Accessible.name: "Add a double of this track"

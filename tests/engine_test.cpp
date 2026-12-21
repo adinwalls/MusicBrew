@@ -1115,6 +1115,125 @@ int main()
         }
     }
 
+    {   // ---- instruments: the right pitch for every key, notes that end when the key is let go, the pad ----
+        using namespace musicbrew;
+        const double sr = 48000.0;
+        auto hzOf = [&](const std::vector<float>& x, double from, double to, double near)
+        {
+            // the pitch within half an octave of `near`, from how well the sound matches itself one period later
+            const long a = (long) (from * sr), n = (long) ((to - from) * sr);
+            auto match = [&](int l) { double sum = 0.0; for (long i = 0; i + l < n; ++i) sum += x[(size_t) (a + i)] * x[(size_t) (a + i + l)]; return sum / (double) (n - l); };
+            double best = -1e30; int lag = 0;
+            for (int l = (int) (sr / (near * 1.41)); l <= (int) (sr / (near / 1.41)); ++l) { const double m = match(l); if (m > best) { best = m; lag = l; } }
+            const double y0 = match(lag - 1), y2 = match(lag + 1), bend = y0 - 2.0 * best + y2;
+            return sr / ((double) lag + (bend < 0.0 ? 0.5 * (y0 - y2) / bend : 0.0));
+        };
+        auto play = [&](const Instrument& inst, int note, float velocity, double held, double total, std::vector<float>& l, std::vector<float>& r)
+        {
+            InstrumentShared sh;
+            l.assign((size_t) (total * sr), 0.0f); r.assign(l.size(), 0.0f);
+            sh.noteOn(inst, note, velocity, 0, (int64_t) (held * sr), false);
+            for (size_t at = 0; at < l.size(); at += 256) sh.render(inst, l.data() + at, r.data() + at, (int) std::min<size_t>(256, l.size() - at), sr);
+        };
+        auto rms = [&](const std::vector<float>& x, double from, double to) { double e = 0.0; const long a = (long) (from * sr), b = (long) (to * sr); for (long i = a; i < b; ++i) e += x[(size_t) i] * x[(size_t) i]; return std::sqrt(e / (double) (b - a)); };
+        std::string error;
+        std::vector<float> l, r;
+        for (const char* which : { "piano", "bass" })
+        {
+            const auto inst = Instrument::load(std::string(MB_SOURCE_DIR) + "/resources/instruments/" + which, sr, error);
+            check(inst != nullptr, (std::string(which) + " loads").c_str());
+            if (!inst) { std::printf("      %s\n", error.c_str()); continue; }
+            int wrong = 0, tried = 0; bool finite = true;
+            const int lo = std::string(which) == "bass" ? 28 : 36, hi = std::string(which) == "bass" ? 60 : 84;
+            for (int note = lo; note <= hi; ++note)
+            {
+                play(*inst, note, 0.5f, 1.0, 1.2, l, r);      // played softly: a hard-plucked bass string really does start sharp
+                for (float v : l) finite = finite && std::isfinite(v);
+                const double want = 440.0 * std::pow(2.0, (note - 69) / 12.0), got = hzOf(l, 0.4, 0.95, want);
+                const double cents = 1200.0 * std::log2(got / want);
+                ++tried; if (std::abs(cents) > 30.0) { ++wrong; if (wrong <= 4) std::printf("      %s note %d: %.1f Hz, wanted %.1f (%.0f cents)\n", which, note, got, want, cents); }
+            }
+            check(finite, (std::string(which) + ": every key gives finite sound").c_str());
+            check(wrong == 0 && tried > 20, (std::string(which) + ": every key plays its own pitch, whichever sample it is made from").c_str());
+            play(*inst, 48, 0.8f, 0.5, 2.0, l, r);
+            const double held = rms(l, 0.2, 0.45), after = rms(l, 1.5, 1.9);
+            std::printf("      %s: held %.4f, a second after letting go %.6f\n", which, held, after);
+            check(held > 0.005 && after < held * 0.01, (std::string(which) + ": the note dies away when the key is let go").c_str());
+            play(*inst, 48, 0.3f, 1.0, 1.0, l, r); const double soft = rms(l, 0.05, 0.6);
+            play(*inst, 48, 0.61f, 1.0, 1.0, l, r); const double below = rms(l, 0.05, 0.6);
+            play(*inst, 48, 0.63f, 1.0, 1.0, l, r); const double above = rms(l, 0.05, 0.6);
+            play(*inst, 48, 1.0f, 1.0, 1.0, l, r); const double hard = rms(l, 0.05, 0.6);
+            std::printf("      %s loudness: soft %.4f, either side of the layer change %.4f / %.4f, hard %.4f\n", which, soft, below, above, hard);
+            check(hard > soft * 3.0, (std::string(which) + ": hitting harder is louder").c_str());
+            check(std::abs(20.0 * std::log10(above / below)) < 2.5, (std::string(which) + ": no jump in loudness where the hard samples take over").c_str());
+        }
+        const auto pad = Instrument::makePad();
+        play(*pad, 57, 0.8f, 2.0, 5.0, l, r);
+        bool finite = true; float peak = 0.0f; for (float v : l) { finite = finite && std::isfinite(v); peak = std::max(peak, std::fabs(v)); }
+        const double hz = hzOf(l, 1.0, 1.8, 220.0);
+        std::printf("      pad: %.1f Hz (want 220), swell %.4f -> %.4f, tail %.6f, peak %.2f\n", hz, rms(l, 0.0, 0.05), rms(l, 1.0, 1.5), rms(l, 4.5, 5.0), peak);
+        check(finite && peak < 1.0f, "the pad stays finite and below full scale on one note");
+        check(std::abs(1200.0 * std::log2(hz / 220.0)) < 25.0, "the pad plays the right pitch");
+        check(rms(l, 0.0, 0.05) < 0.3 * rms(l, 1.0, 1.5), "the pad swells in");
+        check(rms(l, 4.5, 5.0) < 0.01 * rms(l, 1.0, 1.5), "the pad dies away after the key is let go");
+        check(std::abs(rms(l, 1.0, 1.5) - rms(r, 1.0, 1.5)) < 0.3 * rms(l, 1.0, 1.5) && rms(l, 1.0, 1.5) > 0.0, "the pad is spread across both sides");
+        {   // live notes: a key held from the keyboard rings until it is let go; the pedal keeps it ringing
+            const auto inst = Instrument::load(std::string(MB_SOURCE_DIR) + "/resources/instruments/piano", sr, error);
+            InstrumentShared sh; std::vector<float> bl(256), br(256);
+            auto run = [&](double seconds) { double e = 0.0; long count = 0; for (long i = 0; i < (long) (seconds * sr); i += 256) { std::fill(bl.begin(), bl.end(), 0.0f); std::fill(br.begin(), br.end(), 0.0f); sh.takeLive(*inst); sh.render(*inst, bl.data(), br.data(), 256, sr); for (float v : bl) { e += v * v; ++count; } } return std::sqrt(e / (double) count); };
+            sh.push(60, 100); const double on = run(0.5);
+            sh.push(60, 0); run(1.5); const double off = run(0.2);
+            sh.push(255, 1); sh.push(60, 100); run(0.3); sh.push(60, 0); run(1.0); const double pedalled = run(0.2);
+            sh.push(255, 0); run(1.5); const double pedalUp = run(0.2);
+            std::printf("      live: held %.4f, let go %.6f, let go with the pedal down %.4f, pedal up %.6f\n", on, off, pedalled, pedalUp);
+            check(on > 0.005 && off < on * 0.01, "a key played live sounds, and stops when let go");
+            check(pedalled > on * 0.05 && pedalUp < on * 0.01, "the sustain pedal keeps notes ringing until it comes up");
+        }
+
+        // ---- a take played on the keys becomes notes ----
+        {
+            using musicbrew::PlayedKey;
+            auto notes = musicbrew::notesFromKeys({ { 0.0, 60, 100 }, { 1.0, 60, 0 }, { 1.0, 64, 50 }, { 1.5, 64, 90 }, { 2.0, 64, 0 }, { 3.0, 67, 80 } }, 4.0);
+            check(notes.size() == 4, "four key presses make four notes");
+            if (notes.size() == 4)
+            {
+                check(notes[0].pitch == 60 && std::abs(notes[0].beat) < 1e-9 && std::abs(notes[0].length - 1.0) < 1e-9, "a note lasts from the key going down to it coming up");
+                check(std::abs(notes[0].velocity - 100.0f / 127.0f) < 1e-6f, "how hard the key was hit is kept");
+                check(std::abs(notes[1].length - 0.5) < 1e-9 && std::abs(notes[2].beat - 1.5) < 1e-9, "a key struck again ends its earlier note there");
+                check(notes[3].pitch == 67 && std::abs(notes[3].length - 1.0) < 1e-9, "a key still held when the take stops ends with it");
+            }
+            notes = musicbrew::notesFromKeys({ { 0.0, 255, 1 }, { 0.5, 60, 100 }, { 1.0, 60, 0 }, { 1.5, 62, 100 }, { 3.0, 255, 0 }, { 3.5, 62, 0 } }, 4.0);
+            check(notes.size() == 2 && std::abs(notes[0].length - 2.5) < 1e-9, "a key let go with the pedal down lasts until the pedal comes up");
+            check(notes.size() == 2 && std::abs(notes[1].length - 2.0) < 1e-9, "a key still held when the pedal comes up lasts until it is let go");
+        }
+
+        // ---- notes written on a track play in the song, in time with the tempo ----
+        {
+            musicbrew::Session song;
+            song.tempo = 120.0;
+            musicbrew::Track t;
+            t.kind = "instrument"; t.instrument = musicbrew::Instrument::makePad(); t.synth = std::make_shared<musicbrew::InstrumentShared>();
+            musicbrew::NoteRegion r;
+            r.startBeat = 4.0; r.lengthBeats = 4.0;
+            r.notes = { { 0.0, 1.0, 60, 0.8f }, { 2.0, 4.0, 64, 0.8f }, { 6.0, 1.0, 67, 0.8f }, { -1.0, 1.0, 55, 0.8f } };
+            t.noteRegions.push_back(r);
+            song.tracks.push_back(t);
+            std::unique_ptr<musicbrew::Snapshot> snap(song.makeSnapshot(sr));
+            const auto& made = snap->tracks[0].notes;
+            check(made.size() == 2, "only the notes inside a clip's edges are played");
+            if (made.size() == 2)
+            {
+                check(made[0].start == (int64_t) (4.0 * 0.5 * sr) && made[0].length == (int64_t) (0.5 * sr), "a note starts and ends on its beats");
+                check(made[1].start == (int64_t) (6.0 * 0.5 * sr) && made[1].length == (int64_t) (2.0 * 0.5 * sr), "a note running past the end of its clip stops there");
+            }
+            song.tempo = 60.0;
+            std::unique_ptr<musicbrew::Snapshot> slow(song.makeSnapshot(sr));
+            check(slow->tracks[0].notes.size() == 2 && slow->tracks[0].notes[0].start == (int64_t) (4.0 * sr), "notes follow the tempo");
+            song.tracks[0].noteRegions[0].startBeat = 100.0;
+            check(song.lengthBeats(sr) >= 104.0, "the song is as long as its last notes");
+        }
+    }
+
     std::printf(failures ? "%d FAILED\n" : "all passed\n", failures);
     return failures ? 1 : 0;
 }

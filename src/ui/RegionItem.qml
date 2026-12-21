@@ -13,7 +13,8 @@ Rectangle {
     property int regionIndex: -1
     property bool selected: false
     signal picked()
-    readonly property bool editable: !!region.audio
+    readonly property bool editable: !!region.audio || !!region.midi
+    readonly property bool fades: !!region.audio
     readonly property real beatW: barWidth / 4
     readonly property real start: region.startBeat || 0
     readonly property real len: region.lengthBeats || 0
@@ -45,6 +46,8 @@ Rectangle {
         x: -root.cutL; y: 17; width: Math.max(4, root.len * root.beatW - 2); height: parent.height - 19
         property var peaks: root.region.peaks || []
         property var hits: root.region.hits || []
+        property var notes: root.region.notes || []
+        onNotesChanged: requestPaint()
         onPeaksChanged: requestPaint()
         onHitsChanged: requestPaint()
         onWidthChanged: requestPaint()
@@ -52,6 +55,15 @@ Rectangle {
         onPaint: {
             var c = getContext("2d"), n = peaks.length, mid = height / 2;
             c.clearRect(0, 0, width, height);
+            if (root.region.midi) {      // each note a bar: higher notes higher up, harder ones brighter
+                var low = root.region.low, high = Math.max(root.region.high, low + 11), span = high - low + 1, beats = root.region.lengthBeats || 1;
+                var nh = Math.max(2, Math.min(6, height / span));
+                for (var q = 0; q + 3 < notes.length; q += 4) {
+                    c.fillStyle = "rgba(255,255,255," + (0.45 + 0.5 * notes[q + 3]).toFixed(2) + ")";
+                    c.fillRect(notes[q] / beats * width, (high - notes[q + 2]) / span * (height - nh), Math.max(2, notes[q + 1] / beats * width - 1), nh);
+                }
+                return;
+            }
             if (hits.length > 0) {
                 var rowOf = [5, 4, 2, 3, 1, 0], rows = 6, rh = height / rows, len = root.region.lengthBeats || 1;
                 for (var k = 0; k + 2 < hits.length; k += 3) {
@@ -139,7 +151,7 @@ Rectangle {
     readonly property real fadeOutW: fadeOutDrag.active ? fadeOutDrag.live : (region.fadeOutBeats || 0) * beatW
     Canvas {      // the fades drawn as shaded corners
         id: fadeView
-        visible: root.editable && (root.fadeInW > 0.5 || root.fadeOutW > 0.5)
+        visible: root.fades && (root.fadeInW > 0.5 || root.fadeOutW > 0.5)
         y: 17; width: parent.width; height: parent.height - 19
         property real a: root.fadeInW
         property real b: root.fadeOutW
@@ -156,7 +168,7 @@ Rectangle {
     component FadeHandle: Rectangle {
         width: 11; height: 11; radius: 2; y: 18
         color: "#ffffff"; opacity: handleHover.hovered || parent.busy ? 0.95 : 0.55; border.width: 1; border.color: "#60000000"
-        visible: root.editable && root.width > 40
+        visible: root.fades && root.width > 40
         HoverHandler { id: handleHover; cursorShape: Qt.SizeHorCursor }
     }
     FadeHandle {
@@ -196,7 +208,7 @@ Rectangle {
 
     // ---- takes: when more than one take was recorded over this stretch, step through them ----
     Rectangle {
-        visible: root.editable && (root.region.takes || 1) > 1 && root.width > 70
+        visible: root.fades && (root.region.takes || 1) > 1 && root.width > 70
         anchors { right: parent.right; rightMargin: 16 } y: 1; height: 14; width: takeRow.width + 8; radius: 4; color: "#55000000"
         Row {
             id: takeRow; anchors.centerIn: parent; spacing: 4

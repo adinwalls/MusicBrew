@@ -42,6 +42,57 @@ struct DrumRegion
     double startBeat = 0.0, lengthBeats = 16.0;
 };
 
+// A played note. Its place and length are in beats, so it keeps time with the song whatever the tempo.
+struct Note
+{
+    double beat = 0.0, length = 0.5;    // beat: from the start of its region
+    int pitch = 60;                     // MIDI: 60 is middle C
+    float velocity = 0.8f;              // how hard it was played, 0..1
+};
+
+// A stretch of an instrument track: the notes played in it. Notes outside the stretch are kept but not played,
+// so trimming a region back out brings them back.
+struct NoteRegion
+{
+    std::string name;
+    double startBeat = 0.0, lengthBeats = 4.0;
+    std::vector<Note> notes;
+};
+
+// A key going down or up while a take was being recorded (note 255: the sustain pedal), in beats from the take's start.
+struct PlayedKey { double beat = 0.0; int note = 60; int velocity = 0; };
+
+// Turns the keys played during a take into notes. The pedal is written into the notes themselves: a key let go
+// while it is down lasts until it comes up. Whatever is still held at the end stops there.
+inline std::vector<Note> notesFromKeys(const std::vector<PlayedKey>& keys, double lengthBeats)
+{
+    std::vector<Note> out;
+    struct Open { double beat = 0.0; float velocity = 0.0f; bool on = false, letGo = false; };
+    Open open[128];
+    bool pedal = false;
+    auto close = [&](int n, double at) {
+        if (!open[n].on) return;
+        open[n].on = false;
+        out.push_back({ open[n].beat, std::max(0.05, at - open[n].beat), n, open[n].velocity });
+    };
+    for (const auto& k : keys)
+    {
+        const double at = std::clamp(k.beat, 0.0, lengthBeats);
+        if (k.note == 255)
+        {
+            pedal = k.velocity > 0;
+            if (!pedal) for (int n = 0; n < 128; ++n) if (open[n].on && open[n].letGo) close(n, at);
+        }
+        else if (k.note < 0 || k.note > 127) continue;
+        else if (k.velocity > 0) { close(k.note, at); open[k.note].beat = at; open[k.note].velocity = (float) std::min(k.velocity, 127) / 127.0f; open[k.note].on = true; open[k.note].letGo = false; }
+        else if (pedal) open[k.note].letGo = true;
+        else close(k.note, at);
+    }
+    for (int n = 0; n < 128; ++n) close(n, lengthBeats);
+    std::stable_sort(out.begin(), out.end(), [](const Note& a, const Note& b) { return a.beat < b.beat; });
+    return out;
+}
+
 // A part of the song (verse, chorus...). It runs from its first bar to the next section's, or the song's end.
 struct Section
 {
@@ -52,7 +103,7 @@ struct Section
 struct Track
 {
     std::string name;
-    std::string kind = "audio";               // "audio" or "drums": picks the region colour
+    std::string kind = "audio";               // "audio", "drums" or "instrument"
     // What the sound on the track seems to be ("Guitar", "Bass", "Vocal", "Keys", "Synth", "Drums"; empty: not known),
     // guessed from the audio unless the person chose it themselves.
     std::string sounds;
@@ -68,6 +119,11 @@ struct Track
     std::string kitId;                // which kit ("big-rusty", "808"), for saving
     std::shared_ptr<DrumShared> drums;
     std::vector<DrumRegion> drumRegions;
+    // Instrument tracks: the sound, the notes sounding on it, and the notes written on it.
+    std::shared_ptr<const Instrument> instrument;
+    std::string instrumentId;         // "piano", "bass" or "pad", for saving
+    std::shared_ptr<InstrumentShared> synth;
+    std::vector<NoteRegion> noteRegions;
     // A Drummer track: which groove it plays and where its pad is (groove -1: plays its regions as they are).
     int groove = -1;
     double loudness = 0.5, complexity = 0.5;
@@ -104,7 +160,10 @@ struct Session
         const double spb = sampleRate * 60.0 / tempo;
         double end = Engine::kMinBeats;
         for (const auto& t : tracks)
+        {
             for (const auto& r : t.regions) end = std::max(end, r.startBeat + (double) r.frames() / spb);
+            for (const auto& r : t.noteRegions) end = std::max(end, r.startBeat + r.lengthBeats);
+        }
         return std::ceil(end / 4.0 - 1e-6) * 4.0;
     }
 
@@ -136,6 +195,21 @@ struct Session
                 x.fadeOut = (int64_t) std::llround(std::max(r.fadeOut, r.length > 0 ? cut : 0.0) * sampleRate);
                 if (x.fadeIn + x.fadeOut > x.length) { const double k = (double) x.length / (double) (x.fadeIn + x.fadeOut); x.fadeIn = (int64_t) (x.fadeIn * k); x.fadeOut = (int64_t) (x.fadeOut * k); }
                 if (x.length > 0) rt.regions.push_back(std::move(x));
+            }
+            if (t.instrument && t.synth)
+            {
+                rt.instrument = t.instrument; rt.synth = t.synth;
+                for (const auto& r : t.noteRegions)
+                    for (const auto& n : r.notes)
+                    {
+                        if (n.beat < -1e-6 || n.beat >= r.lengthBeats - 1e-6) continue;
+                        NoteRT x;
+                        x.start = (int64_t) std::llround((r.startBeat + n.beat) * s->samplesPerBeat);
+                        x.length = std::max<int64_t>(1, (int64_t) std::llround(std::min(n.length, r.lengthBeats - n.beat) * s->samplesPerBeat));
+                        x.note = (uint8_t) std::clamp(n.pitch, 0, 127); x.velocity = std::clamp(n.velocity, 0.0f, 1.0f);
+                        if (x.start >= 0 && x.start < s->loopLength) rt.notes.push_back(x);
+                    }
+                std::stable_sort(rt.notes.begin(), rt.notes.end(), [](const NoteRT& a, const NoteRT& b) { return a.start < b.start; });
             }
             if (t.kit && t.drums)
             {

@@ -246,18 +246,17 @@ Window {
             Item {
                 id: headTop; width: parent.width; height: 30; z: 1      // stays on top when the tracks scroll under it
                 Rectangle { anchors.fill: parent; color: Theme.header }
-                Text { x: 12; anchors.verticalCenter: parent.verticalCenter; text: "TRACKS"; color: Theme.label; font.family: Theme.uiFont; font.pixelSize: 11; font.bold: true; font.letterSpacing: 1.8 }
                 Row {   // add a track
-                    anchors { right: parent.right; rightMargin: 8; verticalCenter: parent.verticalCenter }
-                    spacing: 5
+                    anchors { left: parent.left; leftMargin: 12; verticalCenter: parent.verticalCenter }
+                    spacing: 6
                     Repeater {
-                        model: [{ t: "+ Drummer", n: "Add a Drummer track" }, { t: "+ Audio", n: "Add an audio track to record onto" }]
+                        model: [{ t: "+ Drums", n: "Add a Drummer track" }, { t: "+ Audio", n: "Add an audio track to record onto" }, { t: "+ Keys", n: "Add an instrument track: piano, bass or pad" }]
                         Rectangle {
                             height: 20; width: addText.width + 12; radius: 5; color: "transparent"; border.width: 1; border.color: Theme.border
                             opacity: index === 0 && App.busy ? 0.5 : 1
                             Accessible.role: Accessible.Button; Accessible.name: modelData.n
                             Text { id: addText; anchors.centerIn: parent; text: modelData.t; color: Theme.text; font.family: Theme.uiFont; font.pixelSize: 10; font.bold: true }
-                            TapHandler { onTapped: index === 0 ? App.addDrummer(-1) : App.addAudioTrack() }
+                            TapHandler { onTapped: index === 0 ? App.addDrummer(-1) : index === 1 ? App.addAudioTrack() : App.addInstrument("piano") }
                         }
                     }
                 }
@@ -424,10 +423,12 @@ Window {
         Item {   // the bottom editor: the Drummer for a Drummer track, the effect rack for an audio track
             id: editor
             anchors { left: parent.left; right: parent.right; bottom: status.top }
-            height: App.drummerShown ? Math.round(250 * Theme.unit) : App.effectsShown ? Math.round(210 * Theme.unit) : 0
+            readonly property int keysHeight: App.instrumentShown ? Math.round(104 * Theme.unit) : 0
+            height: App.drummerShown ? Math.round(250 * Theme.unit) : App.effectsShown ? Math.round(210 * Theme.unit) + keysHeight : 0
             visible: height > 0 && !win.mixer
             DrummerEditor { anchors.fill: parent; visible: App.drummerShown }
-            EffectRack { anchors.fill: parent; visible: App.effectsShown && !App.drummerShown }
+            InstrumentPanel { anchors { left: parent.left; right: parent.right; top: parent.top } height: editor.keysHeight; visible: App.instrumentShown }
+            EffectRack { anchors { fill: parent; topMargin: editor.keysHeight } visible: App.effectsShown && !App.drummerShown }
         }
 
         // ---------------- status bar ----------------

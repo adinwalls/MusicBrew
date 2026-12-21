@@ -238,6 +238,18 @@ double PipeWireOutput::roundTripLatency() const
     return std::clamp(total, 0.0, 0.5);
 }
 
+double PipeWireOutput::outputLatency() const
+{
+    if (impl == nullptr || impl->stream == nullptr) return 0.0;
+    double total = 0.0;
+    pw_thread_loop_lock(impl->loop);
+    pw_time t {};
+    if (pw_stream_get_time_n(impl->stream, &t, sizeof(t)) == 0 && t.rate.denom > 0)
+        total = (double) t.delay * (double) t.rate.num / (double) t.rate.denom;
+    pw_thread_loop_unlock(impl->loop);
+    return std::clamp(total, 0.0, 0.25);
+}
+
 void PipeWireOutput::stop()
 {
     if (impl == nullptr) return;

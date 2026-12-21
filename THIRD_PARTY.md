@@ -18,6 +18,8 @@ MusicBrew is meant to stay closed-source-capable, so everything here is permissi
 | DRSKit 2.1 | `resources/kits/drs/` (its README included) | Deva and Lars Muldjord with DRSDrums, drumgizmo.org | CC BY 4.0. Credit required, as above |
 | Shaker, cabasa, tambourine (Virtuosity Drums) | `resources/kits/percussion/` | Versilian Studios | CC0 1.0 |
 | Virtuosity Drums (the kit) | `resources/kits/virtuosity/` (licence file included) | Versilian Studios | CC0 1.0 |
+| Salamander Grand Piano V3 (the Piano) | `resources/instruments/piano/` (its credit and licence note included), cut down and packed by `tools/instruments/build_instruments.py` from github.com/sfzinstruments/SalamanderGrandPiano commit 3382bf9 | Alexander Holm | CC BY 3.0: credit required. Adapted: two of its sixteen loudness layers, every third note, shortened, converted to 48 kHz 16-bit |
+| Growlybass (the Bass) | `resources/instruments/bass/`, packed by the same script from github.com/sfzinstruments/karoryfer.growlybass commit 4f48326 | Karoryfer Samples | CC0 1.0 |
 | Drum grooves (Groove MIDI Dataset) | `resources/drummer/`, `resources/demo/` | Google LLC (Magenta) | CC BY 4.0: credit required |
 | Red Hat Display, Share Tech Mono | `resources/fonts/` | The Red Hat Project Authors; Carrois Type Design | SIL Open Font License 1.1 |
 | Ash Veneer (photograph, the Studio White side strips) | `resources/textures/source/`, cut by `tools/textures/make_ash.py` | Poly Haven (polyhaven.com/a/ash_veneer) | CC0 1.0 |
@@ -25,4 +27,5 @@ MusicBrew is meant to stay closed-source-capable, so everything here is permissi
 | Qt 6 | linked dynamically | The Qt Company | LGPL-3.0 |
 | PipeWire | linked dynamically | PipeWire authors | MIT |
 | libsndfile | linked dynamically | Erik de Castro Lopo and others | LGPL-2.1 |
+| ALSA library (MIDI keyboards) | linked dynamically | The ALSA project | LGPL-2.1 |
 | libsamplerate | linked dynamically | Erik de Castro Lopo | BSD 2-Clause |

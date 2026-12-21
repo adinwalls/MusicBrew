@@ -2,6 +2,7 @@
 #pragma once
 
 #include "../audio/PipeWireOutput.hpp"
+#include "../audio/MidiInput.hpp"
 #include "../engine/Session.hpp"
 #include "../engine/VoxInsert.hpp"
 #include "Dropbox.hpp"
@@ -20,6 +21,8 @@
 #include <map>
 #include <algorithm>
 #include <thread>
+#include <chrono>
+#include <mutex>
 
 class AppController : public QObject
 {
@@ -125,6 +128,11 @@ class AppController : public QObject
     Q_PROPERTY(int drumTime READ drumTime WRITE setDrumTime NOTIFY drummerChanged)   // -1 half, 0 normal, 1 double
     Q_PROPERTY(int grooveNumber READ grooveNumber NOTIFY drummerChanged)   // 1-based place in the filtered list (0: not in it)
     Q_PROPERTY(int grooveCount READ grooveCount NOTIFY drummerChanged)
+    Q_PROPERTY(bool instrumentShown READ instrumentShown NOTIFY effectChanged)   // an instrument track is selected
+    Q_PROPERTY(QStringList instrumentNames READ instrumentNames CONSTANT)
+    Q_PROPERTY(int instrument READ instrument WRITE setInstrument NOTIFY effectChanged)   // which one the selected track plays
+    Q_PROPERTY(QString midiStatus READ midiStatus NOTIFY midiChanged)            // which MIDI keyboards are being listened to
+    Q_PROPERTY(QVariantList heldNotes READ heldNotes NOTIFY heldNotesChanged)    // the keys held down right now
     Q_PROPERTY(bool dark READ dark WRITE setDark NOTIFY darkChanged)
     Q_PROPERTY(bool touch READ touch WRITE setTouch NOTIFY touchChanged)
 
@@ -238,6 +246,15 @@ public:
     int grooveCount() const { return grooves().size(); }
 
     // Adds one track per audio file (WAV, FLAC, OGG, MP3), starting at bar 1.
+    bool instrumentShown() const { return instrumentTrack() != nullptr; }
+    QStringList instrumentNames() const;
+    int instrument() const;
+    void setInstrument(int index);
+    QString midiStatus() const;
+    QVariantList heldNotes() const { return heldList; }
+    Q_INVOKABLE void addInstrument(const QString& id = QStringLiteral("piano"));   // a track that plays notes: "piano", "bass" or "pad"
+    Q_INVOKABLE void playNote(int pitch, double velocity);     // a key on the screen pressed (velocity 0: let go)
+    Q_INVOKABLE void loadKeysDemo();                            // a few bars of piano, bass and pad
     Q_INVOKABLE void addAudioFiles(const QList<QUrl>& files);
     // A Drummer track: Big Rusty Drums playing an 8-bar rock groove, at the groove's own tempo.
     Q_INVOKABLE void loadDemo();
@@ -358,6 +375,8 @@ signals:
     void songChanged();
     void songsChanged();
     void drummerChanged();
+    void midiChanged();
+    void heldNotesChanged();
     void darkChanged();
     void touchChanged();
     void tick();
@@ -408,6 +427,30 @@ private:
     QVariantList heats;
     std::vector<double> trackHeat;
     void finishTake();
+    // ---- instrument tracks ----
+    std::map<QString, std::shared_ptr<const musicbrew::Instrument>> instruments;     // loaded on first use
+    std::shared_ptr<const musicbrew::Instrument> instrumentFor(const QString& id);
+    musicbrew::Track* instrumentTrack();
+    const musicbrew::Track* instrumentTrack() const { return const_cast<AppController*>(this)->instrumentTrack(); }
+    musicbrew::MidiInput midi;
+    int midiSeen = -1;
+    // Notes arrive on the MIDI thread and from the keys on the screen; everything they touch is behind liveLock.
+    struct Played { double beat; int note, velocity; bool countingIn; std::chrono::steady_clock::time_point at; };
+    std::mutex liveLock;
+    std::shared_ptr<musicbrew::InstrumentShared> liveSynth;     // the selected instrument track's
+    std::vector<Played> played;                                 // what was played during the take
+    bool noteTaking = false;
+    bool heldNow[128] = {};
+    bool heldChanged = false;
+    QVariantList heldList;
+    double takeEndBeat = 0.0;
+    bool wasCountingIn = false;
+    std::chrono::steady_clock::time_point countInEnded;
+    void noteIn(int note, int velocity);
+    void updateLive();           // points the keyboard at the selected track
+    void finishNotes();
+    musicbrew::NoteRegion copiedNotes;     // an instrument clip on the clipboard
+    bool notesCopied = false;
     void performInto(musicbrew::Track& t);
     int sectionAt(double beat) const;
     double editBeat() const;

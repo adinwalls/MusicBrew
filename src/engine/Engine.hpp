@@ -12,6 +12,7 @@
 #include "Analog.hpp"
 #include "AudioClip.hpp"
 #include "DrumKit.hpp"
+#include "Instrument.hpp"
 #include "Insert.hpp"
 #include <algorithm>
 #include <atomic>
@@ -97,6 +98,9 @@ struct TrackRT
     std::shared_ptr<const DrumKit> kit;      // drum tracks only
     std::shared_ptr<DrumShared> drums;
     std::vector<HitRT> hits;                 // sorted by start
+    std::shared_ptr<const Instrument> instrument;   // instrument tracks only
+    std::shared_ptr<InstrumentShared> synth;
+    std::vector<NoteRT> notes;               // sorted by start
     static constexpr int kPlugins = 4;       // other people's plugins a track (or the master) can carry, after its own effects
     std::shared_ptr<Insert> chain[7 + kPlugins];   // the track's effects in the order the sound passes through them
 };
@@ -416,13 +420,14 @@ private:
             for (const auto& f : t.chain) if (f && f->enabled.load(std::memory_order_relaxed)) { fxs[fxCount++] = f.get(); fxLatency += f->latency(); }
             const bool fx = fxCount > 0;
             const bool live = monitorNow && sh.monitor.load(std::memory_order_relaxed);
-            if (!running && !t.drums && !fx && !live) { sh.smoothed = 0.0f; continue; }   // audio tracks fade in again on the next play
+            if (!running && !t.drums && !t.synth && !fx && !live) { sh.smoothed = 0.0f; continue; }   // audio tracks fade in again on the next play
             const bool audible = !sh.mute.load(std::memory_order_relaxed) && (!anySolo || sh.solo.load(std::memory_order_relaxed));
             const float target = audible ? TrackShared::faderToGain(sh.gain.load(std::memory_order_relaxed)) : 0.0f;
             float g = sh.smoothed, pk = 0.0f;
-            if (target == 0.0f && g < 1e-5f) { sh.smoothed = 0.0f; if (t.drums) t.drums->silence(); continue; }
+            if (target == 0.0f && g < 1e-5f) { sh.smoothed = 0.0f; if (t.drums) t.drums->silence(); if (t.synth) t.synth->silence(); continue; }
             for (int i = 0; i < n; ++i) scratchL[i] = scratchR[i] = 0.0f;
             if (t.drums) renderDrums(t, n, running);
+            if (t.synth && t.instrument) renderInstrument(t, n, running);
             // An effect with latency gets its audio that much early, so what comes out is on time.
             const int64_t from = pos + fxLatency;
             if (running) for (const auto& r : t.regions)
@@ -486,6 +491,21 @@ private:
             }
             for (int i = 0; i < n; ++i) { outL[i] += scratchL[i]; outR[i] += scratchR[i]; }
         }
+    }
+
+    // Starts the written notes that fall inside [pos, pos + n), takes what the keyboard sent, and adds every sounding voice.
+    void renderInstrument(const TrackRT& t, int n, bool running) noexcept
+    {
+        InstrumentShared& d = *t.synth;
+        d.takeLive(*t.instrument);
+        if (running)
+        {
+            auto it = std::lower_bound(t.notes.begin(), t.notes.end(), pos, [](const NoteRT& h, int64_t p) { return h.start < p; });
+            for (; it != t.notes.end() && it->start < pos + n; ++it)
+                d.noteOn(*t.instrument, it->note, it->velocity, (int) (it->start - pos), it->length, false);
+        }
+        else d.releaseWritten();
+        d.render(*t.instrument, scratchL, scratchR, n, sr);
     }
 
     // Starts the hits that fall inside [pos, pos + n) and adds every sounding voice to the scratch buffers.

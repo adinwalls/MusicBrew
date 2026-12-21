@@ -33,6 +33,7 @@ public:
     // How late a recording arrives compared with what was heard while playing along: the output's
     // delay plus the input's, as PipeWire reports them. In seconds; 0 if unknown.
     double roundTripLatency() const;
+    double outputLatency() const;        // seconds from the engine making a sound to it being heard
 
     bool running() const { return isRunning.load(); }
     int sampleRate() const { return rate; }

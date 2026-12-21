@@ -11,7 +11,7 @@ Ubuntu; for the Ayaneo or any other Bazzite machine, go to [Bazzite](#bazzite-ay
 ```bash
 sudo apt install build-essential cmake ninja-build pkg-config \
   qt6-base-dev qt6-declarative-dev qt6-wayland libpipewire-0.3-dev \
-  libsndfile1-dev libsamplerate0-dev liblilv-dev lv2-dev libx11-dev \
+  libsndfile1-dev libsamplerate0-dev liblilv-dev lv2-dev libx11-dev libasound2-dev \
   qml6-module-qtquick qml6-module-qtquick-window qml6-module-qtquick-shapes qml6-module-qtqml-workerscript
 ```
 
@@ -102,7 +102,7 @@ the exact message if any step fails.*
    ```bash
    sudo dnf install -y git gcc-c++ cmake ninja-build pkgconf-pkg-config \
      qt6-qtbase-devel qt6-qtdeclarative-devel qt6-qtwayland \
-     pipewire-devel libsndfile-devel libsamplerate-devel
+     pipewire-devel libsndfile-devel libsamplerate-devel alsa-lib-devel
    ```
 
 3. Sign in to GitHub (the repository is private). Still inside the container:
@@ -324,6 +324,28 @@ Any LV2 effect plugin on the computer (in `~/.lv2` or `/usr/lib/lv2`) can go on 
   says so and opens the rest.
 - Effects only for now: instruments need notes, which MusicBrew does not have yet. VST3 is not hosted yet.
 
+## Instruments: piano, bass and pad
+
+1. Press **+ Keys** above the track names. A **Piano** track is added and a keyboard appears above its effects.
+2. **Piano / Bass / Pad** picks what the track plays. The piano and the bass are recordings of real instruments
+   (soft and hard playing are different recordings); the pad is MusicBrew's own synth and swells in slowly.
+3. **Play it.** A MIDI keyboard is listened to as soon as it is plugged in: there is nothing to set up, and the line
+   above the keys names the keyboard it hears. Without one, click or slide along the keys on the screen (lower
+   down on a key plays it harder; **Lower** and **Higher** move the keyboard by an octave). The keyboard always
+   plays the selected instrument track, and the sustain pedal works.
+4. **Record it.** With the instrument track selected press **R**: one bar of clicks, then play. Stop with Space.
+   What you played becomes a clip that shows its notes. Notes played with the pedal down are written at the
+   length they rang for. Recording again over the same bars adds to what is there.
+5. **Edit the clip** like an audio clip: drag it in time or onto another instrument track, drag an edge to trim it
+   (the notes outside are kept and come back if you drag the edge out again), **S** splits at the playhead,
+   Delete removes, Ctrl+C / Ctrl+V copy and paste. Changing the tempo keeps the notes on their beats.
+6. The track has the same fader, effects, Space and plugins as an audio track; try AmpBrew on the bass.
+
+Not there yet: changing single notes after recording (a piano roll), and fixing the timing of a take.
+
+*What to check by ear:* the piano across its range, soft against hard; the bass, low notes especially; the pad;
+whether notes you record land where you played them (if they sound early or late against the click, say by how much).
+
 ## Recording
 
 1. Press the red record button (or **R**). If the selected track is not an audio track, a new one is added.
@@ -538,6 +560,9 @@ resources/kits/swirly/       Swirly Drums (Karoryfer Samples, CC0), packed by to
 resources/kits/unruly/       Unruly Drums (Karoryfer Samples, CC0), packed by tools/kits/build_unruly.py
 resources/kits/muldjord/     MuldjordKit and resources/kits/drs/ DRSKit (drumgizmo.org, CC BY 4.0), packed by tools/kits/build_drumgizmo.py
 resources/kits/big-rusty/    Big Rusty Drums (Karoryfer Samples, CC0), packed by tools/kits/build_kit.py
+resources/instruments/       the Piano (Salamander Grand Piano, Alexander Holm, CC BY 3.0) and the Bass (Growlybass, Karoryfer Samples, CC0), packed by tools/instruments/build_instruments.py
+src/engine/Instrument.*      instruments that play notes: the sampled piano and bass, and the pad synth
+src/audio/MidiInput.*        MIDI keyboards (the ALSA sequencer)
 resources/demo/              the demo groove (from the Groove MIDI Dataset, CC BY 4.0) and the four drum stems
 tests/engine_test.cpp        headless engine test
 ```
