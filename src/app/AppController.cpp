@@ -1533,10 +1533,8 @@ void AppController::alignDoubles()
             out->sampleRate = sr; out->name = r.clip->name;
             musicbrew::stretchToMap(r.clip->left.data() + r.offset, r.clip->right.data() + r.offset, (long) n, sr, map, tightnessOf(t.sync), (long) n, out->left, out->right);
             r.aligned = out; r.alignedFor = sig;
-            double trusted = 0.0;
-            for (float v : map.trust) trusted += v;
-            const int matched = map.trust.empty() ? 0 : (int) std::lround(100.0 * trusted / (double) map.trust.size());
-            alignNote = matched < 20 ? QStringLiteral("“%1” does not seem to be the same performance as “%2”, so it was left as it is.").arg(QString::fromStdString(t.name), QString::fromStdString(lead->name))
+            const int matched = (int) std::lround(100.0 * map.matched);
+            alignNote = matched < 40 ? QStringLiteral("“%1” does not seem to be the same performance as “%2”, so it was left as it is.").arg(QString::fromStdString(t.name), QString::fromStdString(lead->name))
                                      : QStringLiteral("“%1” lined up with “%2”: it was %3 ms out on average, %4% of it matched.").arg(QString::fromStdString(t.name), QString::fromStdString(lead->name)).arg(map.averageShift() * 1000.0, 0, 'f', 0).arg(matched);
         }
     }

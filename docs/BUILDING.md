@@ -228,7 +228,11 @@ Known limits for now: audio files do not follow the tempo.
    fully. The take itself is kept, so you can change this at any time.
 5. **+ Double** again adds another double of the same lead.
 
-Where the double sings something the lead does not (an ad-lib, a missed line), that part is left where it was. It
+It is the starts of sounds that are lined up (syllables, consonants, changes of note); how long a note is held or
+rings on decides nothing. So the lead may be a different voice from the double, wet with reverb, or much quieter
+(a vocal taken from another recording, for instance). Where the double sings something the lead does not (an ad-lib,
+a missed line), that part is left where it was, and a take that on the whole is not the same performance (under 40%
+matched) is not moved at all. It
 lines up again by itself when you move or trim either clip, re-record the lead, or reopen the song (a long take
 takes a few seconds; the pointer shows it is busy). There is no pitch matching to the lead: use TuneBrew on the double.
 

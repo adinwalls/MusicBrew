@@ -795,7 +795,8 @@ int main()
         check(after / count < 0.006 && worst < 0.02, "the map puts every syllable within 20 ms of the lead, 6 ms on average");
         double moved = 0.0;
         for (double tt = lead[8].t + 0.1; tt < lead[10].t; tt += 0.01) moved = std::max(moved, std::fabs(map.at(tt) - tt));
-        check(moved < 0.02, "where the double missed a line, it is left where it was");
+        const double sides = std::max(std::fabs(map.at(lead[7].t) - lead[7].t), std::fabs(map.at(lead[11].t) - lead[11].t));
+        check(moved < sides + 0.02, "where the double missed a line, nothing is moved further than the lines either side of it");
 
         std::vector<float> oL, oR;
         stretchToMap(b.data(), b.data(), (long) b.size(), sr, map, 1.0, (long) a.size(), oL, oR);

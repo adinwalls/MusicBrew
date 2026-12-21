@@ -14,7 +14,8 @@ struct TimeMap
 {
     double hop = 0.01;              // seconds between entries
     std::vector<double> source;     // source[i]: the time in the double (seconds) that belongs at lead time i * hop
-    std::vector<float> trust;       // 0..1: how sure the match is there (0: the takes differ, the double is left where it was)
+    std::vector<float> trust;       // 1 near a place where the two takes were matched, 0 elsewhere
+    double matched = 0.0;           // 0..1: how many of the double's clear onsets (syllables, consonants) found their partner in the lead
     double at(double seconds) const;                 // the double's time for a lead time
     double averageShift() const;                     // mean |source - lead time| where trusted, in seconds
 };
