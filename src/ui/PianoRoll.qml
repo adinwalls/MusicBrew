@@ -221,6 +221,7 @@ Rectangle {
             width: 1; height: view.contentHeight; color: Theme.accent; z: 3
         }
         WheelHandler {
+            acceptedDevices: PointerDevice.AllDevices      // some desktops report a mouse wheel as a touchpad
             onWheel: (ev) => {
                 if (ev.modifiers & Qt.ShiftModifier || ev.angleDelta.x !== 0)
                     view.contentX = Math.max(0, Math.min(view.contentWidth - view.width, view.contentX - (ev.angleDelta.x !== 0 ? ev.angleDelta.x : ev.angleDelta.y) / 120 * 80));

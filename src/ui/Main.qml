@@ -254,6 +254,7 @@ Window {
             width: 220; color: Theme.header; clip: true; visible: !win.mixer
             Rectangle { anchors.right: parent.right; width: 1; height: parent.height; color: Theme.border; z: 2 }
             WheelHandler {   // the wheel over the track names scrolls the tracks, as it does over the timeline
+                acceptedDevices: PointerDevice.AllDevices      // some desktops report a mouse wheel as a touchpad
                 onWheel: (ev) => {
                     const step = ev.pixelDelta.y !== 0 ? ev.pixelDelta.y : ev.angleDelta.y / 120 * Theme.trackHeight * 0.6;
                     lanes.contentY = Math.max(0, Math.min(Math.max(0, lanes.contentHeight - lanes.height), lanes.contentY - step));
@@ -306,6 +307,7 @@ Window {
                 contentWidth: Math.max(width, win.zoom > 1 ? win.songBars * win.barWidth + 40 : width); contentHeight: Math.max(height, App.tracks.length * Theme.trackHeight)
                 boundsBehavior: Flickable.StopAtBounds; clip: true
                 WheelHandler {   // Ctrl + wheel zooms about the pointer
+                    acceptedDevices: PointerDevice.AllDevices      // some desktops report a mouse wheel as a touchpad
                     acceptedModifiers: Qt.ControlModifier
                     onWheel: (ev) => win.zoomBy(ev.angleDelta.y > 0 ? 1.25 : 0.8, point.position.x - lanes.contentX)
                 }
