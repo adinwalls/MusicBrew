@@ -452,6 +452,13 @@ channel's Space up and step through the spaces. Watch the dropout counter with m
 
 ## Saving and opening songs
 
+**Where songs are kept.** The song menu (click the song's name) shows the folder under the name box, with
+**Choose a folder** (later **Change folder**). Pick **Dropbox** to keep songs in `Dropbox/MusicBrew`, so the Dropbox
+app carries them to your other computers; **Music** keeps them on this computer only; or browse to any folder and
+make a new one. From then on songs are saved there and the list shows the songs in that folder. Changing the
+folder with a song open does not move it: press Save to put it in the new folder (the old copy stays).
+Wait for Dropbox to finish syncing before opening the same song on another computer.
+
 Click the song name under "MusicBrew" (top left), or press Ctrl+S or Ctrl+O:
 
 - Type a name and press Enter (or **Save**). After that, Ctrl+S saves straight away. A dot after the name means there are unsaved changes.

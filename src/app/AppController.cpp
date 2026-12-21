@@ -38,6 +38,9 @@ static QDir sharedFolder(const char* name, const char* inSource)
 AppController::AppController(bool startAudio, QObject* parent) : QObject(parent)
 {
     // Dropbox: songs go up when saved and come down when they have changed elsewhere.
+    songsDir = QSettings().value("songs/folder").toString();
+    if (songsDir.isEmpty() || !QDir().mkpath(songsDir))      // not chosen yet, or the chosen one is gone (a drive not plugged in)
+        songsDir = QDir(QStandardPaths::writableLocation(QStandardPaths::MusicLocation)).filePath(QStringLiteral("MusicBrew"));
     QDir().mkpath(songsFolder());
     cloud = new Dropbox(songsFolder(), this);
     connect(cloud, &Dropbox::songsChanged, this, &AppController::songsChanged);
@@ -2077,9 +2080,64 @@ void AppController::setClean(const QString& songName)
     emit songChanged();
 }
 
-QString AppController::songsFolder() const
+bool AppController::songsFolderChosen() const { return QSettings().contains("songs/folder"); }
+
+QString AppController::shownPath(const QString& path) const
 {
-    return QDir(QStandardPaths::writableLocation(QStandardPaths::MusicLocation)).filePath(QStringLiteral("MusicBrew"));
+    const QString home = QDir::homePath();
+    return path == home ? QStringLiteral("Home") : path.startsWith(home + QLatin1Char('/')) ? path.mid(home.size() + 1) : path;
+}
+
+// Songs are kept in one folder the user chooses: any folder on the computer, such as one inside a Dropbox
+// (or other synced) folder, which is the simple way to have them on every computer.
+bool AppController::setSongsFolder(const QString& path)
+{
+    if (taking || exporting || path.isEmpty()) return false;
+    const QString folder = QDir::cleanPath(path);
+    if (!QDir().mkpath(folder) || !QFileInfo(folder).isWritable()) { say(QStringLiteral("MusicBrew cannot save in %1.").arg(shownPath(folder))); return false; }
+    const bool moved = folder != songsDir;
+    songsDir = folder;
+    QSettings().setValue("songs/folder", folder);
+    cloud->setSongsFolder(folder);
+    emit songsFolderChanged(); emit songsChanged();
+    if (moved && !name.isEmpty()) { markChanged(); emit songChanged(); }      // the open song is not in the new folder until it is saved there
+    say(!moved ? QStringLiteral("Songs are saved in %1.").arg(shownPath(folder))
+        : name.isEmpty() ? QStringLiteral("Songs are now saved in %1.").arg(shownPath(folder))
+                         : QStringLiteral("Songs are now saved in %1. Save to put “%2” there too; the copy in the old folder stays where it is.").arg(shownPath(folder), name));
+    return true;
+}
+
+QVariantList AppController::folderChoices() const
+{
+    QVariantList out;
+    const QDir home(QDir::homePath());
+    for (const QString& synced : { QStringLiteral("Dropbox"), QStringLiteral("Nextcloud"), QStringLiteral("Sync"), QStringLiteral("pCloudDrive"), QStringLiteral("OneDrive"), QStringLiteral("Google Drive") })
+        if (home.exists(synced))
+            out.append(QVariantMap { { "name", synced }, { "path", home.filePath(synced + QStringLiteral("/MusicBrew")) }, { "note", QStringLiteral("on every computer that syncs it") } });
+    out.append(QVariantMap { { "name", QStringLiteral("Music") }, { "path", QDir(QStandardPaths::writableLocation(QStandardPaths::MusicLocation)).filePath(QStringLiteral("MusicBrew")) }, { "note", QStringLiteral("on this computer only") } });
+    return out;
+}
+
+QStringList AppController::foldersIn(const QString& path) const
+{
+    QStringList out;
+    for (const QFileInfo& f : QDir(path).entryInfoList(QDir::Dirs | QDir::NoDotAndDotDot, QDir::Name | QDir::IgnoreCase))
+        if (f.suffix() != QLatin1String("musicbrew")) out << f.fileName();      // a song is a folder too, but not one to keep songs in
+    return out;
+}
+
+QString AppController::folderAbove(const QString& path) const
+{
+    QDir d(path);
+    return d.cdUp() ? d.absolutePath() : path;
+}
+
+QString AppController::makeFolderIn(const QString& path, const QString& folderName)
+{
+    const QString clean = cleanName(folderName);
+    if (clean.isEmpty()) return QString();
+    if (!QDir(path).mkpath(clean)) { say(QStringLiteral("Could not make a folder there.")); return QString(); }
+    return QDir(path).filePath(clean);
 }
 
 QVariantList AppController::songs() const

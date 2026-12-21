@@ -102,7 +102,9 @@ class AppController : public QObject
     Q_PROPERTY(bool inputListening READ inputListening WRITE setInputListening NOTIFY inputsChanged)   // keep the input open to show its level
     Q_PROPERTY(QObject* dropbox READ dropbox CONSTANT)                    // sign-in, folder and sync status, for the settings page
     Q_PROPERTY(QVariantList songs READ songs NOTIFY songsChanged)       // [{name, path, when}], newest first
-    Q_PROPERTY(QString songsFolder READ songsFolder CONSTANT)
+    Q_PROPERTY(QString songsFolder READ songsFolder NOTIFY songsFolderChanged)        // where songs are saved and listed from
+    Q_PROPERTY(QString songsFolderShown READ songsFolderShown NOTIFY songsFolderChanged)   // the same, with ~ for the home folder
+    Q_PROPERTY(bool songsFolderChosen READ songsFolderChosen NOTIFY songsFolderChanged)    // false until the user has picked one
     Q_PROPERTY(QVariantList versions READ versions NOTIFY songChanged)  // every save of the open song: [{file, when, detail, current}], newest first
     // The Drummer editor, for the selected track when it is a Drummer track.
     Q_PROPERTY(bool drummerShown READ drummerShown NOTIFY drummerChanged)
@@ -207,7 +209,15 @@ public:
     QString songName() const { return name; }
     bool modified() const { return dirty; }
     QVariantList songs() const;
-    QString songsFolder() const;
+    QString songsFolder() const { return songsDir; }
+    QString songsFolderShown() const { return shownPath(songsDir); }
+    bool songsFolderChosen() const;
+    Q_INVOKABLE bool setSongsFolder(const QString& path);       // from now on songs are saved in, and listed from, this folder
+    Q_INVOKABLE QVariantList folderChoices() const;             // the usual places: [{name, path, note}]
+    Q_INVOKABLE QStringList foldersIn(const QString& path) const;
+    Q_INVOKABLE QString folderAbove(const QString& path) const;
+    Q_INVOKABLE QString makeFolderIn(const QString& path, const QString& name);   // returns the new folder, or empty
+    Q_INVOKABLE QString shownPath(const QString& path) const;
     QVariantList versions() const;
 
     bool drummerShown() const { return drummerTrack() != nullptr; }
@@ -382,6 +392,7 @@ signals:
     void songChanged();
     void songsChanged();
     void drummerChanged();
+    void songsFolderChanged();
     void midiChanged();
     void heldNotesChanged();
     void darkChanged();
@@ -416,6 +427,7 @@ private:
     long changes = 0, changesKept = 0;       // autosave runs when the song has changed since it last ran
     void autosave();
     QString name;
+    QString songsDir;
     bool dirty = false;
     QString restored;            // the version last gone back to
     QString percussionOf(const musicbrew::Track& t) const;                  // regenerates the track's region from its groove and pad

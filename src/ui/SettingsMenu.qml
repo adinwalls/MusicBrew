@@ -107,7 +107,7 @@ Item {
                 // 2. Not signed in.
                 Column {
                     width: parent.width; spacing: 8; visible: root.box.available && !root.box.signedIn
-                    Note { text: "Keep your songs in a Dropbox folder, so they are on every computer you use MusicBrew on." }
+                    Note { text: "If the Dropbox app is installed on this computer you do not need this: open the song menu, choose Change folder, and pick a folder inside your Dropbox. This sign-in is for computers without the Dropbox app; what it syncs appears in your Dropbox under Apps." }
                     PillButton { text: root.codeAsked ? "Open Dropbox again" : "Sign in to Dropbox"; onClicked: { root.box.beginSignIn(); root.codeAsked = true; codeField.input.forceActiveFocus() } }
                     Row {
                         width: parent.width; spacing: 8; visible: root.codeAsked

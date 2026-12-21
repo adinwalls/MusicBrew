@@ -14,7 +14,12 @@ Item {
     property string namingFile: ""     // the version whose name is being typed
     property bool showVersions: false  // the list shows the open song's earlier saves instead of the songs
     property bool closing: false       // opened because the window was asked to close with unsaved work
-    function open() { nameField.text = App.songName; armed = ""; showVersions = false; visible = true; nameField.forceActiveFocus(); nameField.selectAll() }
+    // Choosing where songs are kept: `choosing` is the folder being looked at ("" when the chooser is shut).
+    property string choosing: ""
+    property var insideChoosing: []
+    function look(path) { choosing = path; insideChoosing = App.foldersIn(path) }
+    function useFolder(path) { if (App.setSongsFolder(path)) choosing = "" }
+    function open() { nameField.text = App.songName; armed = ""; showVersions = false; choosing = ""; visible = true; nameField.forceActiveFocus(); nameField.selectAll() }
     // The name field gives the keyboard back, or Space, X and the other shortcuts would keep typing into it.
     function close() { nameField.focus = false; visible = false; armed = ""; closing = false; namingFile = ""; if (parent) parent.forceActiveFocus() }
     // An action that would lose work asks for a second click instead of a dialog.
@@ -66,8 +71,84 @@ Item {
                     : root.armed.startsWith("version:") ? "Click again to go back. What you have now is kept as a version too."
                     : root.armed.length > 0 ? "This song has changes that are not saved. Click again to lose them."
                     : root.showVersions ? "Every save is kept as a version. Going back never deletes the later ones."
-                    : "Saved in " + App.songsFolder
+                    : ""
+                visible: text.length > 0
                 color: root.armed.length > 0 || root.closing ? Theme.accent : Theme.subText; font.family: Theme.uiFont; font.pixelSize: 11
+            }
+            Row {      // where songs are saved, and a way to change it
+                visible: root.armed.length === 0 && !root.closing && !root.showVersions && root.choosing.length === 0
+                width: parent.width; spacing: 8
+                Text {
+                    width: parent.width - changeFolder.width - 8; anchors.verticalCenter: parent.verticalCenter; elide: Text.ElideMiddle
+                    text: (App.songsFolderChosen ? "Saved in " : "Songs are saved in ") + App.songsFolderShown
+                    color: Theme.subText; font.family: Theme.uiFont; font.pixelSize: 11
+                }
+                Text {
+                    id: changeFolder
+                    anchors.verticalCenter: parent.verticalCenter
+                    text: App.songsFolderChosen ? "Change folder" : "Choose a folder"; color: Theme.accent; font.family: Theme.uiFont; font.pixelSize: 11; font.bold: true; font.underline: true
+                    Accessible.role: Accessible.Button; Accessible.name: "Change the folder songs are saved in"
+                    HoverHandler { cursorShape: Qt.PointingHandCursor }
+                    TapHandler { margin: 6; onTapped: root.look(App.songsFolder) }
+                }
+            }
+            Column {   // the chooser: the usual places, or any folder on the computer
+                visible: root.choosing.length > 0
+                width: parent.width; spacing: 8
+                Text { width: parent.width; wrapMode: Text.WordWrap; text: "Where should your songs be kept? Pick a folder that syncs (such as Dropbox) to have them on every computer."; color: Theme.text; font.family: Theme.uiFont; font.pixelSize: 12 }
+                Flow {
+                    width: parent.width; spacing: 6
+                    Repeater {
+                        model: root.choosing.length > 0 ? App.folderChoices() : []
+                        PillButton { text: modelData.name + " (" + modelData.note + ")"; height: Math.round(28 * Theme.unit); onClicked: root.useFolder(modelData.path) }
+                    }
+                }
+                Rectangle {
+                    width: parent.width; height: Math.round(150 * Theme.unit); radius: Math.min(Theme.radius, 8)
+                    color: Theme.dark ? "#0f1a17" : "#FFFFFF"; border.width: 1; border.color: Theme.border; clip: true
+                    Text {
+                        id: lookingAt
+                        x: 10; y: 6; width: parent.width - 20; elide: Text.ElideMiddle
+                        text: "In: " + App.shownPath(root.choosing); color: Theme.subText; font.family: Theme.uiFont; font.pixelSize: 11; font.bold: true
+                    }
+                    ListView {
+                        anchors { fill: parent; topMargin: 26; margins: 4 }
+                        clip: true; boundsBehavior: Flickable.StopAtBounds
+                        model: ["↑ Up"].concat(root.insideChoosing)
+                        delegate: Rectangle {
+                            width: ListView.view.width; height: Math.round(24 * Theme.unit); radius: 4
+                            color: rowHover.hovered ? (Theme.dark ? "#22ffffff" : "#14000000") : "transparent"
+                            Text { x: 8; anchors.verticalCenter: parent.verticalCenter; width: parent.width - 16; elide: Text.ElideRight; text: index === 0 ? modelData : "📁 " + modelData; color: Theme.text; font.family: Theme.uiFont; font.pixelSize: 12 }
+                            Accessible.role: Accessible.Button; Accessible.name: index === 0 ? "Up one folder" : "Open folder " + modelData
+                            HoverHandler { id: rowHover; cursorShape: Qt.PointingHandCursor }
+                            TapHandler { onTapped: root.look(index === 0 ? App.folderAbove(root.choosing) : root.choosing + "/" + modelData) }
+                        }
+                    }
+                }
+                Row {
+                    width: parent.width; spacing: 8
+                    Rectangle {
+                        width: parent.width - makeFolder.width - 8; height: Math.round(30 * Theme.unit); radius: Math.min(Theme.radius, 8)
+                        color: Theme.dark ? "#0f1a17" : "#FFFFFF"; border.width: newFolder.activeFocus ? 2 : 1; border.color: newFolder.activeFocus ? Theme.accent : Theme.border
+                        TextInput {
+                            id: newFolder
+                            anchors { fill: parent; leftMargin: 10; rightMargin: 10 }
+                            verticalAlignment: TextInput.AlignVCenter; clip: true; maximumLength: 60; selectByMouse: true
+                            color: Theme.text; selectionColor: Theme.accent; selectedTextColor: Theme.accentText; font.family: Theme.uiFont; font.pixelSize: 13
+                            Accessible.role: Accessible.EditableText; Accessible.name: "New folder name"
+                            function make() { var made = App.makeFolderIn(root.choosing, text); if (made.length > 0) { text = ""; root.look(made) } }
+                            onAccepted: make()
+                            onVisibleChanged: if (!visible) focus = false
+                            Text { anchors.verticalCenter: parent.verticalCenter; visible: newFolder.text.length === 0; text: "New folder in here"; color: Theme.subText; opacity: 0.7; font: newFolder.font }
+                        }
+                    }
+                    PillButton { id: makeFolder; text: "Make"; height: Math.round(30 * Theme.unit); onClicked: newFolder.make() }
+                }
+                Row {
+                    spacing: 8
+                    PillButton { text: "Keep songs in this folder"; onClicked: root.useFolder(root.choosing) }
+                    PillButton { text: "Cancel"; onClicked: root.choosing = "" }
+                }
             }
             Row {      // the window was asked to close: save, leave without saving, or stay
                 visible: root.closing; spacing: 8

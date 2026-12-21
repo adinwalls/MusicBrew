@@ -32,6 +32,7 @@ class Dropbox : public QObject
     Q_PROPERTY(bool browsing READ browsing NOTIFY browsed)
 public:
     explicit Dropbox(const QString& songsFolder, QObject* parent = nullptr);
+    void setSongsFolder(const QString& folder) { songsDir = folder; }      // the songs were moved to another folder on this computer
     ~Dropbox() override;
 
     bool available() const { return !appKey().isEmpty(); }
