@@ -61,7 +61,7 @@ Item {
             onTranslationChanged: if (active) root.moved(root.from + Math.max(0, Math.min(1, startNorm - translation.y / 200)) * (root.to - root.from))
         }
         TapHandler { onDoubleTapped: root.moved(root.defaultValue) }
-        WheelHandler { onWheel: (ev) => root.nudge(ev.angleDelta.y > 0 ? 0.02 : -0.02) }
+        WheelHandler { acceptedDevices: PointerDevice.AllDevices; onWheel: (ev) => root.nudge(ev.angleDelta.y > 0 ? 0.02 : -0.02) }
     }
     Text {
         anchors.top: face.bottom; anchors.topMargin: 2; anchors.horizontalCenter: parent.horizontalCenter

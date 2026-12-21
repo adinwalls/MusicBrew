@@ -51,7 +51,7 @@ Rectangle {
         Text { anchors.centerIn: parent; width: parent.width - 30; horizontalAlignment: Text.AlignHCenter; fontSizeMode: Text.HorizontalFit; minimumPixelSize: 8; text: App.effectText(st.p, root.val(st.p)); color: Theme.lcdText; font.family: Theme.lcdFont; font.pixelSize: Math.round(12 * root.u) }
         Text { x: 6; anchors.verticalCenter: parent.verticalCenter; text: "◀"; color: Theme.lcdText; font.pixelSize: 9; TapHandler { margin: 8; onTapped: st.step(-1) } }
         Text { anchors { right: parent.right; rightMargin: 6; verticalCenter: parent.verticalCenter } text: "▶"; color: Theme.lcdText; font.pixelSize: 9; TapHandler { margin: 8; onTapped: st.step(1) } }
-        WheelHandler { onWheel: (ev) => st.step(ev.angleDelta.y > 0 ? 1 : -1) }
+        WheelHandler { acceptedDevices: PointerDevice.AllDevices; onWheel: (ev) => st.step(ev.angleDelta.y > 0 ? 1 : -1) }
     }
     // A knob of LevelBrew or the compressor.
     component K: MiniKnob {
@@ -324,7 +324,7 @@ Rectangle {
                         Text { anchors.centerIn: parent; width: parent.width - 40; horizontalAlignment: Text.AlignHCenter; elide: Text.ElideRight; text: App.spacePresets[spacePanel.preset].name; color: Theme.lcdText; font.family: Theme.lcdFont; font.pixelSize: Math.round(13 * root.u) }
                         Text { x: 8; anchors.verticalCenter: parent.verticalCenter; text: "◀"; color: Theme.lcdText; font.pixelSize: 11; TapHandler { margin: 8; onTapped: parent.parent.go(-1) } }
                         Text { anchors { right: parent.right; rightMargin: 8; verticalCenter: parent.verticalCenter } text: "▶"; color: Theme.lcdText; font.pixelSize: 11; TapHandler { margin: 8; onTapped: parent.parent.go(1) } }
-                        WheelHandler { onWheel: (ev) => parent.go(ev.angleDelta.y > 0 ? -1 : 1) }
+                        WheelHandler { acceptedDevices: PointerDevice.AllDevices; onWheel: (ev) => parent.go(ev.angleDelta.y > 0 ? -1 : 1) }
                     }
                     Text {
                         width: parent.width; wrapMode: Text.WordWrap; maximumLineCount: 3; elide: Text.ElideRight

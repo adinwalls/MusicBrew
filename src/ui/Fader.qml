@@ -54,5 +54,5 @@ Item {
         onTranslationChanged: if (active) root.moved(Math.max(0, Math.min(1, start - translation.y / root.travel)))
     }
     TapHandler { onDoubleTapped: root.moved(root.defaultValue) }
-    WheelHandler { onWheel: (ev) => root.moved(Math.max(0, Math.min(1, root.value + (ev.angleDelta.y > 0 ? 0.02 : -0.02)))) }
+    WheelHandler { acceptedDevices: PointerDevice.AllDevices; onWheel: (ev) => root.moved(Math.max(0, Math.min(1, root.value + (ev.angleDelta.y > 0 ? 0.02 : -0.02)))) }
 }

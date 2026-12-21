@@ -16,6 +16,8 @@ Rectangle {
     signal editAsked()        // a clip of notes double-clicked: open the piano roll
     readonly property bool editable: !!region.audio || !!region.midi
     readonly property bool fades: !!region.audio
+    // In touch mode a drag over a clip moves the view, as it does everywhere else; a clip moves or trims only once it has been tapped.
+    readonly property bool grabbable: editable && (!Theme.touch || selected)
     readonly property real beatW: barWidth / 4
     readonly property real start: region.startBeat || 0
     readonly property real len: region.lengthBeats || 0
@@ -89,11 +91,11 @@ Rectangle {
     }
 
     TapHandler { onTapped: root.picked(); onDoubleTapped: if (root.region.midi) root.editAsked() }
-    HoverHandler { enabled: root.editable; cursorShape: mover.active ? Qt.ClosedHandCursor : Qt.OpenHandCursor }
+    HoverHandler { enabled: root.grabbable; cursorShape: mover.active ? Qt.ClosedHandCursor : Qt.OpenHandCursor }
     DragHandler {   // the body: move in time, and up or down onto another track
         id: mover
         grabPermissions: PointerHandler.CanTakeOverFromAnything
-        enabled: root.editable
+        enabled: root.grabbable
         target: null
         onTranslationChanged: if (active) {
             var free = !!(centroid.modifiers & Qt.ShiftModifier);
@@ -109,7 +111,7 @@ Rectangle {
         }
     }
     Item {   // left edge: trim the start
-        visible: root.editable; width: Math.min(9, root.width / 3); y: 32; height: parent.height - 32      /* below the fade handle */
+        visible: root.grabbable; width: Math.min(9, root.width / 3); y: 32; height: parent.height - 32      /* below the fade handle */
         HoverHandler { cursorShape: Qt.SizeHorCursor }
         DragHandler {
             id: leftCut
@@ -128,7 +130,7 @@ Rectangle {
         }
     }
     Item {   // right edge: trim the end
-        visible: root.editable; width: Math.min(9, root.width / 3); y: 32; height: parent.height - 32      /* below the fade handle */; anchors.right: parent.right
+        visible: root.grabbable; width: Math.min(9, root.width / 3); y: 32; height: parent.height - 32      /* below the fade handle */; anchors.right: parent.right
         HoverHandler { cursorShape: Qt.SizeHorCursor }
         DragHandler {
             id: rightCut
@@ -169,7 +171,7 @@ Rectangle {
     component FadeHandle: Rectangle {
         width: 11; height: 11; radius: 2; y: 18
         color: "#ffffff"; opacity: handleHover.hovered || parent.busy ? 0.95 : 0.55; border.width: 1; border.color: "#60000000"
-        visible: root.fades && root.width > 40
+        visible: root.fades && root.grabbable && root.width > 40
         HoverHandler { id: handleHover; cursorShape: Qt.SizeHorCursor }
     }
     FadeHandle {

@@ -405,6 +405,9 @@ whether notes you record land where you played them (if they sound early or late
 5. Click the ruler where you want to start, press **R**, sing, press **Space**. Stopping puts the playhead back
    where you started, ready for another pass; **Return** goes to the start of the song. Add another **+ Audio** track
    for each new layer.
+   *Moving the view:* drag an empty part of the timeline, or drag with the **middle mouse button** anywhere, also
+   over a clip; it glides on when you let go. In Touch mode a drag over a clip moves the view too: tap a clip
+   first, then drag it.
 6. **Edit the clips:** drag a clip to move it in time, or up and down onto another audio track. Drag its left or
    right edge to trim it (drag back out to get the audio back; nothing is deleted). Click a clip and press
    **Delete** to remove it. Clips, trims and the playhead snap to the grid (beats, or finer when the song is

@@ -217,7 +217,7 @@ Window {
                             onTranslationChanged: if (active) App.tempo = Math.round(start - translation.y / 3)
                         }
                         TapHandler { onDoubleTapped: App.tempo = 120 }
-                        WheelHandler { onWheel: (ev) => App.tempo = Math.round(App.tempo) + (ev.angleDelta.y > 0 ? 1 : -1) }
+                        WheelHandler { acceptedDevices: PointerDevice.AllDevices; onWheel: (ev) => App.tempo = Math.round(App.tempo) + (ev.angleDelta.y > 0 ? 1 : -1) }
                     }
                 }
             }
@@ -306,6 +306,31 @@ Window {
                 anchors { fill: parent; topMargin: 30 }
                 contentWidth: Math.max(width, win.zoom > 1 ? win.songBars * win.barWidth + 40 : width); contentHeight: Math.max(height, App.tracks.length * Theme.trackHeight)
                 boundsBehavior: Flickable.StopAtBounds; clip: true
+                DragHandler {   // the middle mouse button drags the whole view, also over a clip, and lets it glide on
+                    id: panDrag
+                    acceptedButtons: Qt.MiddleButton; acceptedDevices: PointerDevice.Mouse | PointerDevice.TouchPad
+                    target: null; dragThreshold: 2
+                    grabPermissions: PointerHandler.CanTakeOverFromAnything
+                    cursorShape: active ? Qt.ClosedHandCursor : undefined
+                    property real fromX: 0
+                    property real fromY: 0
+                    property point pressedAt: Qt.point(0, 0)
+                    property point last: Qt.point(0, 0)
+                    property real lastT: 0
+                    property real vx: 0
+                    property real vy: 0
+                    onActiveChanged: {
+                        if (active) { lanes.cancelFlick(); fromX = lanes.contentX; fromY = lanes.contentY; pressedAt = centroid.scenePressPosition; last = pressedAt; lastT = Date.now(); vx = 0; vy = 0 }
+                        else if (Date.now() - lastT < 80 && (Math.abs(vx) > 60 || Math.abs(vy) > 60)) lanes.flick(vx, vy);
+                    }
+                    onCentroidChanged: if (active) {
+                        var p = centroid.scenePosition, now = Date.now(), dt = Math.max(1, now - lastT) / 1000;
+                        vx = 0.6 * vx + 0.4 * (p.x - last.x) / dt; vy = 0.6 * vy + 0.4 * (p.y - last.y) / dt;
+                        last = p; lastT = now;
+                        lanes.contentX = Math.max(0, Math.min(Math.max(0, lanes.contentWidth - lanes.width), fromX - (p.x - pressedAt.x)));
+                        lanes.contentY = Math.max(0, Math.min(Math.max(0, lanes.contentHeight - lanes.height), fromY - (p.y - pressedAt.y)));
+                    }
+                }
                 WheelHandler {   // Ctrl + wheel zooms about the pointer
                     acceptedDevices: PointerDevice.AllDevices      // some desktops report a mouse wheel as a touchpad
                     acceptedModifiers: Qt.ControlModifier
