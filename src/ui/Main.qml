@@ -55,7 +55,23 @@ Window {
     property int selRegionTrack: -1
     property int selRegionIndex: -1
     Connections { target: App; function onTracksChanged() { win.selRegionTrack = -1; win.selRegionIndex = -1 } }
-    Shortcut { sequences: ["Delete", "Backspace"]; enabled: !win.menuOpen && win.selRegionTrack >= 0; onActivated: App.removeRegion(win.selRegionTrack, win.selRegionIndex) }
+    // The piano roll: which clip of notes is open in the bottom editor (none: -1).
+    property int rollTrack: -1
+    property int rollClip: -1
+    readonly property bool rollOpen: rollTrack >= 0 && rollTrack === App.selectedTrack && App.instrumentShown
+    function openRoll(track, clip) { App.selectedTrack = track; rollTrack = track; rollClip = clip }
+    // Opens the clip under the playhead on the selected instrument track, or a new empty one there.
+    function drawNotes() {
+        var t = App.selectedTrack, list = App.lanes[t] || [], at = App.positionBeats, found = -1;
+        if (selRegionTrack === t && selRegionIndex >= 0) found = selRegionIndex;
+        for (var i = 0; found < 0 && i < list.length; ++i) if (list[i].midi && at >= list[i].startBeat - 1e-6 && at < list[i].startBeat + list[i].lengthBeats) found = i;
+        if (found < 0) found = App.addNoteClip(t, at);
+        if (found >= 0) openRoll(t, found);
+    }
+    Shortcut {
+        sequences: ["Delete", "Backspace"]; enabled: !win.menuOpen && (win.selRegionTrack >= 0 || (win.rollOpen && pianoRoll.selectedNote >= 0))
+        onActivated: win.rollOpen && pianoRoll.selectedNote >= 0 ? pianoRoll.removeSelected() : App.removeRegion(win.selRegionTrack, win.selRegionIndex)
+    }
     readonly property real gridX: App.gridOffset / 4 * barWidth     // where bar 1 starts
     function tempoLabel() { return Math.abs(App.tempo - Math.round(App.tempo)) < 0.005 ? Math.round(App.tempo) : App.tempo.toFixed(2) }
     Shortcut { sequence: "G"; enabled: !win.menuOpen; onActivated: App.snap = !App.snap }
@@ -317,7 +333,8 @@ Window {
                                     region: modelData; kind: lane.kind; barWidth: win.barWidth
                                     trackIndex: lane.trackIndex; regionIndex: index
                                     selected: win.selRegionTrack === lane.trackIndex && win.selRegionIndex === index
-                                    onPicked: { App.selectedTrack = lane.trackIndex; win.selRegionTrack = lane.trackIndex; win.selRegionIndex = index }
+                                    onPicked: { App.selectedTrack = lane.trackIndex; win.selRegionTrack = lane.trackIndex; win.selRegionIndex = index; if (win.rollOpen && modelData.midi) win.rollClip = index }
+                                    onEditAsked: win.openRoll(lane.trackIndex, index)
                                 }
                             }
                             Rectangle {   // the take being recorded grows with the playhead
@@ -427,8 +444,9 @@ Window {
             height: App.drummerShown ? Math.round(250 * Theme.unit) : App.effectsShown ? Math.round(210 * Theme.unit) + keysHeight : 0
             visible: height > 0 && !win.mixer
             DrummerEditor { anchors.fill: parent; visible: App.drummerShown }
-            InstrumentPanel { anchors { left: parent.left; right: parent.right; top: parent.top } height: editor.keysHeight; visible: App.instrumentShown }
-            EffectRack { anchors { fill: parent; topMargin: editor.keysHeight } visible: App.effectsShown && !App.drummerShown }
+            InstrumentPanel { anchors { left: parent.left; right: parent.right; top: parent.top } height: editor.keysHeight; visible: App.instrumentShown && !win.rollOpen; onDrawAsked: win.drawNotes() }
+            EffectRack { anchors { fill: parent; topMargin: editor.keysHeight } visible: App.effectsShown && !App.drummerShown && !win.rollOpen }
+            PianoRoll { id: pianoRoll; anchors.fill: parent; visible: win.rollOpen; trackIndex: win.rollTrack; clipIndex: win.rollClip; onDone: { win.rollTrack = -1; win.rollClip = -1 } }
         }
 
         // ---------------- status bar ----------------

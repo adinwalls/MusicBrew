@@ -8,6 +8,7 @@ Rectangle {
     id: root
     color: Theme.header
     readonly property bool bass: App.instrument === 1
+    signal drawAsked()          // open the piano roll
     property int shift: 0                                     // octaves up or down from where the instrument sits
     readonly property int lowest: (bass ? 24 : 36) + shift * 12     // the C the keyboard starts on
     readonly property int octaves: Math.max(2, Math.min(6, Math.floor((keys.width - 2) / (7 * 22))))
@@ -23,12 +24,13 @@ Rectangle {
             spacing: 6
             PillButton { text: "◀ Lower"; enabled: root.lowest > 12; opacity: enabled ? 1 : 0.5; onClicked: root.shift -= 1 }
             PillButton { text: "Higher ▶"; enabled: root.lowest + root.octaves * 12 < 108; opacity: enabled ? 1 : 0.5; onClicked: root.shift += 1 }
+            PillButton { text: "✎ Draw notes"; onClicked: root.drawAsked() }
         }
     }
     Text {
         id: status
         anchors { left: keys.left; right: keys.right; top: parent.top; topMargin: 5 }
-        text: App.midiStatus + "   ·   R records what you play"
+        text: App.midiStatus + "   ·   R records what you play   ·   double-click a clip to change its notes"
         elide: Text.ElideRight; color: Theme.subText; font.family: Theme.uiFont; font.pixelSize: 11
     }
     Item {

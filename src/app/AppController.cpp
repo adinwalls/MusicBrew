@@ -1831,12 +1831,12 @@ void AppController::sessionChanged()
         }
         for (const auto& r : t.noteRegions)
         {
-            QVariantList notes;      // flat: beat, length, pitch, velocity, ...
+            QVariantList notes;      // flat: beat, length, pitch, velocity, number in the clip, ...
             int lo = 127, hi = 0;
             for (const auto& n : r.notes)
             {
                 if (n.beat < -1e-6 || n.beat >= r.lengthBeats - 1e-6) continue;
-                notes.append(n.beat); notes.append(std::min(n.length, r.lengthBeats - n.beat)); notes.append(n.pitch); notes.append((double) n.velocity);
+                notes.append(n.beat); notes.append(std::min(n.length, r.lengthBeats - n.beat)); notes.append(n.pitch); notes.append((double) n.velocity); notes.append((int) (&n - r.notes.data()));
                 lo = std::min(lo, n.pitch); hi = std::max(hi, n.pitch);
             }
             regions.append(QVariantMap { { "startBeat", r.startBeat }, { "lengthBeats", r.lengthBeats }, { "name", QString::fromStdString(r.name) }, { "midi", true },
@@ -3124,6 +3124,88 @@ void AppController::finishNotes()
     const int count = (int) session.tracks[(size_t) takeTrack].noteRegions.back().notes.size();
     sessionChanged();
     say(QStringLiteral("Recorded %1 %2 onto “%3”. Ctrl+Z undoes it.").arg(count).arg(count == 1 ? QStringLiteral("note") : QStringLiteral("notes"), QString::fromStdString(clip.name)));
+}
+
+// ---------------- the piano roll ----------------
+
+musicbrew::NoteRegion* AppController::noteClip(int track, int clip)
+{
+    if (taking || exporting || track < 0 || track >= (int) session.tracks.size() || !session.tracks[(size_t) track].synth) return nullptr;
+    auto& list = session.tracks[(size_t) track].noteRegions;
+    return clip >= 0 && clip < (int) list.size() ? &list[(size_t) clip] : nullptr;
+}
+
+int AppController::addNoteClip(int track, double beat)
+{
+    if (taking || exporting || track < 0 || track >= (int) session.tracks.size() || !session.tracks[(size_t) track].synth) return -1;
+    remember();
+    auto& t = session.tracks[(size_t) track];
+    musicbrew::NoteRegion r;
+    r.name = t.name;
+    r.startBeat = std::max(0.0, std::floor((beat - session.gridOffset) / 4.0 + 1e-6) * 4.0 + session.gridOffset);      // the bar the playhead is in
+    r.lengthBeats = 16.0;
+    for (const auto& other : t.noteRegions)      // it stops where the next clip starts
+        if (other.startBeat > r.startBeat + 0.01) r.lengthBeats = std::min(r.lengthBeats, std::max(1.0, other.startBeat - r.startBeat));
+    t.noteRegions.push_back(r);
+    sessionChanged();
+    return (int) t.noteRegions.size() - 1;
+}
+
+int AppController::addNote(int track, int clip, double beat, double length, int pitch, double velocity)
+{
+    auto* r = noteClip(track, clip);
+    if (!r || beat < 0.0 || beat >= r->lengthBeats) return -1;
+    remember();
+    r->notes.push_back({ beat, std::clamp(length, 0.05, r->lengthBeats - beat), std::clamp(pitch, 0, 127), (float) std::clamp(velocity, 0.05, 1.0) });
+    sessionChanged();
+    return (int) r->notes.size() - 1;
+}
+
+void AppController::setNote(int track, int clip, int note, double beat, double length, int pitch)
+{
+    auto* r = noteClip(track, clip);
+    if (!r || note < 0 || note >= (int) r->notes.size()) return;
+    remember(QStringLiteral("note %1 %2 %3").arg(track).arg(clip).arg(note));
+    auto& n = r->notes[(size_t) note];
+    n.beat = std::clamp(beat, 0.0, std::max(0.0, r->lengthBeats - 0.05));
+    n.length = std::clamp(length, 0.05, r->lengthBeats - n.beat);
+    n.pitch = std::clamp(pitch, 0, 127);
+    sessionChanged();
+}
+
+void AppController::setNoteVelocity(int track, int clip, int note, double velocity)
+{
+    auto* r = noteClip(track, clip);
+    if (!r || note < 0 || note >= (int) r->notes.size()) return;
+    remember(QStringLiteral("velocity %1 %2 %3").arg(track).arg(clip).arg(note));
+    r->notes[(size_t) note].velocity = (float) std::clamp(velocity, 0.05, 1.0);
+    sessionChanged();
+}
+
+void AppController::removeNote(int track, int clip, int note)
+{
+    auto* r = noteClip(track, clip);
+    if (!r || note < 0 || note >= (int) r->notes.size()) return;
+    remember();
+    r->notes.erase(r->notes.begin() + note);
+    sessionChanged();
+}
+
+void AppController::fixTiming(int track, int clip, double grid)
+{
+    auto* r = noteClip(track, clip);
+    if (!r || grid <= 0.0) return;
+    remember();
+    int moved = 0;
+    const double origin = r->startBeat - session.gridOffset;      // grid lines are counted from the song's first bar line, not the clip's edge
+    for (auto& n : r->notes)
+    {
+        const double to = std::clamp(std::round((origin + n.beat) / grid) * grid - origin, 0.0, std::max(0.0, r->lengthBeats - 0.05));
+        if (std::abs(to - n.beat) > 1e-6) ++moved;
+        n.beat = to;
+    }
+    sessionChanged();
+    say(moved == 0 ? QStringLiteral("Every note is already on the grid.") : QStringLiteral("Moved %1 %2 onto the grid. Ctrl+Z puts them back.").arg(moved).arg(moved == 1 ? QStringLiteral("note") : QStringLiteral("notes")));
 }
 
 // A short song for trying the instruments: four bars of piano chords over a bass line and a pad.

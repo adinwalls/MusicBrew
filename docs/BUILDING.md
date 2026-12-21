@@ -341,7 +341,21 @@ Any LV2 effect plugin on the computer (in `~/.lv2` or `/usr/lib/lv2`) can go on 
    Delete removes, Ctrl+C / Ctrl+V copy and paste. Changing the tempo keeps the notes on their beats.
 6. The track has the same fader, effects, Space and plugins as an audio track; try AmpBrew on the bass.
 
-Not there yet: changing single notes after recording (a piano roll), and fixing the timing of a take.
+### Drawing and changing notes (the piano roll)
+
+1. Double-click a clip of notes, or press **✎ Draw notes** beside the keyboard: that opens the clip under the
+   playhead, or makes an empty four-bar clip there if the track has none. The notes fill the bottom of the window,
+   with the keys down the left (click one to hear it).
+2. **Click an empty spot** to add a note. **Drag a note** to move it in time or to another pitch; **drag its right
+   end** to make it longer or shorter (new notes then come out that length). Hold Shift to move off the grid.
+3. A note you click is selected: the **Soft / Hard** slider sets how hard it is played, and **Delete note**, the
+   Delete key or a double-click removes it.
+4. **Grid** (quarter, eighth or sixteenth notes) sets what notes snap to. **Fix timing** moves the start of every note in the clip onto the nearest grid line: use it on a take that
+   was played a little loosely. Ctrl+Z undoes any of this.
+5. The wheel scrolls up and down the keyboard (Shift + wheel: sideways in a long clip). To make room for more
+   notes, drag the clip's edge out in the timeline. **Done** brings the keyboard and effects back.
+
+Playing notes from the computer's own keys was left out on purpose.
 
 *What to check by ear:* the piano across its range, soft against hard; the bass, low notes especially; the pad;
 whether notes you record land where you played them (if they sound early or late against the click, say by how much).

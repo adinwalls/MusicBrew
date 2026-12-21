@@ -254,6 +254,13 @@ public:
     QVariantList heldNotes() const { return heldList; }
     Q_INVOKABLE void addInstrument(const QString& id = QStringLiteral("piano"));   // a track that plays notes: "piano", "bass" or "pad"
     Q_INVOKABLE void playNote(int pitch, double velocity);     // a key on the screen pressed (velocity 0: let go)
+    // The piano roll: notes of one clip, by their number in the clip's "notes" list (beat, length, pitch, velocity, number).
+    Q_INVOKABLE int addNoteClip(int track, double beat);         // an empty four-bar clip at that bar, to draw notes into; returns its number
+    Q_INVOKABLE int addNote(int track, int clip, double beat, double length, int pitch, double velocity);
+    Q_INVOKABLE void setNote(int track, int clip, int note, double beat, double length, int pitch);
+    Q_INVOKABLE void setNoteVelocity(int track, int clip, int note, double velocity);
+    Q_INVOKABLE void removeNote(int track, int clip, int note);
+    Q_INVOKABLE void fixTiming(int track, int clip, double grid);   // moves every note's start to the nearest grid line
     Q_INVOKABLE void loadKeysDemo();                            // a few bars of piano, bass and pad
     Q_INVOKABLE void addAudioFiles(const QList<QUrl>& files);
     // A Drummer track: Big Rusty Drums playing an 8-bar rock groove, at the groove's own tempo.
@@ -449,6 +456,7 @@ private:
     void noteIn(int note, int velocity);
     void updateLive();           // points the keyboard at the selected track
     void finishNotes();
+    musicbrew::NoteRegion* noteClip(int track, int clip);
     musicbrew::NoteRegion copiedNotes;     // an instrument clip on the clipboard
     bool notesCopied = false;
     void performInto(musicbrew::Track& t);

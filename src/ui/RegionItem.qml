@@ -13,6 +13,7 @@ Rectangle {
     property int regionIndex: -1
     property bool selected: false
     signal picked()
+    signal editAsked()        // a clip of notes double-clicked: open the piano roll
     readonly property bool editable: !!region.audio || !!region.midi
     readonly property bool fades: !!region.audio
     readonly property real beatW: barWidth / 4
@@ -58,7 +59,7 @@ Rectangle {
             if (root.region.midi) {      // each note a bar: higher notes higher up, harder ones brighter
                 var low = root.region.low, high = Math.max(root.region.high, low + 11), span = high - low + 1, beats = root.region.lengthBeats || 1;
                 var nh = Math.max(2, Math.min(6, height / span));
-                for (var q = 0; q + 3 < notes.length; q += 4) {
+                for (var q = 0; q + 4 < notes.length; q += 5) {
                     c.fillStyle = "rgba(255,255,255," + (0.45 + 0.5 * notes[q + 3]).toFixed(2) + ")";
                     c.fillRect(notes[q] / beats * width, (high - notes[q + 2]) / span * (height - nh), Math.max(2, notes[q + 1] / beats * width - 1), nh);
                 }
@@ -87,7 +88,7 @@ Rectangle {
         }
     }
 
-    TapHandler { onTapped: root.picked() }
+    TapHandler { onTapped: root.picked(); onDoubleTapped: if (root.region.midi) root.editAsked() }
     HoverHandler { enabled: root.editable; cursorShape: mover.active ? Qt.ClosedHandCursor : Qt.OpenHandCursor }
     DragHandler {   // the body: move in time, and up or down onto another track
         id: mover
