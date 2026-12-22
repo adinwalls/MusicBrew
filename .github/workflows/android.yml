@@ -170,6 +170,7 @@ jobs:
         include:
           - { api: 34, image: google_apis, label: '4 KB pages' }
           - { api: 35, image: google_apis_ps16k, label: '16 KB pages' }
+          - { api: 36, image: google_apis, label: 'Android 16' }
     steps:
       - uses: actions/checkout@v4
       - uses: actions/download-artifact@v4
@@ -187,6 +188,7 @@ jobs:
           target: ${{ matrix.image }}
           arch: x86_64
           disable-animations: true
+          ram-size: 4096M      # less, and Android's low-memory killer stops the app before it opens
           emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim
           script: .github/scripts/launch_check.sh apk/*.apk
       - uses: actions/upload-artifact@v4
