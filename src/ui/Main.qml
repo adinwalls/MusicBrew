@@ -270,16 +270,16 @@ Window {
                 id: headTop; width: parent.width; height: 30; z: 1      // stays on top when the tracks scroll under it
                 Rectangle { anchors.fill: parent; color: Theme.header }
                 Row {   // add a track
-                    anchors { left: parent.left; leftMargin: 12; verticalCenter: parent.verticalCenter }
-                    spacing: 6
+                    anchors { left: parent.left; leftMargin: 8; verticalCenter: parent.verticalCenter }
+                    spacing: 4
                     Repeater {
-                        model: [{ t: "+ Drums", n: "Add a Drummer track" }, { t: "+ Audio", n: "Add an audio track to record onto" }, { t: "+ Keys", n: "Add an instrument track: piano, bass or pad" }]
+                        model: [{ t: "+ Drums", n: "Add a Drummer track" }, { t: "+ Audio", n: "Add an audio track to record onto" }, { t: "+ Keys", n: "Add an instrument track: piano, bass or pad" }, { t: "+ Suno", n: "Add stems downloaded from Suno" }]
                         Rectangle {
-                            height: 20; width: addText.width + 12; radius: 5; color: "transparent"; border.width: 1; border.color: Theme.border
+                            height: 20; width: addText.width + 10; radius: 5; color: "transparent"; border.width: 1; border.color: Theme.border
                             opacity: index === 0 && App.busy ? 0.5 : 1
                             Accessible.role: Accessible.Button; Accessible.name: modelData.n
                             Text { id: addText; anchors.centerIn: parent; text: modelData.t; color: Theme.text; font.family: Theme.uiFont; font.pixelSize: 10; font.bold: true }
-                            TapHandler { onTapped: index === 0 ? App.addDrummer(-1) : index === 1 ? App.addAudioTrack() : App.addInstrument("piano") }
+                            TapHandler { onTapped: index === 0 ? App.addDrummer(-1) : index === 1 ? App.addAudioTrack() : index === 2 ? App.addInstrument("piano") : App.suno.look() }
                         }
                     }
                 }
@@ -297,10 +297,11 @@ Window {
                 x: 12; y: 46; width: parent.width - 24; spacing: 12
                 Text {
                     width: parent.width; wrapMode: Text.WordWrap
-                    text: "No tracks yet. Add a Drummer to start a song, or drop audio files anywhere on this window."
+                    text: "No tracks yet. Add a Drummer to start a song, drop audio files anywhere on this window, or bring in stems from Suno."
                     color: Theme.subText; font.family: Theme.uiFont; font.pixelSize: 12
                 }
                 PillButton { text: App.busy ? "Loading…" : "Add a Drummer"; enabled: !App.busy; opacity: App.busy ? 0.6 : 1; onClicked: App.addDrummer(-1) }
+                PillButton { text: "Add from Suno"; onClicked: App.suno.look() }
             }
         }
         Rectangle {
@@ -487,7 +488,13 @@ Window {
             PianoRoll { id: pianoRoll; anchors.fill: parent; visible: win.rollOpen; trackIndex: win.rollTrack; clipIndex: win.rollClip; onDone: { win.rollTrack = -1; win.rollClip = -1 } }
         }
 
+        SunoCard {       // stems downloaded from Suno, offered as they arrive; then Play and Undo
+            anchors { right: parent.right; rightMargin: 16; bottom: editor.visible ? editor.top : updateBar.top; bottomMargin: 12 }
+            z: 25
+        }
+
         UpdateBar {      // a newer MusicBrew is offered here
+            id: updateBar
             anchors { left: parent.left; right: parent.right; bottom: status.top }
             z: 20
             onRestartAsked: win.close()      // the usual questions about unsaved work come first

@@ -119,6 +119,7 @@ struct Track
     // guessed from the audio unless the person chose it themselves.
     std::string sounds;
     bool soundsChosen = false;
+    std::string group;                        // tracks that belong together (the stems of one Suno song) share a colour; empty: none
     std::shared_ptr<TrackShared> shared = std::make_shared<TrackShared>();
     std::vector<Region> regions;
     // A double: a second take of another track (its lead), kept in time with it. `sync` is how tightly:

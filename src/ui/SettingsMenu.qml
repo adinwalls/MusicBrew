@@ -13,7 +13,7 @@ Item {
     property bool codeAsked: false         // the browser has been sent to Dropbox; waiting for the code
     function open() { visible = true; App.inputListening = true }
     // The text boxes must let go of the keyboard, or Space, Delete and the other keys keep typing into a box nobody can see.
-    function close() { App.inputListening = false; codeField.input.focus = false; keyField.input.focus = false; folderField.input.focus = false; visible = false; if (parent) parent.forceActiveFocus() }
+    function close() { App.inputListening = false; codeField.input.focus = false; keyField.input.focus = false; folderField.input.focus = false; sunoField.input.focus = false; visible = false; if (parent) parent.forceActiveFocus() }
     MouseArea { anchors.fill: parent; onClicked: root.close() }
 
     component Heading: Text { color: Theme.label; font.family: Theme.uiFont; font.pixelSize: 11; font.bold: true; font.letterSpacing: 1.8 }
@@ -91,6 +91,16 @@ Item {
                     }
                 }
                 Note { text: App.audioStatus.indexOf("off") >= 0 ? "The audio is off, so there is no input to show." : "Sing or play: the bar should move, and stay out of the red. Set the input's own gain on your interface or in the system's sound settings." }
+                Rectangle { width: parent.width; height: 1; color: Theme.border }
+
+                Heading { text: "SUNO" }
+                Row2 { label: "Offer Suno downloads as they arrive"; Segment { labels: ["Off", "On"]; current: App.suno.watching ? 1 : 0; onPicked: (i) => App.suno.watching = (i === 1) } }
+                Row {
+                    width: parent.width; spacing: 8
+                    Field { id: sunoField; width: parent.width - sunoUse.width - 8; hint: "Folder to watch"; text: App.suno.folder; onAccepted: if (!App.suno.setFolder(text)) text = App.suno.folder }
+                    PillButton { id: sunoUse; text: "Use folder"; onClicked: if (!App.suno.setFolder(sunoField.text)) sunoField.text = App.suno.folder }
+                }
+                Note { text: "Stems you download from suno.com land in this folder (Chrome's Downloads unless you changed it) and are offered on a card, ready to add. MusicBrew never connects to Suno or uses your Suno account." }
                 Rectangle { width: parent.width; height: 1; color: Theme.border }
 
                 Heading { text: "DROPBOX" }

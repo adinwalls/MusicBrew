@@ -6,6 +6,7 @@
 #include "../engine/Session.hpp"
 #include "../engine/VoxInsert.hpp"
 #include "Dropbox.hpp"
+#include "SunoInbox.hpp"
 #include "../engine/TrackEffects.hpp"
 #include "../engine/Amp.hpp"
 #include <QObject>
@@ -102,6 +103,7 @@ class AppController : public QObject
     Q_PROPERTY(bool inputListening READ inputListening WRITE setInputListening NOTIFY inputsChanged)   // keep the input open to show its level
     Q_PROPERTY(QObject* updates READ updates CONSTANT)                    // looking for a newer MusicBrew and installing it
     Q_PROPERTY(QObject* dropbox READ dropbox CONSTANT)                    // sign-in, folder and sync status, for the settings page
+    Q_PROPERTY(QObject* suno READ suno CONSTANT)                          // Suno downloads waiting to come in, and the card that offers them
     Q_PROPERTY(QVariantList songs READ songs NOTIFY songsChanged)       // [{name, path, when}], newest first
     Q_PROPERTY(QString songsFolder READ songsFolder NOTIFY songsFolderChanged)        // where songs are saved and listed from
     Q_PROPERTY(QString songsFolderShown READ songsFolderShown NOTIFY songsFolderChanged)   // the same, with ~ for the home folder
@@ -288,6 +290,11 @@ public:
     Q_INVOKABLE bool restoreVersion(const QString& file);
     Q_INVOKABLE void nameVersion(const QString& file, const QString& label);   // a note on a version; empty removes it
     QObject* dropbox() const { return cloud; }
+    QObject* suno() const { return inbox; }
+    // Stems downloaded from Suno (or the whole song): one track each, named after the part, sharing one colour,
+    // vocals at the top. On an empty song they set its tempo, bar lines and key; otherwise they are stretched to
+    // the song's tempo and their first downbeat lands on the bar the playhead is in. One step to undo.
+    Q_INVOKABLE void addSunoStems(const QStringList& files, const QString& title);
     QObject* updates() const;
     class Updater* updater = nullptr;
     QStringList inputNames() const;
@@ -432,6 +439,7 @@ private:
     void markChanged();                                 // marks the song as changed since it was last saved
     void setClean(const QString& songName);
     Dropbox* cloud = nullptr;
+    SunoInbox* inbox = nullptr;
     QTimer autosaveTimer;
     QTimer followTimer;          // a tempo change settles for a moment before the audio is re-timed to it
     std::map<std::pair<const musicbrew::AudioClip*, long>, std::weak_ptr<const musicbrew::AudioClip>> stretched;   // takes already re-timed, by take and rate
