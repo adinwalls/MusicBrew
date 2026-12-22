@@ -143,6 +143,9 @@ class AppController : public QObject
     Q_PROPERTY(bool instrumentShown READ instrumentShown NOTIFY effectChanged)   // an instrument track is selected
     Q_PROPERTY(QVariantList instrumentSounds READ instrumentSounds CONSTANT)              // our own sounds: id, group, name, about
     Q_PROPERTY(QString instrumentSound READ instrumentSound NOTIFY effectChanged)         // the one the selected track plays ("": a plugin)
+    Q_PROPERTY(int arpPattern READ arpPattern NOTIFY effectChanged)      // the arpeggiator of the selected instrument track; 0: off
+    Q_PROPERTY(int arpSpeed READ arpSpeed NOTIFY effectChanged)
+    Q_PROPERTY(int arpOctaves READ arpOctaves NOTIFY effectChanged)
     Q_PROPERTY(int instrumentLow READ instrumentLow NOTIFY effectChanged)                 // the C its keyboard starts on
     Q_PROPERTY(QString instrumentPlugin READ instrumentPlugin NOTIFY effectChanged)       // the plugin that plays it instead ("": none)
     Q_PROPERTY(QString midiStatus READ midiStatus NOTIFY midiChanged)            // which MIDI keyboards are being listened to
@@ -275,6 +278,10 @@ public:
     QVariantList instrumentSounds() const;
     QString instrumentSound() const;
     int instrumentLow() const;
+    int arpPattern() const;
+    int arpSpeed() const;
+    int arpOctaves() const;
+    Q_INVOKABLE void setArp(int pattern, int speed, int octaves);
     Q_INVOKABLE void chooseSound(const QString& id);           // the selected instrument track plays this one from now on
     QString instrumentPlugin() const;
     QString midiStatus() const;

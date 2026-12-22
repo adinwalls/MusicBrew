@@ -61,10 +61,11 @@ Item {
                 Credit { what: "Big Rusty, Swirly and Unruly kits"; who: "Karoryfer Samples. Public domain (CC0)." }
                 Credit { what: "The Piano"; who: "Salamander Grand Piano V3 by Alexander Holm. Creative Commons Attribution 3.0, adapted (fewer samples, shortened) for MusicBrew." }
                 Credit { what: "The Bass"; who: "Growlybass by Karoryfer Samples. Public domain (CC0)." }
-                Credit { what: "Electric pianos, Lo-fi keys, Electric piano cloud, Everything on tape"; who: "Based on jRhodes3d by Jeffrey Learman, github.com/sfzinstruments/jlearman.jRhodes3d. Creative Commons Attribution 4.0, adapted (fewer samples, shortened, evened out) for MusicBrew." }
+                Credit { what: "Electric pianos, Lo-fi keys, Electric piano cloud, Everything on tape, FM keys, FM electric piano"; who: "Based on jRhodes3d by Jeffrey Learman, github.com/sfzinstruments/jlearman.jRhodes3d. Creative Commons Attribution 4.0, adapted (fewer samples, shortened, evened out) for MusicBrew." }
                 Credit { what: "Upright and Felt pianos, Bright 80s grand, the organs and recorders, mallets, bells, glasses, Tenor sax"; who: "Versilian Community Sample Library, by Versilian Studios and contributors. Public domain (CC0)." }
                 Credit { what: "Strings, horns, harp and flute, also in the pads"; who: "VSCO 2 Community Edition by Versilian Studios. Public domain (CC0)." }
-                Credit { what: "Upright bass"; who: "Meatbass by Karoryfer Samples. Public domain (CC0)." }
+                Credit { what: "The synths"; who: "Made for MusicBrew with open-source synth voices by Emilie Gillet (MIT licence), and with the instruments above layered inside." }
+                Credit { what: "Upright bass, also in the synth basses"; who: "Meatbass by Karoryfer Samples. Public domain (CC0)." }
                 Credit { what: "Virtuosity kit, shaker, cabasa and tambourine"; who: "Versilian Studios, Virtuosity Drums. Public domain (CC0)." }
                 Credit { what: "808 kit"; who: "Synthesised for MusicBrew." }
 

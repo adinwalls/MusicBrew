@@ -1,0 +1,5 @@
+name Super pluck
+release 0.51
+finish level 1.093 out 0.417 lowcut 90 drive 0.05 low 1 high 2 comp 0.55
+space 6 22 3 24
+samples samples/super-pluck

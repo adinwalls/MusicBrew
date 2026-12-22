@@ -1,0 +1,5 @@
+name Glass pluck
+release 0.71
+finish level 0.856 out 0.422 lowcut 90 drive 0.05 low 1.2 high 2 comp 0.55 tape 0.2 warm 0.2
+space 13 26 3 26
+samples samples/glass-pluck

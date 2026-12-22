@@ -2935,6 +2935,7 @@ bool AppController::saveTo(const QString& folder, bool recovery)
             QJsonObject in { { "sound", QString::fromStdString(t.instrumentId) }, { "clips", clips } };
             if (auto* p = dynamic_cast<musicbrew::Lv2Insert*>(t.player.get()))
                 in["plugin"] = QJsonObject { { "uri", QString::fromStdString(p->info().uri) }, { "name", QString::fromStdString(p->info().name) }, { "state", QString::fromStdString(p->saveState()) } };
+            if (t.arp.pattern > 0) in["arp"] = QJsonObject { { "pattern", t.arp.pattern }, { "speed", t.arp.speed }, { "octaves", t.arp.octaves } };
             o["instrument"] = in;
         }
         if (t.groove >= 0 && library && t.drums)
@@ -3226,6 +3227,8 @@ void AppController::openSong(const QString& path)
             {
                 const QJsonObject in = o.value("instrument").toObject();
                 QString sound = in.value("sound").toString(QStringLiteral("piano"));
+                if (const QJsonObject a = in.value("arp").toObject(); !a.isEmpty())
+                    t.arp = { std::clamp(a.value("pattern").toInt(), 0, (int) musicbrew::Arp::kPatterns - 1), std::clamp(a.value("speed").toInt(2), 0, musicbrew::Arp::kSpeeds - 1), std::clamp(a.value("octaves").toInt(1), 1, 3) };
                 if (sound == QLatin1String("plugin"))
                 {
                     // An instrument plugin, set as it was. If this computer does not have it, the notes play on the piano.
@@ -3924,6 +3927,21 @@ QString AppController::instrumentSound() const
 }
 
 bool AppController::soundIsBass(const std::string& id) const { const Sound* s = soundNamed(QString::fromStdString(id)); return s && s->low <= 24; }
+
+int AppController::arpPattern() const { const auto* t = instrumentTrack(); return t ? t->arp.pattern : 0; }
+int AppController::arpSpeed() const { const auto* t = instrumentTrack(); return t ? t->arp.speed : 2; }
+int AppController::arpOctaves() const { const auto* t = instrumentTrack(); return t ? t->arp.octaves : 1; }
+void AppController::setArp(int pattern, int speed, int octaves)
+{
+    auto* t = instrumentTrack();
+    if (!t || t->player || taking || exporting) return;
+    const musicbrew::Arp to { std::clamp(pattern, 0, (int) musicbrew::Arp::kPatterns - 1), std::clamp(speed, 0, musicbrew::Arp::kSpeeds - 1), std::clamp(octaves, 1, 3) };
+    if (to.pattern == t->arp.pattern && to.speed == t->arp.speed && to.octaves == t->arp.octaves) return;
+    remember();
+    t->arp = to;
+    sessionChanged();
+    emit effectChanged();
+}
 
 int AppController::instrumentLow() const
 {

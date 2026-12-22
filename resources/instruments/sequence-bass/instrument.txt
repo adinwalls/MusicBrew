@@ -1,0 +1,6 @@
+name Sequence bass
+release 0.14
+line 0
+finish level 1.38 out 0.562 lowcut 34 drive 0.1 low 0.7 high 2 comp 0.8 dark 900 opens 6 opensHz 0.06 tape 0.4 warm 0.4 amp 0.3 ampDrive 8.374 ampLevel 0.0710 ampTop 4500 ampLow 95
+space 0 9 2 16
+samples samples/sequence-bass

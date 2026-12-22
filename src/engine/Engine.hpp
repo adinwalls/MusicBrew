@@ -120,6 +120,7 @@ struct TrackRT
     std::vector<HitRT> hits;                 // sorted by start
     std::shared_ptr<const Instrument> instrument;   // instrument tracks only
     std::shared_ptr<InstrumentShared> synth;
+    Arp arp;
     std::shared_ptr<PluginInstrument> player; // an instrument plugin that makes the sound in place of `instrument`
     std::vector<NoteRT> notes;               // sorted by start
     static constexpr int kPlugins = 4;       // other people's plugins a track (or the master) can carry, after its own effects
@@ -535,14 +536,7 @@ private:
             t.player->play(midiEvents, count, scratchL, scratchR, n);
             return;
         }
-        d.takeLive(*t.instrument);
-        if (running)
-        {
-            auto it = std::lower_bound(t.notes.begin(), t.notes.end(), pos, [](const NoteRT& h, int64_t p) { return h.start < p; });
-            for (; it != t.notes.end() && it->start < pos + n; ++it)
-                d.noteOn(*t.instrument, it->note, it->velocity, (int) (it->start - pos), it->length, false);
-        }
-        else d.releaseWritten();
+        d.playNotes(*t.instrument, t.notes, t.arp, pos, n, running, current->samplesPerBeat, current->gridOffset);
         d.render(*t.instrument, scratchL, scratchR, n, sr);
         d.finish.process(t.instrument->finish, t.instrument->id, scratchL, scratchR, n, sr);
     }

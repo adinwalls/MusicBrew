@@ -1,0 +1,6 @@
+name FM slap bass
+release 0.17
+line 0
+finish level 2.755 out 0.61 lowcut 36 drive 0.1 low 1 high 0 comp 0.9 amp 0.2 ampDrive 8.010 ampLevel 0.0398 ampTop 4500 ampLow 95
+space 1 9 0 0
+samples samples/fm-slap

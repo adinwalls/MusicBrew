@@ -1,0 +1,5 @@
+name Home keyboard organ
+release 0.20
+finish level 1.818 out 0.501 lowcut 60 drive 0.1 low 2.7 high 1 comp 0.8 spin 0.2 spinHz 0.8 spinDepth 33 tape 0.9 warm 0.5 wide 0.6 amp 0.35 ampDrive 4.154 ampLevel 0.0903 ampTop 5200 ampLow 95
+space 1 20 0 0
+samples samples/home-organ

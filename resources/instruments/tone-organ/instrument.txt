@@ -1,0 +1,5 @@
+name Tone organ
+release 0.71
+finish level 1.159 out 0.479 lowcut 45 drive 0.15 low 1.5 high 1 comp 0.75 spin 0.24 spinHz 0.75 spinDepth 41 wide 0.65 amp 0.25 ampDrive 5.434 ampLevel 0.0636 ampTop 4500 ampLow 95
+space 13 26 0 0
+samples samples/tone-organ

@@ -1,0 +1,5 @@
+name Ensemble strings
+release 2.57
+finish level 1.219 out 0.543 lowcut 60 drive 0.1 low 2 high 1 comp 0.75 phaser 0.6 phaserHz 0.12 phaserLow 250 phaserHigh 3000 ensemble 0.55 tape 0.55 warm 0.45
+space 13 30 0 0
+samples samples/ensemble-strings

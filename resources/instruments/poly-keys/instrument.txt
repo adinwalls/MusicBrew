@@ -1,0 +1,5 @@
+name Poly keys
+release 0.71
+finish level 1.56 out 0.543 lowcut 60 drive 0.1 low 2.2 high 2 comp 0.75 ensemble 0.5 tape 0.55 warm 0.55
+space 13 20 0 0
+samples samples/poly-keys

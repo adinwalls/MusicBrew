@@ -1,0 +1,6 @@
+name FM punch
+release 0.20
+line 0
+finish level 1.955 out 0.531 lowcut 32 drive 0.1 low 1.7 high 2 comp 0.8 tape 0.3 warm 0.3 amp 0.35 ampDrive 6.827 ampLevel 0.0747 ampTop 4500 ampLow 95
+space 0 8 0 0
+samples samples/fm-punch

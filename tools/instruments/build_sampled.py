@@ -18,6 +18,8 @@ Needs ffmpeg and numpy. See build_instruments.py for the format of instrument.tx
 import glob, os, re, subprocess, sys
 from concurrent.futures import ProcessPoolExecutor
 import numpy as np
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import synth_sounds
 
 SR = 48000
 STEP = {'c': 0, 'd': 2, 'e': 4, 'f': 5, 'g': 7, 'a': 9, 'b': 11}
@@ -350,6 +352,9 @@ SETS = {
 }
 
 
+for _id, _v in synth_sounds.V.items():
+    SETS[_id] = ((lambda i: lambda: synth_sounds.maker(ROOT, i))(_id), _v['lo'], _v['hi'], _v['seconds'], _v['seconds'], _v['layers'], bool(_v['held']), True)
+
 def build(name, out):
     make, low, high, s0, s1, layers, held, stereo = SETS[name]
     f = make()
@@ -490,6 +495,33 @@ LEVELS = {
     'wave-strings': (1.116, 0.412),
     'brass-organ': (1.225, 0.432),
     'on-tape': (1.447, 0.582),
+    'fm-punch': (1.955, 0.531),
+    'fold-growl': (2.840, 0.513),
+    'picked-string': (1.818, 0.575),
+    'reese': (2.823, 0.646),
+    'solid-fm': (1.921, 0.550),
+    'sequence-bass': (1.380, 0.562),
+    'fm-slap': (2.755, 0.610),
+    'fm-keys': (1.268, 0.543),
+    'poly-keys': (1.560, 0.543),
+    'super-pluck': (1.093, 0.417),
+    'glass-pluck': (0.856, 0.422),
+    'fm-epiano': (1.470, 0.507),
+    'fm-brass': (1.755, 0.525),
+    'home-organ': (1.818, 0.501),
+    'tone-organ': (1.159, 0.479),
+    'haze-pad': (1.044, 0.550),
+    'super-pad': (1.306, 0.468),
+    'wave-pad': (1.000, 0.531),
+    'vintage-strings': (1.231, 0.513),
+    'big-brass': (0.999, 0.447),
+    'ensemble-strings': (1.219, 0.543),
+    'fm-glass': (1.214, 0.550),
+    'strum-plate': (1.089, 0.417),
+    'strum-plate-tape': (1.127, 0.380),
+    'chords-strum': (1.674, 0.543),
+    'glide-lead': (2.929, 0.363),
+    'soft-lead': (2.856, 0.376),
 }      # id: (level, out), filled in below
 
 
@@ -503,7 +535,18 @@ def sounds(out):
         lines += (['steep'] if steep else []) + [f'space {space}', f'samples samples/{samples}']
         open(os.path.join(out, id, 'instrument.txt'), 'w').write('\n'.join(lines) + '\n')
         ours.append((id, group, name, about, low))
-    order = ['Pianos', 'Electric keys', 'Organs', 'Pads', 'Strings, horns and harp', 'Mallets and bells', 'Basses', 'Winds']
+    amps = {l.split()[0]: ' ' + l.split(' ', 1)[1].strip() for l in open(os.path.join(os.path.dirname(os.path.abspath(__file__)), 'synth_amps.txt'))}
+    for id, v in synth_sounds.V.items():
+        if 'name' not in v:
+            continue
+        level, gain = LEVELS.get(id, (1.0, 1.0))
+        os.makedirs(os.path.join(out, id), exist_ok=True)
+        lines = [f"name {v['name']}", f"release {v['release'] / 0.35:.2f}"] + ([f"line {v['line']}"] if v['line'] is not None else [])
+        lines += [f"finish level {level} out {gain} {v['finish'][0]}{amps.get(id, '')}", f"space {v['space']}", f'samples samples/{id}']
+        lines += [f'strum samples/{synth_sounds.STRUM[id]}'] if id in synth_sounds.STRUM else []
+        open(os.path.join(out, id, 'instrument.txt'), 'w').write('\n'.join(lines) + '\n')
+        ours.append((id, v['group'], v['name'], v['about'], v['low']))
+    order = ['Pianos', 'Electric keys', 'Organs', 'Pads', 'Strings, horns and harp', 'Mallets and bells', 'Basses', 'Winds', 'Synth basses', 'Synth keys and plucks', 'Synth pads', 'Strum plates', 'Leads']
     ours.sort(key=lambda r: order.index(r[1]))
     open(os.path.join(out, 'sounds.txt'), 'w').write('# id | group | name | what it is | the C its keyboard starts on. Written by tools/instruments/build_sampled.py\n'
                                                      + ''.join(' | '.join(map(str, r)) + '\n' for r in ours))

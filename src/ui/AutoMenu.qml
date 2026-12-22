@@ -49,7 +49,7 @@ Item {
                             width: 7; height: 7; radius: 3.5; color: modelData.shown ? Theme.accentText : Theme.accent
                         }
                         HoverHandler { id: rowHover; cursorShape: Qt.PointingHandCursor }
-                        TapHandler { onTapped: { const t = root.track, id = modelData.id; root.closed(); App.showAutomation(t, id) } }      // closed first: showing the line rebuilds this list
+                        TapHandler { gesturePolicy: TapHandler.ReleaseWithinBounds; onTapped: { const t = root.track, id = modelData.id; root.closed(); App.showAutomation(t, id) } }      // closed first: showing the line rebuilds this list
                     }
                 }
                 Rectangle { width: body.width; height: 1; color: Theme.border; visible: root.shown !== null }
@@ -61,7 +61,7 @@ Item {
                         Accessible.role: Accessible.Button; Accessible.name: modelData
                         Text { x: 8; anchors.verticalCenter: parent.verticalCenter; text: modelData; color: Theme.subText; font.family: Theme.uiFont; font.pixelSize: 12 }
                         HoverHandler { id: endHover; cursorShape: Qt.PointingHandCursor }
-                        TapHandler { onTapped: { const t = root.track, hide = index === 0; root.closed(); if (hide) App.showAutomation(t, ""); else App.clearAutomation(t) } }
+                        TapHandler { gesturePolicy: TapHandler.ReleaseWithinBounds; onTapped: { const t = root.track, hide = index === 0; root.closed(); if (hide) App.showAutomation(t, ""); else App.clearAutomation(t) } }
                     }
                 }
                 Text {

@@ -1,0 +1,5 @@
+name Vintage strings
+release 2.29
+finish level 1.231 out 0.513 lowcut 60 drive 0.15 low 2 high 2 comp 0.65 dark 3500 opens 2.5 ensemble 0.45 tape 0.7 warm 0.55 wide 1.2
+space 13 32 0 0
+samples samples/vintage-strings

@@ -1,0 +1,5 @@
+name Haze pad
+release 3.43
+finish level 1.044 out 0.55 lowcut 45 drive 0.1 low 2.3 high 2 chorus 0.2 chorusHz 0.3 comp 0.65 dark 2200 opens 3 opensHz 0.08 tape 0.7 warm 0.7 wide 1.05
+space 21 36 0 0
+samples samples/haze-pad

@@ -1,0 +1,5 @@
+name FM glass pad
+release 3.43
+finish level 1.214 out 0.55 lowcut 55 drive 0.1 low 2 high 1 chorus 0.2 chorusHz 0.3 comp 0.65 dark 3000 opens 3 opensHz 0.08 wide 1.01
+space 14 36 0 0
+samples samples/fm-glass

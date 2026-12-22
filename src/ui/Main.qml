@@ -124,6 +124,13 @@ Window {
         shown: win.soundsOpen && App.instrumentShown && editor.visible && !win.rollOpen
         onClosed: win.soundsOpen = false
     }
+    property bool arpOpen: false       // the arpeggiator, above the keyboard
+    ArpMenu {
+        x: 0; y: 0; width: win.width; height: parent.height - status.height - editor.height
+        shown: win.arpOpen && App.instrumentShown && editor.visible && !win.rollOpen
+        onClosed: win.arpOpen = false
+    }
+    Shortcut { sequence: "Escape"; enabled: win.arpOpen && !win.soundsOpen; onActivated: win.arpOpen = false }
     Shortcut { sequence: "Escape"; enabled: win.soundsOpen; onActivated: win.soundsOpen = false }
     property var renameBox: null       // the box a track's name is being typed in
     readonly property bool renaming: renameBox !== null
@@ -503,7 +510,7 @@ Window {
             height: App.drummerShown ? Math.round(250 * Theme.unit) : App.effectsShown ? Math.round(210 * Theme.unit) + keysHeight : 0
             visible: height > 0 && !win.mixer
             DrummerEditor { anchors.fill: parent; visible: App.drummerShown; section: win.drumSectionTrack === App.selectedTrack ? win.drumSection : -1 }
-            InstrumentPanel { anchors { left: parent.left; right: parent.right; top: parent.top } height: editor.keysHeight; visible: App.instrumentShown && !win.rollOpen; onDrawAsked: win.drawNotes(); onSoundsAsked: win.soundsOpen = !win.soundsOpen }
+            InstrumentPanel { anchors { left: parent.left; right: parent.right; top: parent.top } height: editor.keysHeight; visible: App.instrumentShown && !win.rollOpen; onDrawAsked: win.drawNotes(); onSoundsAsked: { win.arpOpen = false; win.soundsOpen = !win.soundsOpen } onArpAsked: { win.soundsOpen = false; win.arpOpen = !win.arpOpen } }
             EffectRack { anchors { fill: parent; topMargin: editor.keysHeight } visible: App.effectsShown && !App.drummerShown && !win.rollOpen }
             PianoRoll { id: pianoRoll; anchors.fill: parent; visible: win.rollOpen; trackIndex: win.rollTrack; clipIndex: win.rollClip; onDone: { win.rollTrack = -1; win.rollClip = -1 } }
         }

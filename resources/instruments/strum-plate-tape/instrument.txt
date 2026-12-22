@@ -1,0 +1,5 @@
+name Strum plate, worn tape
+release 2.86
+finish level 1.127 out 0.38 lowcut 110 comp 0.4 tape 0.8 warm 0.5
+space 1 18 3 18
+samples samples/strum-plate-tape

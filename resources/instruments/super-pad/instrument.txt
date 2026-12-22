@@ -1,0 +1,5 @@
+name Super pad
+release 2.29
+finish level 1.306 out 0.468 lowcut 50 drive 0.1 low 1.5 high 2 comp 0.7 dark 2600 opens 3 opensHz 0.07 phaser 0.5 phaserHz 0.07 phaserLow 300 phaserHigh 3500 wide 1.3
+space 14 34 0 0
+samples samples/super-pad

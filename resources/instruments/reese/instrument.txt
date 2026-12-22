@@ -1,0 +1,6 @@
+name Reese
+release 0.34
+line 0.05
+finish level 2.823 out 0.646 lowcut 30 drive 0.1 low 1 high 1 comp 0.8 dark 1100 opens 3.5 opensHz 0.11 phaser 0.7 phaserHz 0.09 phaserLow 200 phaserHigh 1800 wide 1.7 amp 0.4 ampDrive 8.990 ampLevel 0.0928 ampTop 4500 ampLow 95
+space 0 9 0 0
+samples samples/reese

@@ -1,0 +1,5 @@
+name FM brass
+release 0.40
+finish level 1.755 out 0.525 lowcut 70 drive 0.15 low 2 high 2 comp 0.75 chorus 0.2 chorusHz 0.4 tape 0.4 warm 0.4
+space 4 24 0 0
+samples samples/fm-brass

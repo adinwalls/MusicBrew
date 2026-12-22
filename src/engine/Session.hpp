@@ -136,6 +136,7 @@ struct Track
     std::string instrumentId;         // "piano", "bass", "pad", or "plugin" (then `player` makes the sound), for saving
     std::shared_ptr<InstrumentShared> synth;
     std::shared_ptr<PluginInstrument> player;   // an instrument plugin (LV2) on the track; `instrument` then only names it
+    Arp arp;                          // the arpeggiator (our own sounds only)
     std::vector<NoteRegion> noteRegions;
     // A Drummer track: which groove it plays and where its pad is (groove -1: plays its regions as they are).
     int groove = -1;
@@ -226,7 +227,7 @@ struct Session
             }
             if (t.instrument && t.synth)
             {
-                rt.instrument = t.instrument; rt.synth = t.synth; rt.player = t.player;
+                rt.instrument = t.instrument; rt.synth = t.synth; rt.player = t.player; rt.arp = t.arp;
                 for (const auto& r : t.noteRegions)
                     for (const auto& n : r.notes)
                     {

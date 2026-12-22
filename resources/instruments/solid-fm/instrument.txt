@@ -1,0 +1,6 @@
+name Solid FM
+release 0.20
+line 0
+finish level 1.921 out 0.55 lowcut 32 drive 0.1 low 1.8 high 2 comp 0.9 tape 0.5 warm 0.5 amp 0.4 ampDrive 7.840 ampLevel 0.0831 ampTop 4500 ampLow 95
+space 0 8 0 0
+samples samples/solid-fm

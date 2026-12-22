@@ -1,0 +1,11 @@
+fm-punch amp 0.35 ampDrive 6.827 ampLevel 0.0747 ampTop 4500 ampLow 95
+fold-growl amp 0.5 ampDrive 6.364 ampLevel 0.1390 ampTop 4500 ampLow 95
+picked-string amp 0.35 ampDrive 7.994 ampLevel 0.0746 ampTop 4500 ampLow 95
+reese amp 0.4 ampDrive 8.990 ampLevel 0.0928 ampTop 4500 ampLow 95
+solid-fm amp 0.4 ampDrive 7.840 ampLevel 0.0831 ampTop 4500 ampLow 95
+sequence-bass amp 0.3 ampDrive 8.374 ampLevel 0.0710 ampTop 4500 ampLow 95
+fm-slap amp 0.2 ampDrive 8.010 ampLevel 0.0398 ampTop 4500 ampLow 95
+fm-epiano amp 0.18 ampDrive 5.311 ampLevel 0.0448 ampTop 4500 ampLow 95
+home-organ amp 0.35 ampDrive 4.154 ampLevel 0.0903 ampTop 5200 ampLow 95
+tone-organ amp 0.25 ampDrive 5.434 ampLevel 0.0636 ampTop 4500 ampLow 95
+glide-lead amp 0.5 ampDrive 6.290 ampLevel 0.1318 ampTop 4500 ampLow 95

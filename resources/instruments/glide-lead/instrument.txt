@@ -1,0 +1,6 @@
+name Glide lead
+release 0.51
+line 0.06
+finish level 2.929 out 0.363 lowcut 100 drive 0.1 low 1 high 2 chorus 0.2 chorusHz 0.4 comp 0.8 tape 0.35 warm 0.35 amp 0.5 ampDrive 6.290 ampLevel 0.1318 ampTop 4500 ampLow 95
+space 7 22 3 22
+samples samples/glide-lead

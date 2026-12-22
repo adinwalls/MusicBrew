@@ -1,0 +1,5 @@
+name FM keys
+release 0.86
+finish level 1.268 out 0.543 lowcut 50 drive 0.1 low 2 high 2 comp 0.65 phaser 0.55 phaserHz 0.22 phaserLow 300 phaserHigh 2400 spin 0.18 spinHz 0.8 spinDepth 33 tape 0.35 warm 0.35 wide 0.5
+space 7 20 0 0
+samples samples/fm-keys

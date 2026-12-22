@@ -1,0 +1,6 @@
+name Fold growl
+release 0.23
+line 0.03
+finish level 2.84 out 0.513 lowcut 32 drive 0.1 low 1 high 1 comp 0.85 phaser 0.8 phaserHz 0.18 phaserLow 300 phaserHigh 2600 amp 0.5 ampDrive 6.364 ampLevel 0.1390 ampTop 4500 ampLow 95
+space 0 9 0 0
+samples samples/fold-growl

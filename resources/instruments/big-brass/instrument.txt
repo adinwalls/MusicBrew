@@ -1,0 +1,5 @@
+name Big brass pad
+release 3.14
+finish level 0.999 out 0.447 lowcut 40 drive 0.1 low 2 high 2 comp 0.65 dark 2200 opens 3.2 opensHz 0.07 tape 0.55 warm 0.4 wide 1.25
+space 14 34 0 0
+samples samples/big-brass

@@ -30,6 +30,9 @@ struct Instrument
     bool pad = false;             // no samples: the built-in pad synth
     bool external = false;        // no samples: a plugin on the track makes the sound (Track::player)
     double release = 0.3;         // seconds a note takes to die away after the key is let go
+    bool line = false;            // one note at a time, as on a mono synth: a new note takes over from the last
+    double glide = 0.0;           // seconds to slide to a note played before the last one was let go; 0: it starts afresh
+    std::vector<Zone> strum;      // a second set of samples, strummed across the octaves by itself while a chord is held
     double attack = 0.0;          // seconds a note takes to swell in; 0: as it was recorded
     std::vector<Zone> zones;      // sorted by root
     Finish finish;                // tape, tone, chorus and so on, part of the sound
@@ -49,6 +52,14 @@ struct PluginInstrument
     virtual ~PluginInstrument() = default;
     // Audio thread. `events` are in order of frame, each before n. Adds n samples of its sound to left and right.
     virtual void play(const Event* events, int count, float* left, float* right, int n) noexcept = 0;
+};
+
+// The arpeggiator of a track: held keys become a pattern in time with the song.
+struct Arp
+{
+    enum Pattern { Off, Up, Down, UpDown, Octaves, Random, Strum, kPatterns };
+    static constexpr int kSpeeds = 4;                 // 1/8, 1/8 triplets, 1/16, 1/16 triplets
+    int pattern = Off, speed = 2, octaves = 1;        // octaves 1..3
 };
 
 // One written note, resolved to samples from the start of the song.
@@ -81,6 +92,9 @@ struct InstrumentShared
         bool on = false;
         const AudioClip* clip = nullptr;   // sampled instruments
         double loopStart = 0.0, loopEnd = 0.0;
+        double glideTo = 1.0, glideK = 1.0, turnTo = 0.0; int turnAt = -1; int64_t turnLeft = -1;      // a slide to another note, waiting for its moment
+        bool strummed = false;
+        float releaseK = 0.0f;             // 0: the instrument's own release
         double at = 0.0, step = 1.0;       // where in the clip, and how fast it is read (the pitch)
         float gain = 1.0f, env = 1.0f;
         int delay = 0;                     // samples into the current block before it starts
@@ -97,7 +111,9 @@ struct InstrumentShared
     bool pedal = false;
     void silence() noexcept { for (auto& v : voices) v.on = false; letGoAll = true; }
     // Starts a note `delay` samples into the next block. `length` < 0: a live note, held until noteOff.
-    void noteOn(const Instrument& inst, int note, float velocity, int delay, int64_t length, bool live) noexcept;
+    void noteOn(const Instrument& inst, int note, float velocity, int delay, int64_t length, bool live, bool strummed = false) noexcept;
+    // This block's notes, from the song and the keyboard: straight to noteOn, or through the arpeggiator.
+    void playNotes(const Instrument& inst, const std::vector<NoteRT>& notes, const Arp& arp, int64_t pos, int n, bool running, double samplesPerBeat, double gridOffset) noexcept;
     void noteOff(int note) noexcept;                 // a live key let go (kept ringing while the pedal is down)
     void releaseWritten() noexcept;                  // the song stopped: written notes die away
     void takeLive(const Instrument& inst) noexcept;  // start and stop what arrived from the keyboard
@@ -111,6 +127,16 @@ struct InstrumentShared
     int midiFor(const std::vector<NoteRT>& notes, int64_t pos, int n, bool running, PluginInstrument::Event* out, int max) noexcept;
 
 private:
+    void keyDown(const Instrument& inst, int note, float velocity) noexcept;
+    void keyUp(const Instrument& inst, int note) noexcept;
+    // The keys held down now, in the order they were pressed (`down` false: only the pedal holds it).
+    struct Key { uint8_t note = 0; float velocity = 0.0f; bool down = false; int64_t since = 0; };
+    static constexpr int kKeys = 32;
+    Key keys[kKeys];
+    int keyCount = 0;
+    int64_t keysSince = 0, clock = 0;    // when the first of them went down; samples on the arpeggiator's clock
+    int64_t lastStep = INT64_MIN;        // the step played last, so a late key does not play it twice
+    bool arpWas = false, ranBefore = false, freshKeys = false;
     // A plugin instrument's written notes that are sounding, and when each is let go.
     struct Held { int64_t end = 0; uint8_t note = 0; };
     static constexpr int kHeld = 256;

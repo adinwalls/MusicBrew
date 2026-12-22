@@ -1,0 +1,5 @@
+name Strum plate, classic
+release 2.57
+finish level 1.089 out 0.417 lowcut 120 comp 0.3
+space 7 22 0 0
+samples samples/strum-plate

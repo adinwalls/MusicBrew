@@ -342,10 +342,12 @@ Any LV2 effect plugin on the computer (in `~/.lv2` or `/usr/lib/lv2`) can go on 
 ## Instruments
 
 1. Press **+ Keys** above the track names. A **Piano** track is added and a keyboard appears above its effects.
-2. The button with the sound's name (**Piano ▴**) opens the list of 45 sounds: pianos, electric keys, organs, pads,
-   strings, mallets, basses and winds. Click one and play it at once; the list stays open until you click beside it
+2. The button with the sound's name (**Piano ▴**) opens the list of 72 sounds, in two halves: **Recorded** (pianos, electric
+   keys, organs, pads, strings, mallets, basses and winds) and **Synths** (basses, keys and plucks, pads, strum plates, leads). Click one and play it at once; the list stays open until you click beside it
    or press Esc. Most bring their own reverb, which shows up as SpaceBrew in the track's effects: change it or take it off
-   there. The 42 newest are built from public recordings by `tools/instruments/build_sampled.py`.
+   there. The recorded ones are built from public recordings by `tools/instruments/build_sampled.py`,
+   the synths by `synth_sounds.py` beside it. The synth basses and leads play one note at a time; Glide lead, Soft lead, Fold growl
+   and Reese slide when the next key goes down before the last is let go. **Chords and strum** strums by itself while a chord is held.
 3. **Play it.** A MIDI keyboard is listened to as soon as it is plugged in: there is nothing to set up, and the line
    above the keys names the keyboard it hears. Without one, click or slide along the keys on the screen (lower
    down on a key plays it harder; **Lower** and **Higher** move the keyboard by an octave). The keyboard always
@@ -357,6 +359,14 @@ Any LV2 effect plugin on the computer (in `~/.lv2` or `/usr/lib/lv2`) can go on 
    (the notes outside are kept and come back if you drag the edge out again), **S** splits at the playhead,
    Delete removes, Ctrl+C / Ctrl+V copy and paste. Changing the tempo keeps the notes on their beats.
 6. The track has the same fader, effects, Space and plugins as an audio track; try AmpBrew on the bass.
+
+### The arpeggiator
+
+**Arp ▴** beside the keyboard turns held keys into a pattern: up, down, up and down, octaves, random, or a strum like a
+hand across strings. Pick the speed (eighths or sixteenths, straight or triplets) and one to three octaves. It follows the
+song's tempo and bars, plays along with the keyboard also while the song is stopped, and works on every built-in sound (not
+on instrument plugins). It is kept in the song and Undo takes it back. The clip keeps the chords you played, not the pattern: draw one long
+chord per bar and change the pattern as often as you like.
 
 ### Drawing and changing notes (the piano roll)
 

@@ -1,0 +1,5 @@
+name FM electric piano
+release 0.46
+finish level 1.47 out 0.507 lowcut 50 drive 0.1 low 1.5 high 2 comp 0.8 phaser 0.5 phaserHz 0.2 phaserLow 350 phaserHigh 2600 spin 0.16 spinHz 4.4 spinDepth 5 tremolo 0.16 tremoloHz 4.2 amp 0.18 ampDrive 5.311 ampLevel 0.0448 ampTop 4500 ampLow 95
+space 7 22 0 0
+samples samples/fm-epiano

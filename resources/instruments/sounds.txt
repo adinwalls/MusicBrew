@@ -44,3 +44,30 @@ bass | Basses | Bass | Electric bass guitar | 24
 upright-bass | Basses | Upright bass | Plucked double bass | 24
 tenor-sax | Winds | Tenor sax | With vibrato | 36
 flute | Winds | Flute | With vibrato | 48
+fm-punch | Synth basses | FM punch | Double bass pluck, small amp | 24
+fold-growl | Synth basses | Fold growl | Slow phaser into an amp | 24
+picked-string | Synth basses | Picked string | Double bass, wooden body, amp | 24
+reese | Synth basses | Reese | Detuned, slow phaser, wide on top | 24
+solid-fm | Synth basses | Solid FM | Double bass pluck, amp, tape | 24
+sequence-bass | Synth basses | Sequence bass | Made for the arpeggiator | 24
+fm-slap | Synth basses | FM slap bass | Double bass pluck, wooden body | 24
+fm-keys | Synth keys and plucks | FM keys | Electric piano, phaser, tape | 36
+poly-keys | Synth keys and plucks | Poly keys | Felt piano, ensemble, tape | 36
+super-pluck | Synth keys and plucks | Super pluck | A harp on every note; try the arpeggiator | 48
+glass-pluck | Synth keys and plucks | Glass pluck | Thumb piano and a glass haze | 48
+fm-epiano | Synth keys and plucks | FM electric piano | Real tines under it, tremolo | 36
+fm-brass | Synth keys and plucks | FM brass | Real horns inside | 36
+home-organ | Synth keys and plucks | Home keyboard organ | Pipes, through its own little speaker | 36
+tone-organ | Synth keys and plucks | Tone organ | Pipes, slowly turning speaker | 36
+haze-pad | Synth pads | Haze pad | Soft piano, violas and air | 36
+super-pad | Synth pads | Super pad | Violins and cellos inside | 36
+wave-pad | Synth pads | Wave pad | Bowed metal and air | 36
+vintage-strings | Synth pads | Vintage strings | Real strings inside, tape | 36
+big-brass | Synth pads | Big brass pad | Slow analog brass, horns inside | 36
+ensemble-strings | Synth pads | Ensemble strings | Real strings, slow phaser, tape | 36
+fm-glass | Synth pads | FM glass pad | Flute, violas and wine glasses | 36
+strum-plate | Strum plates | Strum plate, classic | Slide along the keys, or use Strum | 48
+strum-plate-tape | Strum plates | Strum plate, worn tape | Slide along the keys, or use Strum | 48
+chords-strum | Strum plates | Chords and strum | Hold a chord: the strum plays itself | 48
+glide-lead | Leads | Glide lead | Small amp, tape and air | 48
+soft-lead | Leads | Soft lead | Round and singing | 48

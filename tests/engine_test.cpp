@@ -1257,7 +1257,7 @@ int main()
                     const int note = low + (high - low) * k / 8;
                     if (note > 84) continue;                      // too high to tell by this measure
                     finished(note, 0.55f, 1.0, 1.0);
-                    const double want = 440.0 * std::pow(2.0, (note - 69) / 12.0) * (octaveUp ? 2.0 : 1.0);
+                    const double want = 440.0 * std::pow(2.0, (note - 69) / 12.0) * (octaveUp ? 2.0 : id == "fold-growl" ? 0.5 : 1.0);      // Fold growl has a sub an octave down
                     std::vector<float> m(l.size()); for (size_t i = 0; i < m.size(); ++i) m[i] = l[i] + r[i];
                     const double cents = 1200.0 * std::log2(hzOf(m, 0.25, 0.65, want) / want);
                     if (std::fabs(cents) > std::fabs(worst)) worst = cents;
@@ -1269,8 +1269,8 @@ int main()
                 check(wrong == 0, (id + " is in tune across its keys").c_str());
                 check(finite && top < 1.0f && top > 0.03f, (id + " stays below full scale at its hardest").c_str());
                 const int mid = std::clamp(60, low, high);
-                finished(mid, 0.8f, 0.8, 8.0);
-                check(rms(l, 7.0, 8.0) < 0.003 * rms(l, 0.3, 0.8) + 1e-6, (id + " is silent once its key is let go").c_str());
+                finished(mid, 0.8f, 0.8, 11.0);
+                check(rms(l, 10.0, 11.0) < 0.003 * rms(l, 0.3, 0.8) + 1e-6, (id + " is silent once its key is let go").c_str());
                 if (inst->zones.front().loops[0].end > 0.0)
                 {
                     int rough = 0;
@@ -1287,6 +1287,74 @@ int main()
                 }
             }
             check(found >= 20, "the list of sounds has the sampled instruments in it");
+        }
+        {   // ---- one note at a time, sliding; the arpeggiator in time with the song; the strum under a chord ----
+            const std::string home = std::string(MB_SOURCE_DIR) + "/resources/instruments/";
+            auto song = [&](const Instrument& inst, const std::vector<NoteRT>& notes, const Arp& arp, double seconds, int block, bool running) {
+                InstrumentShared sh; l.assign((size_t) (seconds * sr), 0.0f); r.assign(l.size(), 0.0f);
+                for (size_t at = 0; at < l.size(); at += (size_t) block)
+                {
+                    const int n = (int) std::min<size_t>((size_t) block, l.size() - at);
+                    sh.playNotes(inst, notes, arp, (int64_t) at, n, running, 24000.0, 0.0); sh.render(inst, l.data() + at, r.data() + at, n, sr);
+                }
+                int on = 0; for (auto& v : sh.voices) on += v.on; return on;
+            };
+            auto note = [&](double from, double to, int n) { return NoteRT { (int64_t) (from * sr), (int64_t) ((to - from) * sr), (uint8_t) n, 0.8f }; };
+            const auto lead = Instrument::load(home + "glide-lead", sr, error), slap = Instrument::load(home + "fm-slap", sr, error), pluck = Instrument::load(home + "super-pluck", sr, error), strum = Instrument::load(home + "chords-strum", sr, error);
+            check(lead && slap && pluck && strum, "the synths load");
+            if (lead && slap && pluck && strum)
+            {
+                song(*lead, { note(0.0, 1.0, 60), note(1.0, 2.0, 67) }, Arp(), 2.0, 256, true);
+                const double a = 1200.0 * std::log2(hzOf(l, 0.5, 0.95, 261.63) / 261.63), b = 1200.0 * std::log2(hzOf(l, 1.5, 1.95, 392.0) / 392.0);
+                double jump = 0.0, usual = 0.0;
+                for (size_t i = 1; i < l.size(); ++i) { const double d = std::fabs(l[i] - l[i - 1]); if (std::fabs((double) i - sr) < 480) jump = std::max(jump, d); else if (i > 9600) usual = std::max(usual, d); }
+                std::printf("      glide lead: %.0f cents out before the slide, %.0f after; step at the slide %.4f, elsewhere %.4f\n", a, b, jump, usual);
+                check(std::fabs(a) < 35 && std::fabs(b) < 35, "a lead slides to the next note and lands in tune");
+                check(jump < 1.5 * usual, "the slide has no click");
+                check(song(*slap, { note(0.0, 1.0, 36), note(0.5, 1.5, 40), note(1.0, 1.4, 43) }, Arp(), 1.2, 512, true) == 1, "a bass plays one note at a time");
+                // A held A minor chord, one second in; the song runs at 120, so a sixteenth is 0.125 s.
+                const std::vector<NoteRT> chord { note(1.0, 3.0, 57), note(1.0, 3.0, 60), note(1.0, 3.0, 64) };
+                Arp arp; arp.pattern = Arp::Up;
+                song(*pluck, chord, arp, 4.0, 256, true); const auto first = l;
+                check(rms(first, 0.0, 0.99) == 0.0, "the arpeggiator waits for the chord");
+                int right = 0; const int want[6] = { 57, 60, 64, 57, 60, 64 };
+                for (int k = 0; k < 6; ++k)
+                {
+                    // Which chord note is newest: its own pitch stands out more than it did just before the step.
+                    const double t = 1.0 + 0.125 * k; double best = 0.0; int heard = 0;
+                    for (int n : { 57, 60, 64 })
+                    {
+                        const double f = 440.0 * std::pow(2.0, (n - 69) / 12.0);
+                        auto level = [&](double from) { double c = 0, s = 0; const long a0 = (long) (from * sr); for (long i = 0; i < 4800; ++i) { const double w = 0.5 - 0.5 * std::cos(2 * M_PI * i / 4800.0); c += w * first[(size_t) (a0 + i)] * std::cos(2 * M_PI * f * i / sr); s += w * first[(size_t) (a0 + i)] * std::sin(2 * M_PI * f * i / sr); } return std::hypot(c, s); };
+                        const double rise = level(t + 0.005) - (k ? level(t - 0.105) : 0.0); if (rise > best) { best = rise; heard = n; }
+                    }
+                    right += heard == want[k];
+                }
+                std::printf("      arpeggiator: %d of 6 steps are the note they should be\n", right);
+                check(right == 6, "the arpeggiator plays the chord upwards on the sixteenths");
+                check(rms(first, 3.7, 4.0) < 0.05 * rms(first, 1.0, 3.0), "it stops with the chord");
+                for (int p = 1; p < Arp::kPatterns; ++p)
+                {
+                    arp.pattern = p; arp.octaves = 2; song(*pluck, chord, arp, 3.0, 256, true); const auto x = l; song(*pluck, chord, arp, 3.0, 441, true);
+                    double off = 0.0; for (size_t i = 0; i < x.size(); ++i) off = std::max(off, (double) std::fabs(x[i] - l[i]));
+                    check(rms(x, 1.0, 3.0) > 0.005 && off < 1e-3, ("pattern " + std::to_string(p) + " plays the same whatever the buffer").c_str());
+                }
+                {   // keys held on the keyboard while the song stands still
+                    InstrumentShared sh; arp.pattern = Arp::Up; arp.octaves = 1; double heard = 0.0, late = 0.0; float a2[256], b2[256];
+                    for (int k = 0; k < 600; ++k)
+                    {
+                        if (k == 100) { sh.push(60, 100); sh.push(64, 100); } if (k == 300) { sh.push(60, 0); sh.push(64, 0); }
+                        std::fill(a2, a2 + 256, 0.0f); std::fill(b2, b2 + 256, 0.0f);
+                        sh.playNotes(*pluck, {}, arp, 0, 256, false, 24000.0, 0.0); sh.render(*pluck, a2, b2, 256, sr);
+                        for (float v : a2) (k < 101 || k > 560 ? late : heard) += v * v;
+                    }
+                    check(heard > 0.01 && late < 0.02 * heard, "held keys run the arpeggiator while the song is stopped, and letting go stops it");
+                }
+                song(*strum, chord, Arp(), 3.5, 256, true); const auto with = l;
+                auto bare = std::make_shared<Instrument>(*strum); bare->strum.clear(); song(*bare, chord, Arp(), 3.5, 256, true);
+                std::printf("      chords and strum: chord alone %.4f, with its strum %.4f\n", rms(l, 1.0, 2.5), rms(with, 1.0, 2.5));
+                check(rms(with, 1.0, 2.5) > 1.1 * rms(l, 1.0, 2.5), "holding a chord strums it by itself");
+            }
         }
         const auto pad = Instrument::makePad();
         play(*pad, 57, 0.8f, 2.0, 5.0, l, r);

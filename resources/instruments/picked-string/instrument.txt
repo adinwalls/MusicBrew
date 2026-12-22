@@ -1,0 +1,6 @@
+name Picked string
+release 0.29
+line 0
+finish level 1.818 out 0.575 lowcut 36 drive 0.1 low 1.5 high 2 comp 0.9 amp 0.35 ampDrive 7.994 ampLevel 0.0746 ampTop 4500 ampLow 95
+space 1 9 0 0
+samples samples/picked-string

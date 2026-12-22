@@ -1,0 +1,6 @@
+name Chords and strum
+release 0.34
+finish level 1.674 out 0.543 lowcut 90 drive 0.05 low 1.8 high 2 chorus 0.2 comp 0.6 tape 0.45 warm 0.35
+space 13 26 0 0
+samples samples/chords-strum
+strum samples/harp-strum

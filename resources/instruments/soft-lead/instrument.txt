@@ -1,0 +1,6 @@
+name Soft lead
+release 0.71
+line 0.07
+finish level 2.856 out 0.376 lowcut 120 comp 0.5
+space 13 26 4 20
+samples samples/soft-lead
