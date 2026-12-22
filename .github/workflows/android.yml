@@ -21,6 +21,8 @@ permissions:
   contents: write
 
 env:
+  # KDAB's prebuilt OpenSSL for Android, pinned to one commit so a build never picks up an unreviewed change.
+  ANDROID_OPENSSL_COMMIT: b71f1470962019bd89534a2919f5925f93bc5779
   QT_VERSION: '6.11.3'     # 6.9 and newer are built for 16 KB pages; 6.8's Android libraries are not
 
 jobs:
@@ -82,8 +84,12 @@ jobs:
             (yes || true) | "$ANDROID_SDK_ROOT/cmdline-tools/latest/bin/sdkmanager" "ndk;$ver" > /dev/null
             test -d "$ndk" || { echo "NDK $ver could not be installed."; exit 1; }
           fi
+          # OpenSSL for https, so the app can reach GitHub to look for updates.
+          git init -q "$RUNNER_TEMP/android_openssl"
+          git -C "$RUNNER_TEMP/android_openssl" fetch -q --depth 1 https://github.com/KDAB/android_openssl "$ANDROID_OPENSSL_COMMIT"
+          git -C "$RUNNER_TEMP/android_openssl" checkout -q FETCH_HEAD
           "$QT_ROOT_DIR/bin/qt-cmake" -S android -B build -G Ninja -DCMAKE_BUILD_TYPE=Release \
-            -DANDROID_SDK_ROOT="$ANDROID_SDK_ROOT" -DANDROID_NDK_ROOT="$ndk"
+            -DANDROID_SDK_ROOT="$ANDROID_SDK_ROOT" -DANDROID_NDK_ROOT="$ndk" -DMB_ANDROID_OPENSSL_DIR="$RUNNER_TEMP/android_openssl"
           cmake --build build --target apk
           find build -name '*.apk'
 
@@ -120,6 +126,8 @@ jobs:
             if [ $((a)) -lt 16384 ]; then echo "4 KB layout ($a): $(basename "$so")"; bad=1; fi
           done
           if [ "$bad" = 1 ]; then echo "::error::Some libraries would not load on devices with 16 KB pages."; exit 1; fi
+          # Without OpenSSL inside, the app could never reach GitHub to update itself.
+          ls "$RUNNER_TEMP"/libs/lib/arm64-v8a/libssl_3.so "$RUNNER_TEMP"/libs/lib/arm64-v8a/libcrypto_3.so
           "$tools/apksigner" verify --print-certs "$name"
           # The app's identity and number, which must never change by accident: Android treats another name as another app.
           badging="$("$tools/aapt2" dump badging "$name" | head -1)"; echo "$badging"

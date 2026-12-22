@@ -63,7 +63,10 @@ on the **Releases** page, and MusicBrew on the tablet offers it the next time it
 
 You need Qt 6.11 for Android (arm64), the Android SDK, the NDK that Qt version was built with, and Java 17. Then:
 
+You also need a checkout of [KDAB's OpenSSL for Android](https://github.com/KDAB/android_openssl), at the commit
+`.github/workflows/android.yml` pins: Android has no OpenSSL of its own, and the updater needs it for https.
+
 ```bash
-qt-cmake -S android -B build-android -DCMAKE_BUILD_TYPE=Release -DANDROID_SDK_ROOT=... -DANDROID_NDK_ROOT=...
+qt-cmake -S android -B build-android -DCMAKE_BUILD_TYPE=Release -DANDROID_SDK_ROOT=... -DANDROID_NDK_ROOT=... -DMB_ANDROID_OPENSSL_DIR=...
 cmake --build build-android --target apk
 ```

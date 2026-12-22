@@ -25,6 +25,17 @@ math(EXPR MB_VERSION_CODE "${PROJECT_VERSION_MAJOR} * 1000000 + ${PROJECT_VERSIO
 
 target_compile_definitions(musicbrew PRIVATE MB_VERSION="${PROJECT_VERSION}")
 target_include_directories(musicbrew PRIVATE ${MB_SRC}/app)
+# Android has no OpenSSL of its own, and Qt needs it for https (the updater talks to GitHub that way).
+# The build fetches KDAB's prebuilt OpenSSL for Android (the copy Qt's documentation points to) and passes its folder here.
+set(MB_ANDROID_OPENSSL_DIR "" CACHE PATH "A checkout of https://github.com/KDAB/android_openssl")
+if(ANDROID)
+    if(NOT EXISTS "${MB_ANDROID_OPENSSL_DIR}/android_openssl.cmake")
+        message(FATAL_ERROR "MB_ANDROID_OPENSSL_DIR must point to a checkout of KDAB's android_openssl (see android/README.md).")
+    endif()
+    include(${MB_ANDROID_OPENSSL_DIR}/android_openssl.cmake)
+    add_android_openssl_libraries(musicbrew)
+endif()
+
 # Laid out for 16 KB memory pages, which newer Android devices need; 4 KB devices load it too.
 if(ANDROID)
     target_link_options(musicbrew PRIVATE -Wl,-z,max-page-size=16384)
