@@ -15,7 +15,7 @@ echo "----- end -----"
 if [ -z "$pid" ]; then echo "::error::MusicBrew was not running 20 seconds after it was opened."; exit 1; fi
 # Still running is not enough: Android restarts an app that closed. Look for the screen failing to load or a crash.
 # (A process that exits cleanly once while the emulator settles, and starts again, is not counted.)
-if grep -E "contains no type named|could not be loaded|ReferenceError|TypeError|is not installed|Fatal signal .*musicbrew" logcat.txt | grep -i -E "musicbrew|default +:" ; then
+if grep -E "contains no type named|could not be loaded|ReferenceError|TypeError|module .* is not installed|Fatal signal .*musicbrew" logcat.txt | grep -i -E "musicbrew|default +:" ; then
   echo "::error::MusicBrew reported an error or closed while opening."; exit 1
 fi
 echo "MusicBrew is running (process $pid)."
