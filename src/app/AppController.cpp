@@ -2792,7 +2792,7 @@ bool AppController::songExists(const QString& n) const
 void AppController::newSong()
 {
     if (taking) return;
-    session.tracks.clear();
+    session.tracks.clear(); keptTracks = QJsonArray();
     for (auto& p : session.masterPlugins) p.reset();
     sheet.clear();
     session.tempo = 120.0; session.gridOffset = 0.0; session.sections.clear();
@@ -2982,6 +2982,7 @@ bool AppController::saveTo(const QString& folder, bool recovery)
         if (!t.autoShown.empty()) o["automationShown"] = QString::fromStdString(t.autoShown);
         tracks.append(o);
     }
+    for (const auto& v : keptTracks) tracks.append(v);      // tracks this computer could not load stay in the song
     QJsonArray savedChoices;
     for (const auto& k : session.keyChoices) savedChoices.append(k.first * 2 + (k.second ? 1 : 0));
     const QJsonObject root { { "format", "MusicBrew song" }, { "version", 1 }, { "tempo", session.tempo }, { "gridOffset", session.gridOffset }, { "key", session.keyRoot }, { "keyMinor", session.keyMinor }, { "keyChoices", savedChoices },
@@ -3138,6 +3139,7 @@ void AppController::openSong(const QString& path)
         std::vector<int> doubleOf;
         std::map<QString, std::shared_ptr<const musicbrew::AudioClip>> clips;
         QStringList problems;
+        QJsonArray unloaded;      // tracks this computer could not load: kept as they were, and saved back
         for (const auto& v : tracks)
         {
             const QJsonObject o = v.toObject();
@@ -3242,7 +3244,7 @@ void AppController::openSong(const QString& path)
                     }
                 }
                 if (!t.player) t.instrument = instrumentFor(sound);
-                if (!t.instrument) { problems << QStringLiteral("the instrument of “%1”").arg(QString::fromStdString(t.name)); continue; }
+                if (!t.instrument) { problems << QStringLiteral("the instrument of “%1”").arg(QString::fromStdString(t.name)); unloaded.append(o); doubleOf.pop_back(); continue; }
                 t.kind = "instrument"; t.instrumentId = sound.toStdString(); t.synth = std::make_shared<musicbrew::InstrumentShared>();
                 for (const auto& cv : in.value("clips").toArray())
                 {
@@ -3265,7 +3267,7 @@ void AppController::openSong(const QString& path)
                 const std::string id = d.value("groove").toString().toStdString();
                 for (size_t g = 0; library && g < library->grooves.size(); ++g) if (library->grooves[g].id == id) t.groove = (int) g;
                 const QString kitId = d.value("kit").toString(QStringLiteral("big-rusty"));
-                if (t.groove < 0 || !kits.count(kitId)) { problems << QStringLiteral("the groove or kit of “%1”").arg(QString::fromStdString(t.name)); continue; }
+                if (t.groove < 0 || !kits.count(kitId)) { problems << QStringLiteral("the groove or kit of “%1”").arg(QString::fromStdString(t.name)); unloaded.append(o); doubleOf.pop_back(); continue; }
                 t.kit = kits[kitId]; t.kitId = kitId.toStdString(); t.drums = std::make_shared<musicbrew::DrumShared>();
                 t.loudness = std::clamp(d.value("loudness").toDouble(0.5), 0.0, 1.0);
                 t.complexity = std::clamp(d.value("complexity").toDouble(0.5), 0.0, 1.0);
@@ -3293,6 +3295,7 @@ void AppController::openSong(const QString& path)
             if (doubleOf[i] >= 0 && doubleOf[i] < (int) made.size() && doubleOf[i] != (int) i) made[i].guide = made[(size_t) doubleOf[i]].shared;
         engine.setPlaying(false); engine.rewind();
         session.tracks = std::move(made);
+        keptTracks = unloaded;
         for (auto& p : session.masterPlugins) p.reset();
         pluginsFromJson(root.value("masterPlugins").toArray(), session.masterPlugins, engine.sampleRate(), problems);
         sheet.clear();
@@ -3343,7 +3346,7 @@ void AppController::openSong(const QString& path)
         setClean(QFileInfo(info.absolutePath()) == QFileInfo(songsFolder()) ? info.completeBaseName() : QString());
         if (name.isEmpty() && !session.tracks.empty()) markChanged();
         say(problems.isEmpty() ? QStringLiteral("Opened “%1”.").arg(info.completeBaseName())
-                               : QStringLiteral("Opened “%1”, but could not load: %2.").arg(info.completeBaseName(), problems.join(QStringLiteral(", "))));
+                               : QStringLiteral("Opened “%1”, but could not load: %2.%3").arg(info.completeBaseName(), problems.join(QStringLiteral(", ")), keptTracks.isEmpty() ? QString() : QStringLiteral(" Those tracks stay in the song; a newer MusicBrew may be needed here.")));
     };
     withKits(needed, build);
 }

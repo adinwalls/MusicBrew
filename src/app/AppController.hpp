@@ -9,6 +9,7 @@
 #include "SunoInbox.hpp"
 #include "../engine/TrackEffects.hpp"
 #include "../engine/Amp.hpp"
+#include <QJsonArray>
 #include <QObject>
 #include <QString>
 #include <QStringList>
@@ -314,6 +315,7 @@ public:
     int buffer() const { return bufferFrames; }
     void setBuffer(int frames);
     int bufferFrames = 256;
+    QJsonArray keptTracks;       // tracks of the open song this computer could not load, saved back untouched
     class Updater* updater = nullptr;
     QStringList inputNames() const;
     int inputIndex() const;
