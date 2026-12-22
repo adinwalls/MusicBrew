@@ -4,11 +4,12 @@
 // Its own window, if it has one, opens as a separate window beside MusicBrew; plugins without a window show
 // their controls as knobs. What the plugin was set to is saved with the song.
 //
-// Only effects are offered: one or two audio inputs and outputs. Instruments need notes, which MusicBrew does
-// not have yet.
+// Two kinds are offered. Effects have one or two audio inputs and outputs and sit in a track's plugin slots.
+// Instruments have no audio input, one or two outputs and a MIDI input; one plays the notes of an instrument track.
 #pragma once
 
 #include "../engine/Insert.hpp"
+#include "../engine/Instrument.hpp"
 
 #include <memory>
 #include <string>
@@ -23,6 +24,7 @@ struct PluginInfo
     std::string name;
     std::string maker;
     bool hasWindow = false;  // it brings an interface of its own that MusicBrew can show
+    bool instrument = false; // plays notes (no audio in, a MIDI input) rather than changing sound
 };
 
 struct PluginKnob
@@ -32,20 +34,23 @@ struct PluginKnob
     bool toggle = false, whole = false;      // an on/off switch; whole numbers only
 };
 
-class Lv2Insert : public Insert
+// One loaded plugin. As an effect it is an Insert; as an instrument the engine calls play() with the notes.
+class Lv2Insert : public Insert, public PluginInstrument
 {
 public:
-    // Every effect plugin on this computer, sorted by name. The first call scans the folders (a moment's work).
-    static std::vector<PluginInfo> available();
+    // Every effect plugin (or, with `instruments`, every instrument plugin) on this computer, sorted by name.
+    // The first call scans the folders (a moment's work).
+    static std::vector<PluginInfo> available(bool instruments = false);
 
-    // Loads a plugin. Returns nullptr and fills `error` (a sentence for the person) if it cannot be used.
-    // Never call on the audio thread.
-    static std::shared_ptr<Lv2Insert> create(const std::string& uri, double sampleRate, std::string& error);
+    // Loads a plugin as an effect, or as an instrument. Returns nullptr and fills `error` (a sentence for the
+    // person) if it cannot be used that way. Never call on the audio thread.
+    static std::shared_ptr<Lv2Insert> create(const std::string& uri, double sampleRate, std::string& error, bool instrument = false);
 
     ~Lv2Insert() override;
     const char* type() const noexcept override { return "plugin"; }
     int latency() const noexcept override;
-    void process(float* l, float* r, int n) noexcept override;
+    void process(float* l, float* r, int n) noexcept override;      // an effect: in place (an instrument leaves the sound alone)
+    void play(const Event* events, int count, float* left, float* right, int n) noexcept override;   // an instrument
     int numParams() const noexcept override;
     float param(int i) const noexcept override;
     void setParam(int i, float v) noexcept override;

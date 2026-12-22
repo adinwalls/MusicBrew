@@ -120,6 +120,7 @@ struct TrackRT
     std::vector<HitRT> hits;                 // sorted by start
     std::shared_ptr<const Instrument> instrument;   // instrument tracks only
     std::shared_ptr<InstrumentShared> synth;
+    std::shared_ptr<PluginInstrument> player; // an instrument plugin that makes the sound in place of `instrument`
     std::vector<NoteRT> notes;               // sorted by start
     static constexpr int kPlugins = 4;       // other people's plugins a track (or the master) can carry, after its own effects
     std::shared_ptr<Insert> chain[7 + kPlugins];   // the track's effects in the order the sound passes through them
@@ -528,6 +529,12 @@ private:
     void renderInstrument(const TrackRT& t, int n, bool running) noexcept
     {
         InstrumentShared& d = *t.synth;
+        if (t.player)            // a plugin: it is handed the notes as MIDI and adds its own sound
+        {
+            const int count = d.midiFor(t.notes, pos, n, running, midiEvents, kMidiEvents);
+            t.player->play(midiEvents, count, scratchL, scratchR, n);
+            return;
+        }
         d.takeLive(*t.instrument);
         if (running)
         {
@@ -642,6 +649,8 @@ private:
     float master = 0.0f, loud = 1.0f;
     std::atomic<float> limited { 0.0f };
     float scratchL[kMaxBlock], scratchR[kMaxBlock];
+    static constexpr int kMidiEvents = 1024;          // the most MIDI messages one block hands a plugin instrument
+    PluginInstrument::Event midiEvents[kMidiEvents];
     float busL[kMaxBlock], busR[kMaxBlock], cleanL[kMaxBlock], cleanR[kMaxBlock], sendL[kMaxBlock], sendR[kMaxBlock];
     std::unique_ptr<MasterStrip> masterStrip;
     bool analogNow = false, monitorNow = false;

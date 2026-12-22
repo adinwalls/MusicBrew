@@ -7,6 +7,7 @@
 #include "../src/engine/Align.hpp"
 #include "../src/engine/Amp.hpp"
 #include "../src/engine/Guess.hpp"
+#include "../src/engine/MidiFile.hpp"
 #include <sndfile.h>
 #include <cstdio>
 #include <map>
@@ -1266,6 +1267,90 @@ int main()
             song.tracks[0].noteRegions[0].startBeat = 100.0;
             check(song.lengthBeats(sr) >= 104.0, "the song is as long as its last notes");
         }
+    }
+
+    {   // ---- an instrument plugin is handed the notes as MIDI, on their samples ----
+        struct Recorder : PluginInstrument
+        {
+            struct Got { int64_t at; uint8_t a, b, c; };
+            std::vector<Got> got;
+            int64_t done = 0;
+            void play(const Event* ev, int count, float* l, float* r, int n) noexcept override
+            {
+                for (int i = 0; i < count; ++i) got.push_back({ done + ev[i].frame, ev[i].bytes[0], ev[i].bytes[1], ev[i].bytes[2] });
+                for (int i = 0; i < n; ++i) { l[i] += 0.1f; r[i] += 0.1f; }
+                done += n;
+            }
+            bool has(int64_t at, uint8_t a, uint8_t b) const { for (const auto& g : got) if (g.at == at && g.a == a && g.b == b) return true; return false; }
+            int index(int64_t at, uint8_t a, uint8_t b) const { for (size_t i = 0; i < got.size(); ++i) if (got[i].at == at && got[i].a == a && got[i].b == b) return (int) i; return -1; }
+        };
+        auto rec = std::make_shared<Recorder>();
+        Engine e; e.prepare(sr); e.setMetronome(false); e.setVolume(1.0f);
+        Session s; s.tempo = 120.0;                  // 24000 samples a beat
+        Track t;
+        t.kind = "instrument"; t.instrumentId = "plugin"; t.instrument = Instrument::makeExternal("Recorder");
+        t.synth = std::make_shared<InstrumentShared>(); t.player = rec;
+        NoteRegion r; r.startBeat = 0.0; r.lengthBeats = 8.0;
+        r.notes = { { 0.0, 1.0, 60, 0.8f }, { 2.0, 1.0, 64, 1.0f }, { 2.5, 0.25, 64, 0.5f }, { 7.5, 4.0, 67, 0.5f } };
+        t.noteRegions.push_back(r);
+        s.tracks.push_back(t);
+        e.publish(s.makeSnapshot(sr));
+        e.setPlaying(true);
+        run(e, L, R, (int) (5.0 * sr));               // 10 beats, in blocks that do not line up with the beats
+        check(rec->has(0, 0x90, 60) && rec->has(24000, 0x80, 60), "a written note starts and is let go on its samples");
+        check(!rec->got.empty() && rec->got[0].c == 102, "its velocity is how hard it was played (0.8 is 102)");
+        const int offFirst = rec->index(60000, 0x80, 64), onAgain = rec->index(60000, 0x90, 64);
+        check(rec->has(48000, 0x90, 64) && offFirst >= 0 && onAgain > offFirst && rec->has(66000, 0x80, 64), "the same key again: the sounding note is let go just before it starts again");
+        check(rec->has(180000, 0x90, 67) && rec->has(192000, 0x80, 67), "a note running past the end of its clip is let go there");
+        bool ordered = true;
+        for (size_t i = 1; i < rec->got.size(); ++i) ordered = ordered && rec->got[i].at >= rec->got[i - 1].at;
+        check(ordered && rec->got.size() == 8, "the plugin gets the events in order, and nothing more");
+        check(std::fabs(L[1000]) > 0.01f && std::fabs(L[200000]) > 0.01f, "what the plugin plays is heard");
+
+        // Stopping lets go of what is sounding; the keyboard plays it while stopped; muting stops every note.
+        rec->got.clear(); rec->done = 0;
+        e.rewind(); run(e, L, R, 12000);              // half-way through the first note
+        e.setPlaying(false); run(e, L, R, 512);
+        check(rec->has(12000, 0x80, 60), "stopping the song lets go of the written note that was sounding");
+        rec->got.clear();
+        t.synth->push(62, 100); t.synth->push(255, 1); t.synth->push(62, 0);
+        run(e, L, R, 256);
+        check(rec->got.size() == 3 && rec->got[0].a == 0x90 && rec->got[0].b == 62 && rec->got[1].a == 0xB0 && rec->got[1].b == 64 && rec->got[1].c == 127 && rec->got[2].a == 0x80,
+              "keys and the pedal from the keyboard reach the plugin while the song is stopped, in the order they were played");
+        rec->got.clear();
+        s.tracks[0].shared->mute.store(true); run(e, L, R, (int) sr);
+        s.tracks[0].shared->mute.store(false); run(e, L, R, 256);
+        bool allOff = false;
+        for (const auto& g : rec->got) allOff = allOff || (g.a == 0xB0 && g.b == 123);
+        check(allOff, "after a mute the plugin is told to stop every note");
+    }
+
+    {   // ---- MIDI files ----
+        std::vector<uint8_t> f;
+        auto bytes = [&](std::initializer_list<int> b) { for (int x : b) f.push_back((uint8_t) x); };
+        auto be32 = [&](uint32_t v) { bytes({ (int) (v >> 24), (int) (v >> 16 & 255), (int) (v >> 8 & 255), (int) (v & 255) }); };
+        auto track = [&](std::initializer_list<int> events) { bytes({ 'M', 'T', 'r', 'k' }); be32((uint32_t) events.size() + 4); bytes(events); bytes({ 0, 0xFF, 0x2F, 0 }); };
+        bytes({ 'M', 'T', 'h', 'd' }); be32(6); bytes({ 0, 1, 0, 3, 0x01, 0xE0 });        // format 1, three tracks, 480 ticks a beat
+        track({ 0, 0xFF, 0x51, 3, 0x09, 0x89, 0x68 });                                   // 625000 us a beat: 96 BPM
+        track({ 0, 0xFF, 0x03, 4, 'L', 'o', 'w', 'z', 0, 0xC1, 33,                       // "Lowz", a bass program
+                0, 0x91, 40, 100, 0x83, 0x60, 40, 0 });                                  // running status: a note let go 480 ticks later
+        track({ 0, 0x92, 60, 64, 0, 0xB2, 64, 127, 0x81, 0x70, 0x82, 60, 0,               // a key let go after half a beat, the pedal down
+                0x85, 0x50, 0xB2, 64, 0 });                                              // the pedal up at beat 2
+        MidiSong song; std::string error;
+        const bool read = readMidi(f.data(), f.size(), song, error);
+        check(read && std::fabs(song.tempo - 96.0) < 0.01 && song.parts.size() == 2, "a MIDI file gives its tempo and one part per instrument");
+        if (read && song.parts.size() == 2)
+        {
+            const auto& bass = song.parts[0];
+            check(bass.name == "Lowz" && std::string(bass.sound()) == "bass" && bass.notes.size() == 1 && std::fabs(bass.notes[0].length - 1.0) < 1e-9 && bass.notes[0].pitch == 40,
+                  "a named track keeps its name; its program picks the bass; running status is read");
+            const auto& keys = song.parts[1];
+            check(keys.name == "Part 2" && std::string(keys.sound()) == "piano" && keys.notes.size() == 1 && std::fabs(keys.notes[0].length - 2.0) < 1e-9 && keys.lengthBeats == 4.0,
+                  "the sustain pedal is written into the notes; a part's clip runs to the end of its bar");
+        }
+        check(!readMidi(f.data(), 20, song, error) && !error.empty(), "a file cut short says so");
+        const uint8_t wav[] = { 'R', 'I', 'F', 'F', 0, 0, 0, 0, 'W', 'A', 'V', 'E', 0, 0, 0, 0 };
+        check(!readMidi(wav, sizeof wav, song, error) && error == "This is not a MIDI file.", "a file that is not MIDI is turned away");
     }
 
     std::printf(failures ? "%d FAILED\n" : "all passed\n", failures);
