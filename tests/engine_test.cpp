@@ -1,5 +1,6 @@
 // MusicBrew engine tests: timing, track playback, the cycle, mixing, and safe snapshot hand-over.
 #include "../src/engine/Session.hpp"
+#include "../src/engine/SynthBrew.hpp"
 #include "../src/engine/Drummer.hpp"
 #include "../src/engine/VoxInsert.hpp"
 #include "../src/engine/Tempo.hpp"
@@ -1314,6 +1315,95 @@ int main()
         split.erase(split.begin()); split.erase(split.begin() + 2);              // only the two percussion sections are left
         settleKit(on, split);
         check((on & perc) && split[0] == SectionKit {} && split[1] == SectionKit {}, "when every section left plays a piece, the sections no longer need their own say");
+    }
+
+    {   // ---- SynthBrew: every sound in tune, silent once let go; the arpeggiator in time with the song ----
+        // The loudest pitch near `around` Hz, in cents from it, from how well the sound repeats itself.
+        auto centsOff = [&](const float* x, int n, double around) {
+            double best = -1e30, at = around;
+            for (double c = -60.0; c <= 60.0; c += 1.0)
+            {
+                const double period = sr / (around * std::pow(2.0, c / 1200.0)); const int whole = (int) period; const double f = period - whole;
+                double sum = 0.0;
+                for (int i = 0; i + whole + 1 < n; ++i) sum += x[i] * ((1.0 - f) * x[i + whole] + f * x[i + whole + 1]);
+                if (sum > best) { best = sum; at = c; }
+            }
+            return at;
+        };
+        auto song = [&](int sound, const std::vector<Note>& notes, int pattern, int speed, int octaves, double seconds, double gridOffset, std::vector<float>& l) {
+            Engine e; e.prepare(sr); e.setMetronome(false); e.setVolume(1.0f);
+            Session s; s.tempo = 120.0; s.gridOffset = gridOffset;
+            Track t; t.kind = "instrument"; t.instrumentId = SynthBrew::sound(sound).id; t.instrument = Instrument::makeExternal(SynthBrew::sound(sound).name);
+            t.synth = std::make_shared<InstrumentShared>(); t.player = std::make_shared<SynthBrew>(sound, sr);
+            for (int k = 0; k < 3; ++k) t.synthSet.knobs[k] = SynthBrew::sound(sound).knobs[k];
+            t.synthSet.pattern = pattern; t.synthSet.speed = speed; t.synthSet.octaves = octaves;
+            NoteRegion r; r.lengthBeats = 16.0; r.notes = notes; t.noteRegions.push_back(r); s.tracks.push_back(t);
+            e.publish(s.makeSnapshot(sr)); e.setPlaying(true);
+            std::vector<float> rr; run(e, l, rr, (int) (seconds * sr));
+        };
+        std::vector<float> l;
+        for (int which = 0; which < SynthBrew::soundCount(); ++which)
+        {
+            song(which, { { 0.0, 2.0, 45, 1.0f } }, 0, 2, 1, 6.0, 0.0, l);
+            bool finite = true; float pk = 0.0f, end = 0.0f;
+            for (size_t i = 0; i < l.size(); ++i) { finite = finite && std::isfinite(l[i]); pk = std::max(pk, std::fabs(l[i])); if (i > (size_t) (5.6 * sr)) end = std::max(end, std::fabs(l[i])); }
+            const double off = centsOff(&l[14400], 24000, 110.0);
+            const std::string name = SynthBrew::sound(which).name;
+            check(finite && pk > 0.03f && pk < 1.0f, (name + " sounds, without clipping").c_str());
+            check(std::fabs(off) <= 12.0, (name + " is in tune (" + std::to_string((int) off) + " cents)").c_str());
+            check(end < 0.001f, (name + " is silent once its key is let go").c_str());
+        }
+        // A chord on one of the sounds that play chords is all there; a bass plays only the last key.
+        auto strength = [&](int m) {
+            double re = 0.0, im = 0.0; const double w = 2.0 * M_PI * 440.0 * std::pow(2.0, (m - 69) / 12.0) / sr; const int n = 24000;
+            for (int i = 0; i < n; ++i) { const double h = 0.5 - 0.5 * std::cos(2.0 * M_PI * i / n); re += h * l[(size_t) (24000 + i)] * std::cos(w * i); im += h * l[(size_t) (24000 + i)] * std::sin(w * i); }
+            return std::sqrt(re * re + im * im) / n;
+        };
+        const std::vector<Note> triad = { { 0.0, 4.0, 57, 0.9f }, { 0.0, 4.0, 61, 0.9f }, { 0.0, 4.0, 64, 0.9f } };
+        for (int which = SynthBrew::kBasses; which < SynthBrew::soundCount(); ++which)
+        {
+            song(which, triad, 0, 2, 1, 1.2, 0.0, l);
+            // At its own pitch or the octave above, whichever that sound is strong in.
+            auto there = [&](int m) { return std::max(strength(m), strength(m + 12)); };
+            const double none = there(59);
+            check(there(57) > 4.0 * none && there(61) > 4.0 * none && there(64) > 4.0 * none, (std::string(SynthBrew::sound(which).name) + " plays a whole chord").c_str());
+        }
+        song(5, triad, 0, 2, 1, 1.2, 0.0, l);
+        check(strength(64) > 10.0 * strength(57), "a bass plays one note at a time: the last key pressed");
+        check(SynthBrew::find("sb-solid") == 5 && SynthBrew::find("piano") == -1, "a saved SynthBrew sound is found again by its id");
+
+        // Which of the chord's notes sounds in each step (0: none of them).
+        const int solid = SynthBrew::find("sb-solid");
+        auto heard = [&](double beat, double length) {
+            const int from = (int) ((beat + 0.1 * length) * 0.5 * sr), n = (int) (0.75 * length * 0.5 * sr);
+            double best = 0.0, power = 1e-12; int note = 0;
+            for (int i = 0; i < n; ++i) power += l[(size_t) (from + i)] * l[(size_t) (from + i)];
+            if (std::sqrt(power / n) < 0.005) return 0;
+            for (int m = 40; m <= 84; ++m)
+            {
+                double re = 0.0, im = 0.0; const double w = 2.0 * M_PI * 440.0 * std::pow(2.0, (m - 69) / 12.0) / sr;
+                for (int i = 0; i < n; ++i) { const double h = 0.5 - 0.5 * std::cos(2.0 * M_PI * i / n); re += h * l[(size_t) (from + i)] * std::cos(w * i); im += h * l[(size_t) (from + i)] * std::sin(w * i); }
+                if (re * re + im * im > best) { best = re * re + im * im; note = m; }
+            }
+            return note;
+        };
+        auto steps = [&](int count, double length, double from = 0.0) { std::vector<int> got; for (int i = 0; i < count; ++i) got.push_back(heard(from + i * length, length)); return got; };
+        const std::vector<Note> chords = { { 0.0, 4.0, 57, 0.9f }, { 0.0, 4.0, 60, 0.9f }, { 0.0, 4.0, 64, 0.9f }, { 4.0, 4.0, 53, 0.9f }, { 4.0, 4.0, 57, 0.9f }, { 4.0, 4.0, 60, 0.9f } };
+        using V = std::vector<int>;
+        song(solid, chords, 1, 2, 1, 5.0, 0.0, l);
+        check(steps(6, 0.25) == V { 57, 60, 64, 57, 60, 64 }, "Up in sixteenths plays the held chord from the bottom, one note a step");
+        check(steps(4, 0.25, 4.0) == V { 53, 57, 60, 53 }, "a new chord starts its pattern over, on the beat");
+        check(heard(8.5, 0.25) == 0, "the pattern stops when the chord is let go");
+        song(solid, chords, 2, 0, 1, 2.0, 0.0, l);
+        check(steps(4, 0.5) == V { 64, 60, 57, 64 }, "Down in eighths");
+        song(solid, chords, 3, 2, 1, 2.0, 0.0, l);
+        check(steps(6, 0.25) == V { 57, 60, 64, 60, 57, 60 }, "Up & down turns round without playing the ends twice");
+        song(solid, chords, 4, 0, 1, 2.0, 0.0, l);
+        check(steps(4, 0.5) == V { 57, 69, 57, 69 }, "Octaves bounces between the lowest key and the one above it");
+        song(solid, chords, 1, 1, 2, 2.0, 0.0, l);
+        check(steps(6, 1.0 / 3.0) == V { 57, 60, 64, 69, 72, 76 }, "two octaves in triplets");
+        song(solid, chords, 1, 2, 1, 2.0, 0.1, l);
+        check(heard(0.1, 0.25) == 57 || heard(0.1, 0.25) == 60, "a song whose first bar starts late keeps the steps on its own grid");
     }
 
     {   // ---- an instrument plugin is handed the notes as MIDI, on their samples ----

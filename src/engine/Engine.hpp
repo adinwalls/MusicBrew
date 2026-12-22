@@ -120,6 +120,7 @@ struct TrackRT
     std::vector<HitRT> hits;                 // sorted by start
     std::shared_ptr<const Instrument> instrument;   // instrument tracks only
     std::shared_ptr<InstrumentShared> synth;
+    PluginInstrument::Place synthSet;
     std::shared_ptr<PluginInstrument> player; // an instrument plugin that makes the sound in place of `instrument`
     std::vector<NoteRT> notes;               // sorted by start
     static constexpr int kPlugins = 4;       // other people's plugins a track (or the master) can carry, after its own effects
@@ -532,6 +533,9 @@ private:
         if (t.player)            // a plugin: it is handed the notes as MIDI and adds its own sound
         {
             const int count = d.midiFor(t.notes, pos, n, running, midiEvents, kMidiEvents);
+            PluginInstrument::Place place = t.synthSet;
+            place.pos = pos; place.running = running; place.samplesPerBeat = current->samplesPerBeat; place.gridOffset = current->gridOffset;
+            t.player->where(place);
             t.player->play(midiEvents, count, scratchL, scratchR, n);
             return;
         }

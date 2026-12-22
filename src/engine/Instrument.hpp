@@ -35,11 +35,19 @@ struct Instrument
     static std::shared_ptr<const Instrument> makeExternal(const std::string& name);
 };
 
-// An instrument from another maker (a hosted plugin). The engine hands it each block's notes as MIDI.
+// An instrument that makes its own sound: a hosted plugin from another maker, or SynthBrew. The engine hands it each block's notes as MIDI.
 struct PluginInstrument
 {
     struct Event { uint32_t frame = 0; uint8_t bytes[3] = { 0, 0, 0 }; };      // a MIDI message, `frame` samples into the block
     virtual ~PluginInstrument() = default;
+    // For our own synth (SynthBrew): where the song is, and how the track has it set. Called before each play().
+    struct Place
+    {
+        int64_t pos = 0; double samplesPerBeat = 24000.0, gridOffset = 0.0; bool running = false;
+        float knobs[3] = { 0.5f, 0.5f, 0.5f };
+        int pattern = 0, speed = 2, octaves = 1;       // the arpeggiator: 0 is off
+    };
+    virtual void where(const Place&) noexcept {}
     // Audio thread. `events` are in order of frame, each before n. Adds n samples of its sound to left and right.
     virtual void play(const Event* events, int count, float* left, float* right, int n) noexcept = 0;
 };

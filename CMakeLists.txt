@@ -36,8 +36,10 @@ endforeach()
 file(GLOB MB_SPACE_SOURCES engines/space-brew/src/spaces/*.cpp)
 file(GLOB MB_ANALOG_SOURCES src/engine/analog/*.cpp)
 file(GLOB MB_VOX_SOURCES engines/vox-brew/src/dsp/*.cpp)
-add_library(mbdsp STATIC ${MB_SPACE_SOURCES} ${MB_ANALOG_SOURCES} ${MB_VOX_SOURCES} src/engine/Analog.cpp src/engine/VoxInsert.cpp src/engine/Tempo.cpp src/engine/TrackEffects.cpp src/engine/Amp.cpp src/engine/Align.cpp src/engine/Guess.cpp src/engine/Suno.cpp src/engine/MidiFile.cpp)
+file(GLOB_RECURSE MB_SYNTH_SOURCES vendor/mutable/*.cc)
+add_library(mbdsp STATIC ${MB_SPACE_SOURCES} ${MB_SYNTH_SOURCES} src/engine/SynthBrew.cpp ${MB_ANALOG_SOURCES} ${MB_VOX_SOURCES} src/engine/Analog.cpp src/engine/VoxInsert.cpp src/engine/Tempo.cpp src/engine/TrackEffects.cpp src/engine/Amp.cpp src/engine/Align.cpp src/engine/Guess.cpp src/engine/Suno.cpp src/engine/MidiFile.cpp)
 target_compile_options(mbdsp PRIVATE -w)
+set_source_files_properties(${MB_SYNTH_SOURCES} src/engine/SynthBrew.cpp PROPERTIES COMPILE_DEFINITIONS TEST INCLUDE_DIRECTORIES ${CMAKE_SOURCE_DIR}/vendor/mutable)      # TEST: the plain C++ paths, not the ones for the chip it was written for
 set_target_properties(mbdsp PROPERTIES AUTOMOC OFF POSITION_INDEPENDENT_CODE ON)
 
 qt_add_executable(musicbrew
