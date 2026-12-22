@@ -61,7 +61,7 @@ on the **Releases** page, and MusicBrew on the tablet offers it the next time it
 
 ## Building it yourself
 
-You need Qt 6.8 for Android (arm64), the Android SDK and NDK r26b, and Java 17. Then:
+You need Qt 6.11 for Android (arm64), the Android SDK, the NDK that Qt version was built with, and Java 17. Then:
 
 ```bash
 qt-cmake -S android -B build-android -DCMAKE_BUILD_TYPE=Release -DANDROID_SDK_ROOT=... -DANDROID_NDK_ROOT=...

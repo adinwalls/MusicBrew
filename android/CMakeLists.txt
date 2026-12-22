@@ -9,7 +9,7 @@ set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_AUTOMOC ON)
 
-find_package(Qt6 6.8 REQUIRED COMPONENTS Core Gui Qml Quick Network)
+find_package(Qt6 6.9 REQUIRED COMPONENTS Core Gui Qml Quick Network)
 qt_standard_project_setup()
 
 set(MB_SRC ${CMAKE_CURRENT_SOURCE_DIR}/../src)
@@ -25,6 +25,10 @@ math(EXPR MB_VERSION_CODE "${PROJECT_VERSION_MAJOR} * 1000000 + ${PROJECT_VERSIO
 
 target_compile_definitions(musicbrew PRIVATE MB_VERSION="${PROJECT_VERSION}")
 target_include_directories(musicbrew PRIVATE ${MB_SRC}/app)
+# Laid out for 16 KB memory pages, which newer Android devices need; 4 KB devices load it too.
+if(ANDROID)
+    target_link_options(musicbrew PRIVATE -Wl,-z,max-page-size=16384)
+endif()
 target_link_libraries(musicbrew PRIVATE Qt6::Core Qt6::Gui Qt6::Qml Qt6::Quick Qt6::Network)
 set_target_properties(musicbrew PROPERTIES
     QT_ANDROID_PACKAGE_SOURCE_DIR ${CMAKE_CURRENT_SOURCE_DIR}/package

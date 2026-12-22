@@ -21,7 +21,7 @@ permissions:
   contents: write
 
 env:
-  QT_VERSION: '6.8.3'
+  QT_VERSION: '6.11.3'     # 6.9 and newer are built for 16 KB pages; 6.8's Android libraries are not
 
 jobs:
   apk:
@@ -73,13 +73,14 @@ jobs:
       - name: Build
         shell: bash
         run: |
-          echo "----- Qt versions for Android -----"; python3 -m aqt list-qt all_os android || true; python3 -m aqt list-qt linux android || true; echo "----- end -----"
-          # GitHub's machines come with the Android SDK and NDK. Qt 6.8 is made with NDK r26b; use it where it is there.
-          ndk="$ANDROID_SDK_ROOT/ndk/26.1.10909125"
+          # Use the NDK this Qt was built with (Qt records it), installing it if GitHub's machine lacks it.
+          ver="$(python3 -I -c 'import json,sys; print(json.load(open(sys.argv[1]))["built_with"]["android"]["ndk"]["version"])' "$QT_ROOT_DIR/modules/Core.json")"
+          echo "Qt $QT_VERSION was built with NDK $ver"
+          ndk="$ANDROID_SDK_ROOT/ndk/$ver"
           if [ ! -d "$ndk" ]; then
             # yes stops with a broken pipe once sdkmanager has its answers, which is not an error.
-            (yes || true) | "$ANDROID_SDK_ROOT/cmdline-tools/latest/bin/sdkmanager" "ndk;26.1.10909125" > /dev/null
-            test -d "$ndk" || { echo "NDK r26b could not be installed."; exit 1; }
+            (yes || true) | "$ANDROID_SDK_ROOT/cmdline-tools/latest/bin/sdkmanager" "ndk;$ver" > /dev/null
+            test -d "$ndk" || { echo "NDK $ver could not be installed."; exit 1; }
           fi
           "$QT_ROOT_DIR/bin/qt-cmake" -S android -B build -G Ninja -DCMAKE_BUILD_TYPE=Release \
             -DANDROID_SDK_ROOT="$ANDROID_SDK_ROOT" -DANDROID_NDK_ROOT="$ndk"
