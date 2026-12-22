@@ -3680,6 +3680,7 @@ void AppController::setInstrument(int index)
     renameForSound(*t, kInstrumentNames[index]);
     t->instrument = sound; t->instrumentId = kInstrumentIds[index];
     t->player.reset();               // a plugin that played it is let go (Undo brings it back); its window closes by itself
+    if (sheet.value("mode").toString() == QLatin1String("knobs") && sheet.value("target").toInt() == 2) sheet.clear();
     sessionChanged();
 }
 
