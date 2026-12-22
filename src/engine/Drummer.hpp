@@ -27,6 +27,25 @@ struct DrummerStyle
     bool endFill = false; // finish with a fill in the last bar, whatever the length (the lead into the next section)
 };
 
+// Kit pieces in a song with sections: one bit for each kit channel (1 << BusSnare, ...). The track has its own set of
+// pieces that play (`trackOn`); a section can have its own say over some of them: for the channels in `set`, `on`
+// says whether they play in that section. So one section can have the whole kit and the next only kick and hats.
+struct SectionKit
+{
+    uint8_t set = 0, on = 0;
+    uint8_t plays(uint8_t trackOn) const { return (uint8_t) ((trackOn & ~set) | (on & set)); }
+    bool operator==(const SectionKit&) const = default;
+};
+// Puts the sections' kit pieces in their simplest form. A piece that plays in every section, or in none, belongs to the
+// whole track and no section has its own say over it; a piece that plays in some sections only is on for the track and
+// switched off in the others. So the track's own switch is off only where the piece is off in every section.
+void settleKit(uint8_t& trackOn, std::vector<SectionKit>& sections);
+// Switches kit channel `bus` on or off in one section (`section` >= 0: the others keep what they had), or with
+// `section` -1 in the whole track: every section then follows it.
+void toggleKitPiece(uint8_t& trackOn, std::vector<SectionKit>& sections, int section, int bus);
+// Leaves out of a pattern the hits of the kit channels not in `plays`.
+void keepBuses(DrumPattern& p, uint8_t plays);
+
 struct DrummerLibrary
 {
     struct Hit

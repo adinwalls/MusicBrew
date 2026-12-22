@@ -328,6 +328,14 @@ int main()
             check(!ns.empty() && hs.size() == ns.size() && ds.size() == ns.size() && std::fabs(hs[0] - 2 * ns[0]) < 1e-6 && std::fabs(ds[0] - ns[0] / 2) < 1e-6, "half time stretches the groove to twice the length, double time halves it");
             check(halfTime->hits.size() < normal->hits.size() * 0.6 && doubleTime->hits.size() > normal->hits.size() * 1.6 && halfTime->lengthBeats == 64 && doubleTime->lengthBeats == 64, "both still fill the 16-bar cycle");
             check(toms(halfTime, 56, 64) && toms(doubleTime, 30, 32) && toms(doubleTime, 62, 64), "fills still land at the end of bars 8 and 16");
+            {   // kit pieces per section: one section with the whole kit, the next without snare and cymbals
+                auto full = lib->perform(dg, 0.9, 0.6);
+                auto partial = lib->perform(dg, 0.9, 0.6);
+                keepBuses(*partial, (uint8_t) ~((1u << BusSnare) | (1u << BusCymbals)));
+                bool none = true; for (auto& h : partial->hits) none = none && busOf(h.piece) != BusSnare && busOf(h.piece) != BusCymbals;
+                int kicks = 0, kicksLeft = 0; for (auto& h : full->hits) kicks += h.piece == Kick; for (auto& h : partial->hits) kicksLeft += h.piece == Kick;
+                check(none && kicks > 0 && kicks == kicksLeft && partial->hits.size() < full->hits.size(), "a section can leave out the snare and cymbals and keep the rest");
+            }
             Style sw; sw.swing = 1.0;
             const double ownSwing = std::clamp(lib->swingOf(dg), 0.45, 0.70);
             auto swingAnds = [&](const std::shared_ptr<DrumPattern>& p) { double s = 0; int n = 0; for (auto& h : p->hits) { const double f = h.beat - std::floor(h.beat); if ((h.piece == HatClosed || h.piece == HatHard || h.piece == Ride) && f > 0.4 && f < 0.85) { s += f; ++n; } } return n ? s / n : 0.0; };
@@ -1266,6 +1274,29 @@ int main()
             song.tracks[0].noteRegions[0].startBeat = 100.0;
             check(song.lengthBeats(sr) >= 104.0, "the song is as long as its last notes");
         }
+    }
+
+    {   // ---- kit pieces per section ----
+        const uint8_t all = 0x1f;                     // every drum, the percussion off
+        const uint8_t snare = 1u << BusSnare, perc = 1u << BusPercussion;
+        uint8_t on = all;
+        std::vector<SectionKit> secs(3);              // intro, verse, chorus
+        toggleKitPiece(on, secs, 0, BusSnare);
+        check(!(secs[0].plays(on) & snare) && (secs[1].plays(on) & snare) && (secs[2].plays(on) & snare) && (on & snare), "switching the snare off in one section leaves it in the others");
+        toggleKitPiece(on, secs, 1, BusSnare); toggleKitPiece(on, secs, 2, BusSnare);
+        check(!(on & snare) && secs[0] == SectionKit {} && secs[1] == SectionKit {} && secs[2] == SectionKit {}, "off in every section, it is off for the whole track (so the kit mixer mutes it)");
+        toggleKitPiece(on, secs, 2, BusSnare);
+        check((on & snare) && !(secs[0].plays(on) & snare) && !(secs[1].plays(on) & snare) && (secs[2].plays(on) & snare), "back on in one section only: the track has it, the other sections leave it out");
+        toggleKitPiece(on, secs, -1, BusSnare);
+        check(!(on & snare) && !(secs[2].plays(on) & snare) && secs[2] == SectionKit {}, "the whole-track switch sets every section alike");
+        toggleKitPiece(on, secs, 1, BusPercussion);
+        check((on & perc) && (secs[1].plays(on) & perc) && !(secs[0].plays(on) & perc) && !(secs[2].plays(on) & perc), "the drummer's percussion can play in one section only");
+        std::vector<SectionKit> split { secs[0], secs[1], secs[1], secs[2] };   // a section cut in two keeps its pieces in both halves
+        settleKit(on, split);
+        check((split[1].plays(on) & perc) && (split[2].plays(on) & perc) && !(split[3].plays(on) & perc), "a split section keeps its kit pieces in both halves");
+        split.erase(split.begin()); split.erase(split.begin() + 2);              // only the two percussion sections are left
+        settleKit(on, split);
+        check((on & perc) && split[0] == SectionKit {} && split[1] == SectionKit {}, "when every section left plays a piece, the sections no longer need their own say");
     }
 
     std::printf(failures ? "%d FAILED\n" : "all passed\n", failures);

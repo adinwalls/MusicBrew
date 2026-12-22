@@ -131,6 +131,7 @@ class AppController : public QObject
     Q_PROPERTY(double drumFills READ drumFills WRITE setDrumFills NOTIFY drummerChanged)
     Q_PROPERTY(double drumSwing READ drumSwing WRITE setDrumSwing NOTIFY drummerChanged)
     Q_PROPERTY(int drumTime READ drumTime WRITE setDrumTime NOTIFY drummerChanged)   // -1 half, 0 normal, 1 double
+    Q_PROPERTY(QVariantList drumTimes READ drumTimes NOTIFY drummerChanged)          // the same, for each section
     Q_PROPERTY(int grooveNumber READ grooveNumber NOTIFY drummerChanged)   // 1-based place in the filtered list (0: not in it)
     Q_PROPERTY(int grooveCount READ grooveCount NOTIFY drummerChanged)
     Q_PROPERTY(bool instrumentShown READ instrumentShown NOTIFY effectChanged)   // an instrument track is selected
@@ -255,6 +256,9 @@ public:
     void setDrumFills(double v);
     void setDrumSwing(double v);
     void setDrumTime(int v);
+    QVariantList drumTimes() const;
+    // Half (-1), normal (0) or double (1) time in one section of the selected Drummer track (-1: the whole track).
+    Q_INVOKABLE void setDrumTimeIn(int v, int section);
     int grooveNumber() const;
     int grooveCount() const { return grooves().size(); }
 
@@ -309,6 +313,9 @@ public:
     QString autosaveFolder() const;
     Q_INVOKABLE void setKitVolume(int track, int channel, double v);
     Q_INVOKABLE void setKitMute(int track, int channel, bool on);
+    // Switches a kit piece (channel 5: the drummer's percussion) on or off in one section of a Drummer track,
+    // or with section -1 (or a song without sections) in the whole track.
+    Q_INVOKABLE void switchKitPiece(int track, int channel, int section);
     // Adds a Drummer track (loading the kit the first time), playing `drummer`'s first groove.
     Q_INVOKABLE void addDrummer(int drummer = -1);
     Q_INVOKABLE void pickDrummer(int index);
@@ -491,6 +498,10 @@ private:
     musicbrew::NoteRegion copiedNotes;     // an instrument clip on the clipboard
     bool notesCopied = false;
     void performInto(musicbrew::Track& t);
+    static uint8_t kitOn(const musicbrew::Track& t);
+    static void setKitOn(musicbrew::Track& t, uint8_t on);
+    void settleKits();
+    void setKitPieceEverywhere(musicbrew::Track& t, int channel, bool on);
     int sectionAt(double beat) const;
     double editBeat() const;
     void sectionsChangedNow();
