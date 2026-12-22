@@ -1,0 +1,46 @@
+# id | group | name | what it is | the C its keyboard starts on. Written by tools/instruments/build_sampled.py
+piano | Pianos | Piano | Concert grand | 36
+upright | Pianos | Upright piano | An old player upright in a small room | 36
+felt | Pianos | Felt piano | Soft and dark | 36
+grand80 | Pianos | Bright 80s grand | Chorused and compressed | 36
+epiano | Electric keys | Electric piano | Tines, played straight | 36
+epiano-wide | Electric keys | Electric piano, wide | Stereo tremolo and chorus | 36
+lofi-keys | Electric keys | Lo-fi keys | Through worn tape | 36
+chapel-organ | Organs | Chapel organ | Quiet pipes | 36
+chapel-pedals | Organs | Chapel organ with pedals | Deep foot pedals under the low keys | 36
+chapel-full | Organs | Chapel organ, full | Opened up and brighter | 36
+flute-organ | Organs | Small flute organ | Renaissance pipes, soft and round | 36
+two-ranks | Organs | Small organ, two ranks | Two sets of pipes together | 36
+small-full | Organs | Small organ, full | Every pipe: bright and old | 36
+tape-organ | Organs | Worn tape organ | Wobbling and dark | 36
+spinning-organ | Organs | Spinning organ | Through a turning speaker | 36
+reed-organ | Organs | Reed organ | Like a harmonium | 36
+recorder-choir | Organs | Recorder choir | Breathy wooden pipes | 36
+organ-strings | Organs | Organ and strings | A string section behind the pipes | 36
+organ-glass | Organs | Organ and glass | Slow, with rubbed glasses on top | 36
+pad | Pads | Pad | Soft synth pad | 36
+string-cloud | Pads | String cloud | Violins and cellos in tiny pieces | 36
+organ-cloud | Pads | Organ cloud | The chapel organ, blurred and slow | 36
+breath-glass | Pads | Breath and glass | Flute, violas and wine glasses | 36
+ep-cloud | Pads | Electric piano cloud | Dark and warm | 36
+harp-dust | Pads | Strings with harp dust | Soft strings, sparkles of harp | 36
+bowed-metal | Pads | Bowed metal | Bowed vibraphone, smooth and glowing | 36
+felt-cloud | Pads | Felt cloud | Soft piano and violas, very warm | 36
+horn-cloud | Pads | Horn cloud | Horns and organ, round and wide | 36
+wave-strings | Pads | Wave pad and strings | A synth pad with string grains | 36
+brass-organ | Pads | Big brass and organ | Slow analog brass with organ grains | 36
+on-tape | Pads | Everything on tape | Violas, organ and electric piano, worn | 36
+strings | Strings, horns and harp | String section | Violins, violas and cellos | 36
+slow-strings | Strings, horns and harp | Slow strings | Swelling, in a big hall | 36
+pizzicato | Strings, horns and harp | Plucked strings | A pizzicato section | 36
+horns | Strings, horns and harp | Soft horns | Warm and held | 36
+harp | Strings, horns and harp | Harp | Concert harp | 36
+vibraphone | Mallets and bells | Vibraphone | Soft mallets, slow tremolo | 48
+marimba | Mallets and bells | Marimba | Wooden and close | 36
+kalimba | Mallets and bells | Kalimba | Thumb piano with an echo | 48
+glockenspiel | Mallets and bells | Glockenspiel | Small and bright; sounds an octave up | 60
+wine-glasses | Mallets and bells | Wine glasses | Rubbed glass; sounds an octave up | 48
+bass | Basses | Bass | Electric bass guitar | 24
+upright-bass | Basses | Upright bass | Plucked double bass | 24
+tenor-sax | Winds | Tenor sax | With vibrato | 36
+flute | Winds | Flute | With vibrato | 48

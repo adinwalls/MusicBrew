@@ -1,0 +1,5 @@
+name Lo-fi keys
+release 0.34
+finish level 4.037 out 0.537 lowcut 70 drive 0.55 low 2 high -2 chorus 0.2 chorusHz 0.4 comp 0.7 tape 1
+space 1 16 0 0
+samples samples/worn

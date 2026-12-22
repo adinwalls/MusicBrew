@@ -1,0 +1,7 @@
+name Slow strings
+release 1.4
+attack 0.3
+finish level 1.337 out 0.398 lowcut 75 drive 0.05 low 2 high 1.5 comp 0.3
+steep
+space 14 38 0 0
+samples samples/strings

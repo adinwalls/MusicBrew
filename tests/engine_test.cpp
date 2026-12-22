@@ -8,6 +8,7 @@
 #include "../src/engine/Amp.hpp"
 #include "../src/engine/Guess.hpp"
 #include "../src/engine/MidiFile.hpp"
+#include <fstream>
 #include <sndfile.h>
 #include <cstdio>
 #include <map>
@@ -1225,6 +1226,67 @@ int main()
             std::printf("      %s loudness: soft %.4f, either side of the layer change %.4f / %.4f, hard %.4f\n", which, soft, below, above, hard);
             check(hard > soft * 3.0, (std::string(which) + ": hitting harder is louder").c_str());
             check(std::abs(20.0 * std::log10(above / below)) < 2.5, (std::string(which) + ": no jump in loudness where the hard samples take over").c_str());
+        }
+        {   // ---- the sampled sounds in sounds.txt: in tune, looped smoothly while held, silent afterwards, never too loud ----
+            std::ifstream list(std::string(MB_SOURCE_DIR) + "/resources/instruments/sounds.txt");
+            std::string row; int found = 0;
+            while (std::getline(list, row))
+            {
+                const std::string id = row.substr(0, row.find(" | "));
+                if (row.empty() || row[0] == '#' || id == "piano" || id == "bass" || id == "pad") continue;
+                ++found;
+                const auto inst = Instrument::load(std::string(MB_SOURCE_DIR) + "/resources/instruments/" + id, sr, error);
+                check(inst != nullptr, (id + " loads").c_str());
+                if (!inst) { std::printf("      %s\n", error.c_str()); continue; }
+                auto finished = [&](int note, float velocity, double held, double total)
+                {
+                    InstrumentShared sh;
+                    l.assign((size_t) (total * sr), 0.0f); r.assign(l.size(), 0.0f);
+                    sh.noteOn(*inst, note, velocity, 0, (int64_t) (held * sr), false);
+                    for (size_t at = 0; at < l.size(); at += 256)
+                    {
+                        const int n = (int) std::min<size_t>(256, l.size() - at);
+                        sh.render(*inst, l.data() + at, r.data() + at, n, sr); sh.finish.process(inst->finish, inst->id, l.data() + at, r.data() + at, n, sr);
+                    }
+                };
+                const int low = inst->zones.front().root, high = inst->zones.back().root;
+                const bool octaveUp = id == "glockenspiel" || id == "wine-glasses";
+                int wrong = 0; double worst = 0.0; bool finite = true; float top = 0.0f;
+                for (int k = 0; k < 9; ++k)
+                {
+                    const int note = low + (high - low) * k / 8;
+                    if (note > 84) continue;                      // too high to tell by this measure
+                    finished(note, 0.55f, 1.0, 1.0);
+                    const double want = 440.0 * std::pow(2.0, (note - 69) / 12.0) * (octaveUp ? 2.0 : 1.0);
+                    std::vector<float> m(l.size()); for (size_t i = 0; i < m.size(); ++i) m[i] = l[i] + r[i];
+                    const double cents = 1200.0 * std::log2(hzOf(m, 0.25, 0.65, want) / want);
+                    if (std::fabs(cents) > std::fabs(worst)) worst = cents;
+                    if (std::fabs(cents) > 35.0) { ++wrong; std::printf("      %s note %d is %.0f cents out\n", id.c_str(), note, cents); }
+                    finished(note, 1.0f, 0.5, 0.6);
+                    for (size_t i = 0; i < l.size(); ++i) { finite = finite && std::isfinite(l[i]) && std::isfinite(r[i]); top = std::max(top, std::max(std::fabs(l[i]), std::fabs(r[i]))); }
+                }
+                std::printf("      %s: furthest out of tune %.0f cents, loudest peak %.2f\n", id.c_str(), worst, top);
+                check(wrong == 0, (id + " is in tune across its keys").c_str());
+                check(finite && top < 1.0f && top > 0.03f, (id + " stays below full scale at its hardest").c_str());
+                const int mid = std::clamp(60, low, high);
+                finished(mid, 0.8f, 0.8, 8.0);
+                check(rms(l, 7.0, 8.0) < 0.003 * rms(l, 0.3, 0.8) + 1e-6, (id + " is silent once its key is let go").c_str());
+                if (inst->zones.front().loops[0].end > 0.0)
+                {
+                    int rough = 0;
+                    for (const auto& z : inst->zones)
+                    {
+                        InstrumentShared sh; std::vector<float> a((size_t) (15 * sr), 0.0f), b(a.size(), 0.0f);
+                        sh.noteOn(*inst, z.root, 0.6f, 0, (int64_t) (15 * sr), false);
+                        for (size_t at = 0; at < a.size(); at += 256) sh.render(*inst, a.data() + at, b.data() + at, (int) std::min<size_t>(256, a.size() - at), sr);
+                        double quiet = 1e9, loud = 0.0;
+                        for (double t = 2.0; t < 14.5; t += 0.2) { const double e = rms(a, t, t + 0.3) + rms(b, t, t + 0.3); quiet = std::min(quiet, e); loud = std::max(loud, e); }
+                        if (loud > 4.0 * quiet) { ++rough; std::printf("      %s: note %d swings %.1f dB while held\n", id.c_str(), z.root, 20.0 * std::log10(loud / quiet)); }
+                    }
+                    check(rough == 0, (id + " holds a note for 15 seconds at an even level").c_str());
+                }
+            }
+            check(found >= 20, "the list of sounds has the sampled instruments in it");
         }
         const auto pad = Instrument::makePad();
         play(*pad, 57, 0.8f, 2.0, 5.0, l, r);

@@ -1,0 +1,5 @@
+name Upright bass
+release 0.26
+finish level 3.09 out 0.531 lowcut 32 drive 0.25 low 1.5 high 3 comp 0.8
+space 0 8 0 0
+samples samples/upbass

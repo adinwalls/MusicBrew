@@ -1,0 +1,6 @@
+name Wine glasses
+release 2.3
+attack 0.5
+finish level 1.2 out 0.501 lowcut 90 low 1 high 1 chorus 0.2 chorusHz 0.4 comp 0.3
+space 21 36 0 0
+samples samples/glasses

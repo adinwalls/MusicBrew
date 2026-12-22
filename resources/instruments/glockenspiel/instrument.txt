@@ -1,0 +1,6 @@
+name Glockenspiel
+release 3.4
+finish level 2.001 out 0.299 lowcut 350 comp 0.2
+steep
+space 13 24 0 0
+samples samples/glock

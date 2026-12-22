@@ -1,0 +1,5 @@
+name Big brass and organ
+release 2.5
+finish level 1.225 out 0.432 lowcut 30 drive 0.2 low 1 high 1 comp 0.3
+space 14 32 0 0
+samples samples/brass-organ

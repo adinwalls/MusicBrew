@@ -141,8 +141,9 @@ class AppController : public QObject
     Q_PROPERTY(int grooveNumber READ grooveNumber NOTIFY drummerChanged)   // 1-based place in the filtered list (0: not in it)
     Q_PROPERTY(int grooveCount READ grooveCount NOTIFY drummerChanged)
     Q_PROPERTY(bool instrumentShown READ instrumentShown NOTIFY effectChanged)   // an instrument track is selected
-    Q_PROPERTY(QStringList instrumentNames READ instrumentNames CONSTANT)
-    Q_PROPERTY(int instrument READ instrument WRITE setInstrument NOTIFY effectChanged)   // which built-in one the selected track plays (-1: a plugin)
+    Q_PROPERTY(QVariantList instrumentSounds READ instrumentSounds CONSTANT)              // our own sounds: id, group, name, about
+    Q_PROPERTY(QString instrumentSound READ instrumentSound NOTIFY effectChanged)         // the one the selected track plays ("": a plugin)
+    Q_PROPERTY(int instrumentLow READ instrumentLow NOTIFY effectChanged)                 // the C its keyboard starts on
     Q_PROPERTY(QString instrumentPlugin READ instrumentPlugin NOTIFY effectChanged)       // the plugin that plays it instead ("": none)
     Q_PROPERTY(QString midiStatus READ midiStatus NOTIFY midiChanged)            // which MIDI keyboards are being listened to
     Q_PROPERTY(QVariantList heldNotes READ heldNotes NOTIFY heldNotesChanged)    // the keys held down right now
@@ -271,13 +272,14 @@ public:
 
     // Adds one track per audio file (WAV, FLAC, OGG, MP3), starting at bar 1.
     bool instrumentShown() const { return instrumentTrack() != nullptr; }
-    QStringList instrumentNames() const;
-    int instrument() const;
-    void setInstrument(int index);
+    QVariantList instrumentSounds() const;
+    QString instrumentSound() const;
+    int instrumentLow() const;
+    Q_INVOKABLE void chooseSound(const QString& id);           // the selected instrument track plays this one from now on
     QString instrumentPlugin() const;
     QString midiStatus() const;
     QVariantList heldNotes() const { return heldList; }
-    Q_INVOKABLE void addInstrument(const QString& id = QStringLiteral("piano"));   // a track that plays notes: "piano", "bass" or "pad"
+    Q_INVOKABLE void addInstrument(const QString& id = QStringLiteral("piano"));   // a track that plays notes: a sound from instrumentSounds
     Q_INVOKABLE void playNote(int pitch, double velocity);     // a key on the screen pressed (velocity 0: let go)
     Q_INVOKABLE void chooseInstrument();                       // the list of instrument plugins on this computer, to play the selected track
     Q_INVOKABLE void chooseMidiFile();                         // the MIDI files in Downloads, Music, Desktop and Documents, newest first
@@ -498,6 +500,13 @@ private:
     // ---- instrument tracks ----
     std::map<QString, std::shared_ptr<const musicbrew::Instrument>> instruments;     // loaded on first use
     std::shared_ptr<const musicbrew::Instrument> instrumentFor(const QString& id);
+    struct Sound { QString id, group, name, about; int low = 36; };
+    mutable std::vector<Sound> sounds;                         // read on first use
+    const std::vector<Sound>& soundList() const;
+    const Sound* soundNamed(const QString& id) const;
+    bool soundIsBass(const std::string& id) const;
+    void spaceForSound(musicbrew::Track& t, const musicbrew::Instrument* was);
+    void renameForSound(musicbrew::Track& t, const std::string& to);
     musicbrew::Track* instrumentTrack();
     const musicbrew::Track* instrumentTrack() const { return const_cast<AppController*>(this)->instrumentTrack(); }
     musicbrew::MidiInput midi;

@@ -13,7 +13,7 @@ Rectangle {
     readonly property var clip: (App.lanes[trackIndex] || [])[clipIndex] || null
     readonly property bool there: !!clip && !!clip.midi
     readonly property real len: there ? clip.lengthBeats : 4
-    readonly property bool bass: (App.tracks[trackIndex] || {}).instrument === "bass"
+    readonly property bool bass: (App.tracks[trackIndex] || {}).bass === true
     readonly property int lowest: bass ? 24 : 36
     readonly property int highest: bass ? 72 : 96
     readonly property int rows: highest - lowest + 1

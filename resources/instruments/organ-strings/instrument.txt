@@ -1,0 +1,6 @@
+name Organ and strings
+release 1.4
+attack 0.03
+finish level 1.118 out 0.519 lowcut 40 drive 0.1 low 1.5 high 1 chorus 0.2 chorusHz 0.7 comp 0.4
+space 13 30 0 0
+samples samples/organ-strings

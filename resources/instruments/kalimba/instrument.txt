@@ -1,0 +1,6 @@
+name Kalimba
+release 2.6
+finish level 2.345 out 0.437 lowcut 90 drive 0.1 low 1 high 2.5 comp 0.5
+steep
+space 7 18 3 22
+samples samples/kalimba

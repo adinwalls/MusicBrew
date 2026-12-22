@@ -459,7 +459,7 @@ void AppController::addPlugin(int target, const QString& uri)
 
 void AppController::removePlugin(int target, int slot)
 {
-    if (target == 2) { if (pluginAt(2, slot)) setInstrument(0); return; }       // the track goes back to the piano
+    if (target == 2) { if (pluginAt(2, slot)) chooseSound(QStringLiteral("piano")); return; }       // the track goes back to the piano
     auto* held = pluginSlots(target);
     if (!held || slot < 0 || slot >= kPlugins || !held[slot] || taking || exporting) return;
     remember();
@@ -2219,7 +2219,7 @@ void AppController::sessionChanged()
                                        { "solo", t.shared->solo.load() }, { "colour", std::max(0, tint) }, { "group", !t.group.empty() }, { "monitor", t.shared->monitor.load() },
                                        { "double", t.guide != nullptr }, { "audio", !t.regions.empty() }, { "followsTempo", !t.regions.empty() && std::all_of(t.regions.begin(), t.regions.end(), [](const musicbrew::Region& r) { return r.follows; }) }, { "sync", t.sync }, { "lead", leadNameOf(t) },
                                        { "pan", (double) t.shared->pan.load() }, { "send", (double) t.shared->send.load() }, { "tape", (double) t.shared->tape.load() },
-                                       { "drive", (double) t.shared->drive.load() }, { "drummer", t.groove >= 0 }, { "instrument", QString::fromStdString(t.instrumentId) },
+                                       { "drive", (double) t.shared->drive.load() }, { "drummer", t.groove >= 0 }, { "instrument", QString::fromStdString(t.instrumentId) }, { "bass", t.synth && !t.player && soundIsBass(t.instrumentId) },
                                        { "effect", t.insert ? QString::fromLatin1(t.insert->type()) : QString() },
                                        { "effects", (QString::fromLatin1(t.level ? "LVL " : "") + QString::fromLatin1(t.tune ? "TUNE " : "") + QString::fromLatin1(t.insert ? "VOX " : "") + QString::fromLatin1(t.amp ? "AMP " : "") + QString::fromLatin1(t.eq ? "EQ " : "") + QString::fromLatin1(t.comp ? "COMP " : "") + QString::fromLatin1(t.space ? "SPACE " : "") + QString::fromLatin1(std::any_of(std::begin(t.plugins), std::end(t.plugins), [](const auto& p) { return p != nullptr; }) ? "PLUG" : "")).trimmed() },
                                        { "kitName", t.kit ? QString::fromStdString(t.kit->name) : QString() }, { "kit", kit }, { "auto", autoMapOf(t) } });
@@ -3829,24 +3829,85 @@ void AppController::loadStemsDemo()
 
 // ---------------- instrument tracks ----------------
 
-static const char* const kInstrumentIds[] = { "piano", "bass", "pad" };
-static const char* const kInstrumentNames[] = { "Piano", "Bass", "Pad" };
-static constexpr int kInstrumentCount = 3;
-QStringList AppController::instrumentNames() const { QStringList out; for (const char* n : kInstrumentNames) out << QLatin1String(n); return out; }
+// Our own sounds, from the list beside their samples (written by tools/instruments/build_sampled.py).
+const std::vector<AppController::Sound>& AppController::soundList() const
+{
+    if (sounds.empty())
+    {
+        QFile list(sharedFolder("instruments", MB_INSTRUMENTS_DIR).filePath(QStringLiteral("sounds.txt")));
+        if (list.open(QIODevice::ReadOnly))
+            for (const QString& line : QString::fromUtf8(list.readAll()).split(QLatin1Char('\n')))
+            {
+                const QStringList c = line.split(QStringLiteral(" | "));
+                if (!line.startsWith(QLatin1Char('#')) && c.size() >= 5) sounds.push_back({ c[0], c[1], c[2], c[3], c[4].toInt() });
+            }
+        if (sounds.empty()) sounds.push_back({ QStringLiteral("pad"), QStringLiteral("Pads"), QStringLiteral("Pad"), QStringLiteral("Soft synth pad"), 36 });      // it needs no files
+    }
+    return sounds;
+}
+
+const AppController::Sound* AppController::soundNamed(const QString& id) const
+{
+    for (const auto& s : soundList()) if (s.id == id) return &s;
+    return nullptr;
+}
+
+QVariantList AppController::instrumentSounds() const
+{
+    QVariantList out;
+    for (const auto& s : soundList()) out << QVariantMap { { "id", s.id }, { "group", s.group }, { "name", s.name }, { "about", s.about } };
+    return out;
+}
 
 std::shared_ptr<const musicbrew::Instrument> AppController::instrumentFor(const QString& id)
 {
     if (auto it = instruments.find(id); it != instruments.end()) return it->second;
     std::shared_ptr<const musicbrew::Instrument> made;
     if (id == QLatin1String("pad")) made = musicbrew::Instrument::makePad();
-    else if (id == QLatin1String("piano") || id == QLatin1String("bass"))
+    else if (const Sound* s = soundNamed(id))
     {
         std::string error;
+        QGuiApplication::setOverrideCursor(Qt::WaitCursor);
         made = musicbrew::Instrument::load(sharedFolder("instruments", MB_INSTRUMENTS_DIR).filePath(id).toStdString(), engine.sampleRate(), error);
-        if (!made) say(QStringLiteral("Could not load the %1: %2").arg(id, QString::fromStdString(error)));
+        QGuiApplication::restoreOverrideCursor();
+        if (!made) say(QStringLiteral("Could not load “%1”: %2").arg(s->name, QString::fromStdString(error)));
     }
     if (made) instruments[id] = made;
     return made;
+}
+
+// The reverb and echo that belong to a sound go on the track as its SpaceBrew effect, to be seen and changed there.
+// A change of sound changes them too, but only while they are still as the last sound set them.
+static bool spaceIsFrom(const musicbrew::Insert* fx, const musicbrew::Instrument::Space& s)
+{
+    const auto* sp = dynamic_cast<const musicbrew::SpaceInsert*>(fx);
+    if (s.preset < 0 || !sp) return s.preset < 0 && !sp;
+    auto is = [&](int p, float v) { return std::fabs(sp->param(p) - v) < 0.01f; };
+    return sp->enabled.load() && is(musicbrew::SpaceInsert::pPreset, (float) s.preset) && is(musicbrew::SpaceInsert::pMix, s.mix)
+        && is(musicbrew::SpaceInsert::pEchoOn, s.echo > 0.0f ? 1.0f : 0.0f) && (s.echo <= 0.0f || (is(musicbrew::SpaceInsert::pSync, (float) s.echoSync) && is(musicbrew::SpaceInsert::pEcho, s.echo)));
+}
+
+void AppController::spaceForSound(musicbrew::Track& t, const musicbrew::Instrument* was)
+{
+    if (was && !spaceIsFrom(t.space.get(), was->space)) return;       // changed or taken off by hand: it stays that way
+    const auto& s = t.instrument->space;
+    if (s.preset < 0)
+    {
+        if (was && was->space.preset >= 0) t.shared->send.store(t.instrumentId == "bass" ? 0.0f : 0.3f);
+        t.space.reset();
+        return;
+    }
+    auto fx = std::make_shared<musicbrew::SpaceInsert>(engine.sampleRate());
+    fx->setParam(musicbrew::SpaceInsert::pPreset, (float) s.preset);
+    fx->setParam(musicbrew::SpaceInsert::pMix, s.mix);
+    if (s.echo > 0.0f)
+    {
+        fx->setParam(musicbrew::SpaceInsert::pEchoOn, 1.0f); fx->setParam(musicbrew::SpaceInsert::pSync, (float) s.echoSync); fx->setParam(musicbrew::SpaceInsert::pEcho, s.echo);
+        fx->setParam(musicbrew::SpaceInsert::pRepeats, 35.0f); fx->setParam(musicbrew::SpaceInsert::pPingPong, 1.0f);
+    }
+    fx->setTempo(session.tempo);
+    t.space = fx;
+    t.shared->send.store(0.0f);          // it has its own room
 }
 
 musicbrew::Track* AppController::instrumentTrack()
@@ -3856,55 +3917,66 @@ musicbrew::Track* AppController::instrumentTrack()
     return t.synth && t.instrument ? &t : nullptr;
 }
 
-int AppController::instrument() const
+QString AppController::instrumentSound() const
 {
     const auto* t = instrumentTrack();
-    if (t && t->player) return -1;
-    for (int i = 0; t && i < kInstrumentCount; ++i) if (t->instrumentId == kInstrumentIds[i]) return i;
-    return -1;
+    return t && !t->player ? QString::fromStdString(t->instrumentId) : QString();
+}
+
+bool AppController::soundIsBass(const std::string& id) const { const Sound* s = soundNamed(QString::fromStdString(id)); return s && s->low <= 24; }
+
+int AppController::instrumentLow() const
+{
+    const auto* t = instrumentTrack();
+    const Sound* s = t ? soundNamed(QString::fromStdString(t->instrumentId)) : nullptr;
+    return s ? s->low : 36;
 }
 
 void AppController::addInstrument(const QString& id)
 {
     if (taking || session.tracks.size() >= 32) return;
-    int which = 0;
-    for (int i = 0; i < kInstrumentCount; ++i) if (id == QLatin1String(kInstrumentIds[i])) which = i;
-    auto sound = instrumentFor(QLatin1String(kInstrumentIds[which]));
+    const Sound* what = soundNamed(id);
+    if (!what) what = &soundList().front();
+    auto sound = instrumentFor(what->id);
     if (!sound) return;
     remember();
     musicbrew::Track t;
-    t.name = kInstrumentNames[which]; t.kind = "instrument";
-    t.instrument = sound; t.instrumentId = kInstrumentIds[which]; t.synth = std::make_shared<musicbrew::InstrumentShared>();
-    t.shared->send.store(which == 1 ? 0.0f : 0.3f);       // a bass stays dry
+    t.name = what->name.toStdString(); t.kind = "instrument";
+    t.instrument = sound; t.instrumentId = what->id.toStdString(); t.synth = std::make_shared<musicbrew::InstrumentShared>();
+    t.shared->send.store(t.instrumentId == "bass" ? 0.0f : 0.3f);       // a bass stays dry
+    spaceForSound(t, nullptr);
     session.tracks.push_back(std::move(t));
     sessionChanged();
     setSelectedTrack((int) session.tracks.size() - 1);
-    say(midi.keyboards().empty() ? QStringLiteral("%1 added. Click the keys below to play it; a MIDI keyboard is picked up as soon as it is plugged in. R records what you play.").arg(QLatin1String(kInstrumentNames[which]))
-                                 : QStringLiteral("%1 added. Play it from your keyboard; R records what you play.").arg(QLatin1String(kInstrumentNames[which])));
+    say(midi.keyboards().empty() ? QStringLiteral("%1 added. Click the keys below to play it, or its name to choose another sound. A MIDI keyboard is picked up as soon as it is plugged in. R records what you play.").arg(what->name)
+                                 : QStringLiteral("%1 added. Play it from your keyboard, or click its name below to choose another sound. R records what you play.").arg(what->name));
 }
 
 // The track's name, and its clips' names, follow a change of sound, unless they were changed by hand.
-static void renameForSound(musicbrew::Track& t, const std::string& to)
+void AppController::renameForSound(musicbrew::Track& t, const std::string& to)
 {
     const std::string was = t.instrument ? t.instrument->name : std::string();
     auto follows = [&](const std::string& name) {
         if (!was.empty() && name == was) return true;
-        for (const char* n : kInstrumentNames) if (name == n) return true;
+        for (const auto& s : soundList()) if (s.name.toStdString() == name) return true;
         return false;
     };
     if (follows(t.name)) t.name = to;
     for (auto& r : t.noteRegions) if (follows(r.name)) r.name = to;
 }
 
-void AppController::setInstrument(int index)
+void AppController::chooseSound(const QString& id)
 {
     auto* t = instrumentTrack();
-    if (!t || taking || index < 0 || index >= kInstrumentCount || index == instrument()) return;
-    auto sound = instrumentFor(QLatin1String(kInstrumentIds[index]));
+    const Sound* what = soundNamed(id);
+    if (!t || !what || taking || exporting || id == instrumentSound()) return;
+    auto sound = instrumentFor(id);
     if (!sound) return;
     remember();
-    renameForSound(*t, kInstrumentNames[index]);
-    t->instrument = sound; t->instrumentId = kInstrumentIds[index];
+    renameForSound(*t, what->name.toStdString());
+    const auto was = t->instrument;
+    t->instrument = sound; t->instrumentId = id.toStdString();
+    spaceForSound(*t, was.get());
     t->player.reset();               // a plugin that played it is let go (Undo brings it back); its window closes by itself
     if (sheet.value("mode").toString() == QLatin1String("knobs") && sheet.value("target").toInt() == 2) sheet.clear();
     sessionChanged();
@@ -3935,7 +4007,7 @@ void AppController::setInstrumentPlugin(const QString& uri)
     t->shared->send.store(0.0f);     // a plugin brings its own sound, reverb often included
     sheet.clear();
     sessionChanged();
-    say(QStringLiteral("%1 now plays “%2”. Play it from the keys below or your MIDI keyboard; Piano, Bass or Pad switch back.").arg(QString::fromStdString(name), QString::fromStdString(t->name)));
+    say(QStringLiteral("%1 now plays “%2”. Play it from the keys below or your MIDI keyboard; Sounds switches back to one of our own.").arg(QString::fromStdString(name), QString::fromStdString(t->name)));
     showPlugin(2, 0);
 }
 
@@ -4104,13 +4176,15 @@ void AppController::loadKeysDemo()
     session.tracks.clear();
     const int chords[4][3] = { { 57, 60, 64 }, { 53, 57, 60 }, { 48, 52, 55 }, { 55, 59, 62 } };      // A minor, F, C, G
     const int roots[4] = { 33, 29, 36, 31 };
-    for (int which = 0; which < kInstrumentCount; ++which)
+    const char* const ids[3] = { "piano", "bass", "pad" };
+    const char* const names[3] = { "Piano", "Bass", "Pad" };
+    for (int which = 0; which < 3; ++which)
     {
-        auto sound = instrumentFor(QLatin1String(kInstrumentIds[which]));
+        auto sound = instrumentFor(QLatin1String(ids[which]));
         if (!sound) continue;
         musicbrew::Track t;
-        t.name = kInstrumentNames[which]; t.kind = "instrument";
-        t.instrument = sound; t.instrumentId = kInstrumentIds[which]; t.synth = std::make_shared<musicbrew::InstrumentShared>();
+        t.name = names[which]; t.kind = "instrument";
+        t.instrument = sound; t.instrumentId = ids[which]; t.synth = std::make_shared<musicbrew::InstrumentShared>();
         t.shared->send.store(which == 1 ? 0.0f : 0.3f);
         musicbrew::NoteRegion r;
         r.name = t.name; r.startBeat = 0.0; r.lengthBeats = 16.0;

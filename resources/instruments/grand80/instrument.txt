@@ -1,0 +1,5 @@
+name Bright 80s grand
+release 0.4
+finish level 3.632 out 0.513 lowcut 60 drive 0.3 low 1 high 5 chorus 0.6 chorusHz 0.7 comp 0.7
+space 7 16 0 0
+samples samples/grand80

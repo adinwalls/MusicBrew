@@ -1,0 +1,7 @@
+name String section
+release 0.46
+attack 0.03
+finish level 1.28 out 0.398 lowcut 75 drive 0.1 low 1 high 2 comp 0.4
+steep
+space 13 26 0 0
+samples samples/strings

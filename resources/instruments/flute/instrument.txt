@@ -1,0 +1,6 @@
+name Flute
+release 0.4
+attack 0.02
+finish level 3.414 out 0.343 lowcut 110 drive 0.05 low 1 high 2 comp 0.5
+space 13 28 0 0
+samples samples/flute

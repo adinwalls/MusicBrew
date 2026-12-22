@@ -1,0 +1,5 @@
+name Felt piano
+release 0.57
+finish level 3.629 out 0.462 lowcut 40 drive 0.15 low 2.5 comp 0.6
+space 13 22 0 0
+samples samples/felt

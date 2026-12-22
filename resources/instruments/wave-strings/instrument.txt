@@ -1,0 +1,5 @@
+name Wave pad and strings
+release 2.5
+finish level 1.116 out 0.412 lowcut 30 drive 0.2 low 1 high 1 comp 0.3
+space 14 32 0 0
+samples samples/wave-strings

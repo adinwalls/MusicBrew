@@ -1,0 +1,6 @@
+name Vibraphone
+release 2.9
+finish level 2.65 out 0.417 lowcut 90 drive 0.05 low 1 high 1.5 comp 0.3 tremolo 0.22 tremoloHz 5
+steep
+space 13 24 0 0
+samples samples/vibes

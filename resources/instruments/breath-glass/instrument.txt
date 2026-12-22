@@ -1,0 +1,5 @@
+name Breath and glass
+release 2.5
+finish level 1.425 out 0.525 lowcut 30 drive 0.15 low 1.5 high 1 chorus 0.25 chorusHz 0.4 comp 0.4 dark 2600 opens 1.8
+space 14 36 0 0
+samples samples/breath

@@ -1,0 +1,6 @@
+name Worn tape organ
+release 0.86
+attack 0.03
+finish level 1.361 out 0.556 lowcut 50 drive 0.5 low 2 high -4 chorus 0.3 chorusHz 0.5 comp 0.6 tape 1 dark 2600
+space 1 20 0 0
+samples samples/organ

@@ -1,0 +1,5 @@
+name Upright piano
+release 0.34
+finish level 3.567 out 0.457 lowcut 45 drive 0.15 low 1 high 2 comp 0.5
+space 1 18 0 0
+samples samples/upright

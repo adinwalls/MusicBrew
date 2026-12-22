@@ -8,10 +8,11 @@ import MusicBrew.Backend
 Rectangle {
     id: root
     color: Theme.header
-    readonly property bool bass: App.instrument === 1
     signal drawAsked()          // open the piano roll
+    signal soundsAsked()        // open the list of sounds
+    readonly property var sound: { var all = App.instrumentSounds; for (var i = 0; i < all.length; ++i) if (all[i].id === App.instrumentSound) return all[i]; return null }
     property int shift: 0                                     // octaves up or down from where the instrument sits
-    readonly property int lowest: (bass ? 24 : 36) + shift * 12     // the C the keyboard starts on
+    readonly property int lowest: App.instrumentLow + shift * 12     // the C the keyboard starts on
     readonly property int octaves: Math.max(2, Math.min(6, Math.floor((keys.width - 2) / (7 * 22))))
     readonly property var held: App.heldNotes
     function isHeld(p) { return held.indexOf(p) >= 0 }
@@ -22,7 +23,12 @@ Rectangle {
         x: 14; anchors.verticalCenter: parent.verticalCenter; spacing: 6
         Row {
             spacing: 6
-            Segment { labels: App.instrumentNames; current: App.instrument; onPicked: (i) => App.instrument = i }
+            PillButton {
+                anchors.verticalCenter: parent.verticalCenter
+                text: (root.sound ? root.sound.name : "Sounds") + " ▴"
+                Accessible.name: root.sound ? "Sound: " + root.sound.name + ". Choose another" : "Choose one of MusicBrew's own sounds"
+                onClicked: root.soundsAsked()
+            }
             // An instrument plugin plays the track: its name opens its window (or its knobs); Change picks another.
             readonly property string plugin: App.instrumentPlugin
             PillButton {

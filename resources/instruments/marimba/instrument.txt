@@ -1,0 +1,5 @@
+name Marimba
+release 2.3
+finish level 2.869 out 0.427 lowcut 60 low 1.5 high 2 comp 0.3
+space 1 22 0 0
+samples samples/marimba

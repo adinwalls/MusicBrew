@@ -1,0 +1,5 @@
+name Organ and glass
+release 2.3
+finish level 1.183 out 0.575 lowcut 40 drive 0.1 low 1.5 chorus 0.3 comp 0.4
+space 14 32 0 0
+samples samples/organ-glass

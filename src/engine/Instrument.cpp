@@ -19,27 +19,66 @@ std::shared_ptr<const Instrument> Instrument::load(const std::string& folder, do
     auto inst = std::make_shared<Instrument>();
     inst->id = nextInstrumentId++;
     std::map<int, Zone> zones;
-    std::string line;
-    while (std::getline(in, line))
-    {
-        std::istringstream row(line);
-        std::string key; row >> key;
-        if (key == "name") { std::getline(row >> std::ws, inst->name); }
-        else if (key == "release") row >> inst->release;
-        else if (key == "zone")
+    std::string line, samples = folder;
+    bool mono = false;
+    auto read = [&](std::istream& in, auto& self) -> bool {
+        while (std::getline(in, line))
         {
-            int root = 60, layer = 0; float gain = 1.0f; std::string file;
-            row >> root >> layer >> gain; std::getline(row >> std::ws, file);
-            auto clip = AudioClip::load(folder + "/" + file, engineRate, error);
-            if (!clip) return nullptr;
-            Zone& z = zones[root];
-            z.root = root;
-            if ((int) z.layers.size() <= layer) { z.layers.resize((size_t) layer + 1); z.gains.resize((size_t) layer + 1, 1.0f); }
-            z.layers[(size_t) layer] = clip; z.gains[(size_t) layer] = gain;
+            std::istringstream row(line);
+            std::string key; row >> key;
+            if (key == "name") { std::getline(row >> std::ws, inst->name); }
+            else if (key == "release") row >> inst->release;
+            else if (key == "attack") row >> inst->attack;
+            else if (key == "mono") mono = true;
+            else if (key == "finish")          // finish drive 0.2 low 1.5 ...: what is not named stays off
+            {
+                Finish& f = inst->finish; f.on = true;
+                std::string what; float v = 0.0f;
+                while (row >> what >> v)
+                    (what == "level" ? f.level : what == "out" ? f.out : what == "lowcut" ? f.lowCut : what == "drive" ? f.drive : what == "low" ? f.low : what == "high" ? f.high
+                     : what == "chorus" ? f.chorus : what == "chorusHz" ? f.chorusHz : what == "comp" ? f.comp : what == "tremolo" ? f.tremolo : what == "tremoloHz" ? f.tremoloHz
+                     : what == "spin" ? f.spin : what == "spinHz" ? f.spinHz : what == "dark" ? f.dark : what == "opens" ? f.opens : f.tape) = v;
+            }
+            else if (key == "steep") inst->finish.steep = true;
+            else if (key == "space") row >> inst->space.preset >> inst->space.mix >> inst->space.echoSync >> inst->space.echo;
+            else if (key == "samples")         // the recordings are in another folder, which several sounds may share
+            {
+                std::string from; std::getline(row >> std::ws, from);
+                samples = folder + "/../" + from;
+                std::ifstream more(samples + "/samples.txt");
+                if (!more) { error = "No samples.txt in " + samples; return false; }
+                if (!self(more, self)) return false;
+            }
+            else if (key == "loop")
+            {
+                int root = 60, layer = 0; double a = 0.0, b = 0.0;
+                row >> root >> layer >> a >> b;
+                Zone& z = zones[root];
+                if (layer >= 0 && layer < (int) z.layers.size() && z.layers[(size_t) layer] && b > a)
+                {
+                    const double k = engineRate / 48000.0;       // the loops are given at the rate the files are stored in
+                    z.loops.resize(z.layers.size());
+                    z.loops[(size_t) layer] = { a * k, std::min(b * k, (double) z.layers[(size_t) layer]->frames() - 3.0) };
+                }
+            }
+            else if (key == "zone")
+            {
+                int root = 60, layer = 0; float gain = 1.0f; std::string file;
+                row >> root >> layer >> gain; std::getline(row >> std::ws, file);
+                auto clip = AudioClip::load(samples + "/" + file, engineRate, error, mono);
+                if (!clip) return false;
+                Zone& z = zones[root];
+                z.root = root;
+                if ((int) z.layers.size() <= layer) { z.layers.resize((size_t) layer + 1); z.gains.resize((size_t) layer + 1, 1.0f); }
+                z.layers[(size_t) layer] = clip; z.gains[(size_t) layer] = gain;
+            }
         }
-    }
+        return true;
+    };
+    if (!read(in, read)) return nullptr;
     for (auto& [root, z] : zones)
     {
+        z.loops.resize(z.layers.size());
         for (const auto& l : z.layers) if (!l) { error = "A layer is missing for note " + std::to_string(root) + " in " + folder; return nullptr; }
         inst->zones.push_back(std::move(z));
     }
@@ -96,6 +135,8 @@ void InstrumentShared::noteOn(const Instrument& inst, int note, float velocity, 
     v.clip = zone->layers[layer].get();
     v.step = std::pow(2.0, (note - zone->root) / 12.0);
     v.gain = loud * zone->gains[layer];
+    v.loopStart = zone->loops[layer].start; v.loopEnd = zone->loops[layer].end;
+    v.attack = inst.attack > 0.0 ? 0.0f : 1.0f;
 }
 
 void InstrumentShared::noteOff(int note) noexcept
@@ -232,13 +273,16 @@ void InstrumentShared::render(const Instrument& inst, float* left, float* right,
         const float* sl = v.clip->left.data();
         const float* sr = v.clip->right.empty() ? sl : v.clip->right.data();
         const double last = (double) v.clip->frames() - 2.0;
+        const float attackStep = (float) (1.0 / (std::max(0.001, inst.attack) * sampleRate));
         for (; i < n; ++i)
         {
+            if (v.loopEnd > 0.0 && v.at >= v.loopEnd) v.at -= v.loopEnd - v.loopStart;
             if (v.at >= last) { v.on = false; break; }
             if (v.left == 0) { if (pedal && v.live) v.pedalHeld = true; else v.releasing = true; v.left = -1; } else if (v.left > 0) --v.left;
             if (v.releasing) { v.env *= releaseK; if (v.env < 1e-4f) { v.on = false; break; } }
+            if (v.attack < 1.0f) v.attack = std::min(1.0f, v.attack + attackStep);
             const long p = (long) v.at; const float f = (float) (v.at - (double) p);
-            const float g = v.gain * v.env;
+            const float g = v.gain * v.env * v.attack;
             const float l = (sl[p] + f * (sl[p + 1] - sl[p])) * g, r = (sr[p] + f * (sr[p + 1] - sr[p])) * g;
             left[i] += l; right[i] += r;
             pk = std::fmax(pk, std::fmax(std::fabs(l), std::fabs(r)));

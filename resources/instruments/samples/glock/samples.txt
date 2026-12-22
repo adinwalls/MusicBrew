@@ -1,0 +1,12 @@
+zone 65 0 1.3244 n065_l0.ogg
+zone 68 0 1.3183 n068_l0.ogg
+zone 71 0 1.0867 n071_l0.ogg
+zone 74 0 1.1291 n074_l0.ogg
+zone 77 0 1.1844 n077_l0.ogg
+zone 80 0 1.2028 n080_l0.ogg
+zone 83 0 1.3084 n083_l0.ogg
+zone 86 0 1.2655 n086_l0.ogg
+zone 89 0 0.5956 n089_l0.ogg
+zone 92 0 0.5376 n092_l0.ogg
+zone 95 0 2.0540 n095_l0.ogg
+zone 98 0 2.1334 n098_l0.ogg

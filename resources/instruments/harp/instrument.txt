@@ -1,0 +1,5 @@
+name Harp
+release 3.4
+finish level 2.703 out 0.447 lowcut 50 low 0.5 high 2 comp 0.3
+space 13 26 0 0
+samples samples/harp

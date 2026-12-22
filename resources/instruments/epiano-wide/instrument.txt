@@ -1,0 +1,5 @@
+name Electric piano, wide
+release 0.34
+finish level 2.952 out 0.603 lowcut 45 drive 0.25 low 1.5 high 3 chorus 0.45 comp 0.5 tremolo 0.32 tremoloHz 4.6
+space 7 20 0 0
+samples samples/tines

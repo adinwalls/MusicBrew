@@ -1,0 +1,27 @@
+mono
+zone 24 0 0.3667 n024_l0.ogg
+zone 24 1 0.3959 n024_l1.ogg
+zone 27 0 0.7370 n027_l0.ogg
+zone 27 1 0.8160 n027_l1.ogg
+zone 30 0 0.6556 n030_l0.ogg
+zone 30 1 0.7044 n030_l1.ogg
+zone 33 0 0.4995 n033_l0.ogg
+zone 33 1 0.5025 n033_l1.ogg
+zone 36 0 0.3491 n036_l0.ogg
+zone 36 1 0.4579 n036_l1.ogg
+zone 39 0 0.4649 n039_l0.ogg
+zone 39 1 0.6134 n039_l1.ogg
+zone 42 0 1.2148 n042_l0.ogg
+zone 42 1 1.1928 n042_l1.ogg
+zone 45 0 0.6031 n045_l0.ogg
+zone 45 1 0.7797 n045_l1.ogg
+zone 48 0 0.8107 n048_l0.ogg
+zone 48 1 1.1735 n048_l1.ogg
+zone 51 0 0.5052 n051_l0.ogg
+zone 51 1 0.7502 n051_l1.ogg
+zone 54 0 1.2704 n054_l0.ogg
+zone 54 1 1.1260 n054_l1.ogg
+zone 57 0 1.2443 n057_l0.ogg
+zone 57 1 1.1715 n057_l1.ogg
+zone 60 0 1.0993 n060_l0.ogg
+zone 60 1 1.9335 n060_l1.ogg

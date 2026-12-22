@@ -1,0 +1,5 @@
+name Electric piano
+release 0.34
+finish level 2.952 out 0.442 lowcut 45 drive 0.2 low 1 high 2.5 comp 0.5
+space 1 14 0 0
+samples samples/tines

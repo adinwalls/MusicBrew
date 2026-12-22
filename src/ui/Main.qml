@@ -118,6 +118,13 @@ Window {
         heads: heads; scrollY: lanes.contentY
         onClosed: win.autoMenuTrack = -1
     }
+    property bool soundsOpen: false    // the list of our own sounds, above the keyboard
+    SoundMenu {
+        x: 0; y: 0; width: win.width; height: parent.height - status.height - editor.height
+        shown: win.soundsOpen && App.instrumentShown && editor.visible && !win.rollOpen
+        onClosed: win.soundsOpen = false
+    }
+    Shortcut { sequence: "Escape"; enabled: win.soundsOpen; onActivated: win.soundsOpen = false }
     property var renameBox: null       // the box a track's name is being typed in
     readonly property bool renaming: renameBox !== null
     // Enter and Esc end the typing even if the box has lost the keyboard, and so does a click anywhere else.
@@ -285,7 +292,7 @@ Window {
                     anchors { left: parent.left; leftMargin: 8; verticalCenter: parent.verticalCenter }
                     spacing: 4
                     Repeater {
-                        model: [{ t: "+ Drums", n: "Add a Drummer track" }, { t: "+ Audio", n: "Add an audio track to record onto" }, { t: "+ Instruments", n: "Add an instrument track: piano, bass, pad, or an instrument plugin" }, { t: "+ MIDI", n: "Add a MIDI file as instrument tracks" }, { t: "+ Suno", n: "Add stems downloaded from Suno" }]
+                        model: [{ t: "+ Drums", n: "Add a Drummer track" }, { t: "+ Audio", n: "Add an audio track to record onto" }, { t: "+ Instruments", n: "Add an instrument track: pianos, keys, strings, basses and more, or an instrument plugin" }, { t: "+ MIDI", n: "Add a MIDI file as instrument tracks" }, { t: "+ Suno", n: "Add stems downloaded from Suno" }]
                         Rectangle {
                             height: 20; width: addText.width + 10; radius: 5; color: "transparent"; border.width: 1; border.color: Theme.border
                             opacity: index === 0 && App.busy ? 0.5 : 1
@@ -496,7 +503,7 @@ Window {
             height: App.drummerShown ? Math.round(250 * Theme.unit) : App.effectsShown ? Math.round(210 * Theme.unit) + keysHeight : 0
             visible: height > 0 && !win.mixer
             DrummerEditor { anchors.fill: parent; visible: App.drummerShown; section: win.drumSectionTrack === App.selectedTrack ? win.drumSection : -1 }
-            InstrumentPanel { anchors { left: parent.left; right: parent.right; top: parent.top } height: editor.keysHeight; visible: App.instrumentShown && !win.rollOpen; onDrawAsked: win.drawNotes() }
+            InstrumentPanel { anchors { left: parent.left; right: parent.right; top: parent.top } height: editor.keysHeight; visible: App.instrumentShown && !win.rollOpen; onDrawAsked: win.drawNotes(); onSoundsAsked: win.soundsOpen = !win.soundsOpen }
             EffectRack { anchors { fill: parent; topMargin: editor.keysHeight } visible: App.effectsShown && !App.drummerShown && !win.rollOpen }
             PianoRoll { id: pianoRoll; anchors.fill: parent; visible: win.rollOpen; trackIndex: win.rollTrack; clipIndex: win.rollClip; onDone: { win.rollTrack = -1; win.rollClip = -1 } }
         }

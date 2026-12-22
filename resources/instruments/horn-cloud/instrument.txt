@@ -1,0 +1,5 @@
+name Horn cloud
+release 2.5
+finish level 1.418 out 0.543 lowcut 30 drive 0.3 low 1.5 high 2 chorus 0.25 chorusHz 0.4 comp 0.4 dark 1700 opens 2
+space 14 32 0 0
+samples samples/horn-cloud

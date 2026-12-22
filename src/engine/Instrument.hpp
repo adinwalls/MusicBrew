@@ -5,6 +5,7 @@
 #pragma once
 
 #include "AudioClip.hpp"
+#include "Finish.hpp"
 #include <atomic>
 #include <cstdint>
 #include <memory>
@@ -21,13 +22,19 @@ struct Instrument
         int root = 60;                                             // the MIDI note the samples were played at
         std::vector<std::shared_ptr<const AudioClip>> layers;      // soft to hard
         std::vector<float> gains;                                  // evens the layers out
+        struct Loop { double start = 0.0, end = 0.0; };            // in frames; end 0: none, the sound dies away by itself
+        std::vector<Loop> loops;                                   // a held sound goes round here until the key is let go
     };
     uint64_t id = 0;              // unique per loaded instrument; lets the audio thread notice a change
     std::string name;
     bool pad = false;             // no samples: the built-in pad synth
     bool external = false;        // no samples: a plugin on the track makes the sound (Track::player)
     double release = 0.3;         // seconds a note takes to die away after the key is let go
+    double attack = 0.0;          // seconds a note takes to swell in; 0: as it was recorded
     std::vector<Zone> zones;      // sorted by root
+    Finish finish;                // tape, tone, chorus and so on, part of the sound
+    // The reverb and echo that go with the sound: put on the track as its SpaceBrew effect when the sound is chosen.
+    struct Space { int preset = -1; float mix = 0.0f; int echoSync = 0; float echo = 0.0f; } space;       // preset -1: none
 
     // Reads an instrument folder (see tools/instruments/build_instruments.py). Slow: never on the audio thread.
     static std::shared_ptr<const Instrument> load(const std::string& folder, double engineRate, std::string& error);
@@ -56,6 +63,7 @@ struct InstrumentShared
 {
     static constexpr int kVoices = 40;
     std::atomic<float> peak { 0.0f };
+    FinishState finish;           // audio thread only
 
     // ---- live notes (a MIDI keyboard, the computer keyboard): any one thread at a time may push ----
     // velocity 0 lets the key go; note 255 with velocity 1 or 0 is the sustain pedal going down or up.
@@ -72,6 +80,7 @@ struct InstrumentShared
     {
         bool on = false;
         const AudioClip* clip = nullptr;   // sampled instruments
+        double loopStart = 0.0, loopEnd = 0.0;
         double at = 0.0, step = 1.0;       // where in the clip, and how fast it is read (the pitch)
         float gain = 1.0f, env = 1.0f;
         int delay = 0;                     // samples into the current block before it starts

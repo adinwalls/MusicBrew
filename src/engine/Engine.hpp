@@ -544,6 +544,7 @@ private:
         }
         else d.releaseWritten();
         d.render(*t.instrument, scratchL, scratchR, n, sr);
+        d.finish.process(t.instrument->finish, t.instrument->id, scratchL, scratchR, n, sr);
     }
 
     // Starts the hits that fall inside [pos, pos + n) and adds every sounding voice to the scratch buffers.

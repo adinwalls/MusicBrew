@@ -1,0 +1,5 @@
+name Plucked strings
+release 1.4
+finish level 1.597 out 0.484 lowcut 45 low 1.5 high 2.5 comp 0.4
+space 13 24 0 0
+samples samples/pizz

@@ -1,0 +1,6 @@
+name Recorder choir
+release 0.71
+attack 0.03
+finish level 1.14 out 0.55 lowcut 60 drive 0.05 low 1.5 high 1 chorus 0.2 comp 0.4
+space 13 28 0 0
+samples samples/recorders

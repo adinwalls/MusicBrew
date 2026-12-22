@@ -1,0 +1,6 @@
+name Small organ, two ranks
+release 0.86
+attack 0.03
+finish level 1.528 out 0.589 lowcut 45 drive 0.15 low 1 chorus 0.3 chorusHz 0.7 comp 0.4
+space 13 26 0 0
+samples samples/two-ranks

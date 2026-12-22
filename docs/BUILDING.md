@@ -339,11 +339,13 @@ Any LV2 effect plugin on the computer (in `~/.lv2` or `/usr/lib/lv2`) can go on 
   says so and opens the rest.
 - Effects only for now: instruments need notes, which MusicBrew does not have yet. VST3 is not hosted yet.
 
-## Instruments: piano, bass and pad
+## Instruments
 
 1. Press **+ Keys** above the track names. A **Piano** track is added and a keyboard appears above its effects.
-2. **Piano / Bass / Pad** picks what the track plays. The piano and the bass are recordings of real instruments
-   (soft and hard playing are different recordings); the pad is MusicBrew's own synth and swells in slowly.
+2. The button with the sound's name (**Piano ▴**) opens the list of 45 sounds: pianos, electric keys, organs, pads,
+   strings, mallets, basses and winds. Click one and play it at once; the list stays open until you click beside it
+   or press Esc. Most bring their own reverb, which shows up as SpaceBrew in the track's effects: change it or take it off
+   there. The 42 newest are built from public recordings by `tools/instruments/build_sampled.py`.
 3. **Play it.** A MIDI keyboard is listened to as soon as it is plugged in: there is nothing to set up, and the line
    above the keys names the keyboard it hears. Without one, click or slide along the keys on the screen (lower
    down on a key plays it harder; **Lower** and **Higher** move the keyboard by an octave). The keyboard always

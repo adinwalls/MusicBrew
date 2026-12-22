@@ -1,0 +1,6 @@
+name Small organ, full
+release 0.86
+attack 0.03
+finish level 1.566 out 0.513 lowcut 45 drive 0.1 low 1 high -1 chorus 0.2 chorusHz 0.7 comp 0.4
+space 13 24 0 0
+samples samples/small-full

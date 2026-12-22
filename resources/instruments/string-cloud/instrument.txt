@@ -1,0 +1,5 @@
+name String cloud
+release 2.5
+finish level 1.066 out 0.49 lowcut 30 drive 0.25 low 1.5 high 2 chorus 0.25 chorusHz 0.4 comp 0.4 dark 2200 opens 2.2
+space 14 32 0 0
+samples samples/string-cloud

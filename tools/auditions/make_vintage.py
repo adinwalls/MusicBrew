@@ -21,4 +21,5 @@ r('    if(p.comp>0){','''    if(p.ens>0){ static thread_local std::vector<double
     if(p.comp>0){''')
 r('#include "patches.inc"','#include "patches.inc"\n#include "vin.inc"')
 s=s.replace('auto P=opened();','auto P=vintage();').replace('phrase(P[i].phrase,bpm,beats)','vphrase(P[i].phrase,bpm,beats)')
+r('int main(){','int main(){ if(getenv("NOTES")){ auto P=vintage(); for(auto&p:P) if(std::string(p.id)=="n3"||std::string(p.id)=="y1") for(int n=36;n<=92;n+=4){ const std::string id=std::string(p.id)+"_"+std::to_string(n); Pat q=p; q.id=id.c_str(); q.space=-1; q.echo=0; q.oct=0; render(q,{{0.0,8.0,n,.75}},60,8); } return 0; }')
 open('vin.cpp','w').write(s)

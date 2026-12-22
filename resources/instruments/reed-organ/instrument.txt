@@ -1,0 +1,6 @@
+name Reed organ
+release 0.86
+attack 0.03
+finish level 1.037 out 0.49 lowcut 50 drive 0.3 low 2 high 1 chorus 0.3 comp 0.5 dark 2200
+space 7 20 0 0
+samples samples/reed

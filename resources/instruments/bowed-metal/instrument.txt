@@ -1,0 +1,5 @@
+name Bowed metal
+release 2.5
+finish level 1.506 out 0.519 lowcut 30 drive 0.15 low 1.5 high 1 chorus 0.25 chorusHz 0.4 comp 0.4 dark 3000 opens 1.8
+space 21 32 0 0
+samples samples/bowed-metal

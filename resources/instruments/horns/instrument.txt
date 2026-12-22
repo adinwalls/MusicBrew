@@ -1,0 +1,7 @@
+name Soft horns
+release 1.0
+attack 0.12
+finish level 1.59 out 0.437 lowcut 75 drive 0.1 low 2 high 1.5 comp 0.3
+steep
+space 14 36 0 0
+samples samples/horns
