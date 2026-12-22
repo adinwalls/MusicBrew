@@ -109,6 +109,9 @@ class AppController : public QObject
     Q_PROPERTY(QString songsFolder READ songsFolder NOTIFY songsFolderChanged)        // where songs are saved and listed from
     Q_PROPERTY(QString songsFolderShown READ songsFolderShown NOTIFY songsFolderChanged)   // the same, with ~ for the home folder
     Q_PROPERTY(bool songsFolderChosen READ songsFolderChosen NOTIFY songsFolderChanged)    // false until the user has picked one
+    // Exports also go to the MusicBrew folder in the Dropbox folder on this computer, when there is one.
+    Q_PROPERTY(bool exportsToDropbox READ exportsToDropbox WRITE setExportsToDropbox NOTIFY exportsToDropboxChanged)
+    Q_PROPERTY(QString dropboxExportsShown READ dropboxExportsShown NOTIFY exportsToDropboxChanged)   // "" when there is no Dropbox folder here
     Q_PROPERTY(QVariantList versions READ versions NOTIFY songChanged)  // every save of the open song: [{file, when, detail, current}], newest first
     // The Drummer editor, for the selected track when it is a Drummer track.
     Q_PROPERTY(bool drummerShown READ drummerShown NOTIFY drummerChanged)
@@ -400,6 +403,11 @@ public:
     bool exportNow(const QString& file);
     Q_INVOKABLE void exportStems(const QString& folder = QString());   // every track as its own WAV file
     bool exportStemsNow(const QString& folder);
+    bool exportsToDropbox() const;
+    void setExportsToDropbox(bool on);
+    QString dropboxExportsFolder() const;                   // where exports are copied in Dropbox ("" for nowhere)
+    QString dropboxExportsShown() const { return shownPath(dropboxExportsFolder()); }
+    bool exportToUsualPlaces(bool stems);                   // Music/MusicBrew/Exports, and a copy in Dropbox
     Q_INVOKABLE void rewind() { returnBeat = 0.0; engine.rewind(); }
     Q_INVOKABLE void togglePlay() { setPlaying(!playing()); }
 
@@ -425,6 +433,7 @@ signals:
     void songsChanged();
     void drummerChanged();
     void songsFolderChanged();
+    void exportsToDropboxChanged();
     void midiChanged();
     void heldNotesChanged();
     void darkChanged();
@@ -522,6 +531,8 @@ private:
     void updateInput();
     double songLength = 64.0;
     bool exporting = false, snapOn = true, stemsMode = false;
+    QString lastExport;                                     // the file (or folder of tracks) the last export wrote
+    QString copyExportToDropbox(const QString& path);       // where the copy went, or "" for nowhere
     QString stemLabel;
     // Undo: the whole song as it was. Tracks are copied (clips and effects are shared, so that is cheap); the
     // settings that live in shared, audio-thread-safe places (faders, effect knobs, kit levels) are copied out by value.

@@ -1191,7 +1191,7 @@ void AppController::exportMix(const QString& file)
     setPlaying(false);
     exporting = true;
     say(QStringLiteral("Exporting the mix…"));
-    QTimer::singleShot(80, this, [this, file] { exportNow(file); exporting = false; });
+    QTimer::singleShot(80, this, [this, file] { if (file.isEmpty()) exportToUsualPlaces(false); else exportNow(file); exporting = false; });
 }
 
 // Stems: every track written as its own file, each starting at the start of the song so they line up
@@ -1203,7 +1203,7 @@ void AppController::exportStems(const QString& folder)
     setPlaying(false);
     exporting = true;
     say(QStringLiteral("Exporting the tracks…"));
-    QTimer::singleShot(80, this, [this, folder] { exportStemsNow(folder); exporting = false; });
+    QTimer::singleShot(80, this, [this, folder] { if (folder.isEmpty()) exportToUsualPlaces(true); else exportStemsNow(folder); exporting = false; });
 }
 
 static QString cleanName(QString n);
@@ -1236,6 +1236,7 @@ bool AppController::exportStemsNow(const QString& toFolder)
     }
     for (size_t i = 0; i < session.tracks.size() && i < solos.size(); ++i) session.tracks[i].shared->solo.store(solos[i]);
     stemsMode = false; stemLabel.clear();
+    lastExport = folder;
     if (wasRunning) { output.start(48000, 256); updateInput(); }
     say(written == 0 ? QStringLiteral("No tracks to export: they are all empty, muted or silent.")
                      : QStringLiteral("Exported %1 track%2 to %3%4").arg(written).arg(written == 1 ? "" : "s").arg(folder,
@@ -1298,8 +1299,84 @@ bool AppController::exportNow(const QString& toFile)
     if (!f) { say(QStringLiteral("Could not write %1.").arg(file)); return false; }
     sf_writef_float(f, inter.data(), (sf_count_t) frames);
     sf_close(f);
+    lastExport = file;
     say(QStringLiteral("Exported %1 s to %2%3").arg((double) frames / sr, 0, 'f', 1).arg(file, peak >= 0.999f ? QStringLiteral(" (the mix hit the top: lower the master fader a little and export again)") : QString()));
     return true;
+}
+
+// Exports also go to Dropbox: a copy lands in the MusicBrew folder inside the Dropbox folder on this computer
+// (Dropbox/MusicBrew/Exports, or an Exports folder beside the songs when they are kept elsewhere in Dropbox),
+// and the Dropbox app carries it to the other computers. The export in Music/MusicBrew/Exports stays as before.
+bool AppController::exportToUsualPlaces(bool stems)
+{
+    lastExport.clear();
+    if (!(stems ? exportStemsNow(QString()) : exportNow(QString()))) return false;
+    const QString said = message(), copy = copyExportToDropbox(lastExport);
+    if (!copy.isEmpty()) say(said + (said.endsWith(QLatin1Char('.')) ? QString() : QStringLiteral(".")) + QStringLiteral(" A copy is in %1.").arg(shownPath(copy)));
+    return true;
+}
+
+bool AppController::exportsToDropbox() const { return QSettings().value("exports/dropbox", true).toBool(); }
+
+void AppController::setExportsToDropbox(bool on)
+{
+    if (on == exportsToDropbox()) return;
+    QSettings().setValue("exports/dropbox", on);
+    emit exportsToDropboxChanged();
+}
+
+// The Dropbox folders on this computer. The Dropbox app writes where they are in ~/.dropbox/info.json;
+// without that file, ~/Dropbox is where it puts its folder unless told otherwise.
+static QStringList dropboxFolders()
+{
+    QStringList out;
+    QFile info(QDir::home().filePath(QStringLiteral(".dropbox/info.json")));
+    if (info.open(QIODevice::ReadOnly))
+    {
+        const QJsonObject o = QJsonDocument::fromJson(info.readAll()).object();
+        for (const QString& account : { QStringLiteral("personal"), QStringLiteral("business") })
+        {
+            const QString path = o.value(account).toObject().value(QStringLiteral("path")).toString();
+            if (!path.isEmpty() && QFileInfo(path).isDir()) out << QDir::cleanPath(path);
+        }
+    }
+    const QString plain = QDir::home().filePath(QStringLiteral("Dropbox"));
+    if (QFileInfo(plain).isDir() && !out.contains(plain)) out << plain;
+    return out;
+}
+
+QString AppController::dropboxExportsFolder() const
+{
+    if (!exportsToDropbox()) return QString();
+    const QStringList boxes = dropboxFolders();
+    if (boxes.isEmpty()) return QString();
+    const QString songs = QDir::cleanPath(songsDir);
+    for (const QString& box : boxes)       // songs kept in a folder inside Dropbox: the exports go beside them
+        if (songs.startsWith(box + QLatin1Char('/'))) return QDir(songs).filePath(QStringLiteral("Exports"));
+    return QDir(boxes.first()).filePath(QStringLiteral("MusicBrew/Exports"));
+}
+
+QString AppController::copyExportToDropbox(const QString& path)
+{
+    const QString to = dropboxExportsFolder();
+    const QFileInfo from(path);
+    if (to.isEmpty() || path.isEmpty() || !from.exists()) return QString();
+    if (QFileInfo(from.absolutePath()) == QFileInfo(to)) return QString();      // it was exported straight into Dropbox
+    const QString target = QDir(to).filePath(from.fileName());
+    bool ok = QDir().mkpath(to);
+    if (ok && from.isDir())                 // the tracks: a folder of WAV files
+    {
+        ok = QDir().mkpath(target);
+        for (const QFileInfo& f : QDir(path).entryInfoList(QDir::Files))
+        {
+            const QString dest = QDir(target).filePath(f.fileName());
+            QFile::remove(dest);
+            ok = QFile::copy(f.filePath(), dest) && ok;
+        }
+    }
+    else if (ok) { QFile::remove(target); ok = QFile::copy(path, target); }
+    if (!ok) { say(message() + (message().endsWith(QLatin1Char('.')) ? QString() : QStringLiteral(".")) + QStringLiteral(" It could not be copied to %1.").arg(shownPath(to))); return QString(); }
+    return to;
 }
 
 // ---------------- effects ----------------
@@ -2626,7 +2703,7 @@ bool AppController::setSongsFolder(const QString& path)
     songsDir = folder;
     QSettings().setValue("songs/folder", folder);
     cloud->setSongsFolder(folder);
-    emit songsFolderChanged(); emit songsChanged();
+    emit songsFolderChanged(); emit songsChanged(); emit exportsToDropboxChanged();      // the Dropbox exports folder can follow the songs
     if (moved && !name.isEmpty()) { markChanged(); emit songChanged(); }      // the open song is not in the new folder until it is saved there
     say(!moved ? QStringLiteral("Songs are saved in %1.").arg(shownPath(folder))
         : name.isEmpty() ? QStringLiteral("Songs are now saved in %1.").arg(shownPath(folder))

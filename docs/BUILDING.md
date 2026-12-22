@@ -433,6 +433,10 @@ whether notes you record land where you played them (if they sound early or late
    someone else. Muted and empty tracks are left out. It writes what you hear as a 24-bit WAV in
    `~/Music/MusicBrew/Exports`. Solo the vocal tracks first to export only the vocals, starting at the song's
    start so they line up with the file your collaborator has.
+   When this computer has a Dropbox folder (`~/Dropbox`, or wherever `~/.dropbox/info.json` says the Dropbox app
+   put it), a copy of every export also goes to `Dropbox/MusicBrew/Exports`, and the Dropbox app carries it to
+   your other computers. If your songs are kept in another folder inside Dropbox, the copy goes to an `Exports`
+   folder beside them instead. Settings > Dropbox > *Put a copy of exports in Dropbox* turns this off.
 
 ## The mixer
 
@@ -553,7 +557,8 @@ From then on:
 
 Your sign-in is kept in `~/.config/MusicBrew/MusicBrew/dropbox-login.json`, readable only by your user (not in
 the system keyring). **Sign out** removes it. Songs still live in `~/Music/MusicBrew`; Dropbox holds a copy.
-Exports are not synced.
+This sign-in does not carry exports; the copy in `Dropbox/MusicBrew/Exports` (see Export, above) needs the
+Dropbox app on the computer.
 
 *Tested against a stand-in for Dropbox (`tests/dropbox_test.sh`), not yet against the real service: try it first
 with a throwaway song in a test folder.*

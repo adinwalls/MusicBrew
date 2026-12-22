@@ -36,6 +36,7 @@ int main(int argc, char** argv)
                      { "save-to", "Save the song to this folder just before quitting (for tests).", "folder" },
                      { "export-stems", "Export every track to this folder just before quitting (for tests).", "folder" },
                      { "export", "Export the mix to this WAV file just before quitting (for tests).", "file" },
+                     { "export-usual", "Export the mix and every track the way the Export buttons do (Music, and a copy in Dropbox) just before quitting (for tests)." },
                      { "screenshot", "Save the window to this PNG file (after --quit-after, or 600 ms) and quit.", "file" },
                      { "quit-after", "Quit after this many milliseconds (for tests).", "ms" } });
     cli.addPositionalArgument("files", "A song (a .musicbrew folder) to open, or audio files to add as tracks.", "[files...]");
@@ -72,16 +73,19 @@ int main(int argc, char** argv)
         QTimer::singleShot(std::max(0, cli.value("quit-after").toInt() - 1000), &app, [&controller] { controller.setPlaying(false); });
     }
     const QString saveTo = cli.value("save-to"), exportTo = cli.value("export"), stemsTo = cli.value("export-stems");
+    const bool exportUsual = cli.isSet("export-usual");
     if (cli.isSet("screenshot") || cli.isSet("quit-after"))
     {
         auto* window = qobject_cast<QQuickWindow*>(engine.rootObjects().first());
         const QString file = cli.value("screenshot");
         const int ms = cli.isSet("quit-after") ? cli.value("quit-after").toInt() : 600;
-        QTimer::singleShot(ms, &app, [window, file, saveTo, exportTo, stemsTo, &app, &controller] {
+        QTimer::singleShot(ms, &app, [window, file, saveTo, exportTo, stemsTo, exportUsual, &app, &controller] {
             bool ok = file.isEmpty() || (window != nullptr && window->grabWindow().save(file));
             if (!saveTo.isEmpty()) ok = controller.saveTo(saveTo) && ok;
             if (!stemsTo.isEmpty()) { ok = controller.exportStemsNow(stemsTo) && ok; qInfo().noquote() << controller.message(); }
             if (!exportTo.isEmpty()) { ok = controller.exportNow(exportTo) && ok; qInfo().noquote() << controller.message(); }
+            if (exportUsual)
+                for (bool stems : { false, true }) { ok = controller.exportToUsualPlaces(stems) && ok; qInfo().noquote() << controller.message(); }
             qInfo().noquote() << controller.audioStatus();
             app.exit(ok ? 0 : 2);
         });
