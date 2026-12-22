@@ -1283,7 +1283,7 @@ bool AppController::exportToUsualPlaces(bool stems)
     lastExport.clear();
     if (!(stems ? exportStemsNow(QString()) : exportNow(QString()))) return false;
     const QString said = message(), copy = copyExportToDropbox(lastExport);
-    if (!copy.isEmpty()) say(said + QStringLiteral(" A copy is in %1.").arg(shownPath(copy)));
+    if (!copy.isEmpty()) say(said + (said.endsWith(QLatin1Char('.')) ? QString() : QStringLiteral(".")) + QStringLiteral(" A copy is in %1.").arg(shownPath(copy)));
     return true;
 }
 
@@ -1346,7 +1346,7 @@ QString AppController::copyExportToDropbox(const QString& path)
         }
     }
     else if (ok) { QFile::remove(target); ok = QFile::copy(path, target); }
-    if (!ok) { say(message() + QStringLiteral(" It could not be copied to %1.").arg(shownPath(to))); return QString(); }
+    if (!ok) { say(message() + (message().endsWith(QLatin1Char('.')) ? QString() : QStringLiteral(".")) + QStringLiteral(" It could not be copied to %1.").arg(shownPath(to))); return QString(); }
     return to;
 }
 
