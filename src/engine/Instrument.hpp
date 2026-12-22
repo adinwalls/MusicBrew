@@ -1,4 +1,5 @@
-// MusicBrew - instruments that play notes: a sampled piano, a sampled bass, and a pad made by our own synth.
+// MusicBrew - instruments that play notes: a sampled piano, a sampled bass, a pad made by our own synth, and
+// instrument plugins from other makers (LV2), which are handed the notes as MIDI and make the sound themselves.
 // An Instrument is the sound (loaded once, never changed, so the audio thread reads it freely).
 // An InstrumentShared belongs to one track: the notes sounding on it, and the notes arriving live from a keyboard.
 #pragma once
@@ -24,12 +25,23 @@ struct Instrument
     uint64_t id = 0;              // unique per loaded instrument; lets the audio thread notice a change
     std::string name;
     bool pad = false;             // no samples: the built-in pad synth
+    bool external = false;        // no samples: a plugin on the track makes the sound (Track::player)
     double release = 0.3;         // seconds a note takes to die away after the key is let go
     std::vector<Zone> zones;      // sorted by root
 
     // Reads an instrument folder (see tools/instruments/build_instruments.py). Slow: never on the audio thread.
     static std::shared_ptr<const Instrument> load(const std::string& folder, double engineRate, std::string& error);
     static std::shared_ptr<const Instrument> makePad();
+    static std::shared_ptr<const Instrument> makeExternal(const std::string& name);
+};
+
+// An instrument from another maker (a hosted plugin). The engine hands it each block's notes as MIDI.
+struct PluginInstrument
+{
+    struct Event { uint32_t frame = 0; uint8_t bytes[3] = { 0, 0, 0 }; };      // a MIDI message, `frame` samples into the block
+    virtual ~PluginInstrument() = default;
+    // Audio thread. `events` are in order of frame, each before n. Adds n samples of its sound to left and right.
+    virtual void play(const Event* events, int count, float* left, float* right, int n) noexcept = 0;
 };
 
 // One written note, resolved to samples from the start of the song.
@@ -74,7 +86,7 @@ struct InstrumentShared
     uint64_t instrumentId = 0;
     uint32_t counter = 0;
     bool pedal = false;
-    void silence() noexcept { for (auto& v : voices) v.on = false; }
+    void silence() noexcept { for (auto& v : voices) v.on = false; letGoAll = true; }
     // Starts a note `delay` samples into the next block. `length` < 0: a live note, held until noteOff.
     void noteOn(const Instrument& inst, int note, float velocity, int delay, int64_t length, bool live) noexcept;
     void noteOff(int note) noexcept;                 // a live key let go (kept ringing while the pedal is down)
@@ -83,7 +95,20 @@ struct InstrumentShared
     // Adds every sounding voice to the buffers.
     void render(const Instrument& inst, float* left, float* right, int n, double sampleRate) noexcept;
 
+    // For a plugin instrument: this block's MIDI, from [pos, pos + n) of the song. What the keyboard sent comes first;
+    // then the written notes that start and end in the block, a note's end before a new note on the same frame.
+    // Stopping, a jump (the cycle starting again, a click on the ruler) or silence() lets go of the written notes still held.
+    // Returns how many events were written to `out`.
+    int midiFor(const std::vector<NoteRT>& notes, int64_t pos, int n, bool running, PluginInstrument::Event* out, int max) noexcept;
+
 private:
+    // A plugin instrument's written notes that are sounding, and when each is let go.
+    struct Held { int64_t end = 0; uint8_t note = 0; };
+    static constexpr int kHeld = 256;
+    Held held[kHeld];
+    int heldCount = 0;
+    int64_t expect = -1;          // where the next block should start if the song plays straight on
+    bool letGoAll = false;        // silence() was called: the plugin is told to stop every note
     static constexpr uint32_t kQueue = 256;
     uint16_t queue[kQueue] = {};
     std::atomic<uint32_t> writeAt { 0 }, readAt { 0 };

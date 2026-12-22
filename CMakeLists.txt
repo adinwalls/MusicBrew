@@ -36,7 +36,7 @@ endforeach()
 file(GLOB MB_SPACE_SOURCES engines/space-brew/src/spaces/*.cpp)
 file(GLOB MB_ANALOG_SOURCES src/engine/analog/*.cpp)
 file(GLOB MB_VOX_SOURCES engines/vox-brew/src/dsp/*.cpp)
-add_library(mbdsp STATIC ${MB_SPACE_SOURCES} ${MB_ANALOG_SOURCES} ${MB_VOX_SOURCES} src/engine/Analog.cpp src/engine/VoxInsert.cpp src/engine/Tempo.cpp src/engine/TrackEffects.cpp src/engine/Amp.cpp src/engine/Align.cpp src/engine/Guess.cpp src/engine/Suno.cpp)
+add_library(mbdsp STATIC ${MB_SPACE_SOURCES} ${MB_ANALOG_SOURCES} ${MB_VOX_SOURCES} src/engine/Analog.cpp src/engine/VoxInsert.cpp src/engine/Tempo.cpp src/engine/TrackEffects.cpp src/engine/Amp.cpp src/engine/Align.cpp src/engine/Guess.cpp src/engine/Suno.cpp src/engine/MidiFile.cpp)
 target_compile_options(mbdsp PRIVATE -w)
 set_target_properties(mbdsp PROPERTIES AUTOMOC OFF POSITION_INDEPENDENT_CODE ON)
 
@@ -95,6 +95,18 @@ target_compile_definitions(engine-test PRIVATE MB_SOURCE_DIR="${CMAKE_SOURCE_DIR
 target_link_libraries(engine-test PRIVATE mbdsp PkgConfig::SNDFILE PkgConfig::SAMPLERATE pthread)
 enable_testing()
 add_test(NAME engine COMMAND engine-test)
+
+# The plugin host with a real LV2 instrument: a tiny test synth, built into build/lv2 where only this test looks.
+add_library(mb-test-synth MODULE tests/lv2/test-synth.cpp)
+set_target_properties(mb-test-synth PROPERTIES PREFIX "" OUTPUT_NAME test-synth AUTOMOC OFF LIBRARY_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR}/lv2/mb-test-synth.lv2)
+configure_file(tests/lv2/manifest.ttl ${CMAKE_BINARY_DIR}/lv2/mb-test-synth.lv2/manifest.ttl COPYONLY)
+configure_file(tests/lv2/test-synth.ttl ${CMAKE_BINARY_DIR}/lv2/mb-test-synth.lv2/test-synth.ttl COPYONLY)
+add_executable(lv2-test tests/lv2_test.cpp src/plugins/Lv2Host.cpp)
+set_target_properties(lv2-test PROPERTIES AUTOMOC OFF)
+add_dependencies(lv2-test mb-test-synth)
+target_compile_definitions(lv2-test PRIVATE MB_TEST_LV2_DIR="${CMAKE_BINARY_DIR}/lv2")
+target_link_libraries(lv2-test PRIVATE PkgConfig::LILV PkgConfig::X11 ${CMAKE_DL_LIBS})
+add_test(NAME lv2 COMMAND lv2-test)
 
 # Reading Suno's stem names and placing the stems (no Qt, no audio).
 add_executable(suno-test tests/suno_test.cpp src/engine/Suno.cpp)

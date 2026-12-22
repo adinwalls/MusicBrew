@@ -44,7 +44,8 @@ class AppController : public QObject
     // [{type, name, role, about, present, enabled, knobs: [{name, min, max, def, unit, value}]}]
     Q_PROPERTY(QVariantList rack READ rack NOTIFY effectChanged)
     // Other people's plugins (LV2): up to four on each track and four on the master. A "target" is 0 for the
-    // selected track and 1 for the master.
+    // selected track and 1 for the master; 2 is the instrument plugin that plays the selected instrument track
+    // (its one slot is 0), and 3 is the list of MIDI files to import (that sheet only chooses).
     Q_PROPERTY(QVariantList trackPlugins READ trackPlugins NOTIFY pluginsChanged)      // [{slot, name, enabled, hasWindow, open}]
     Q_PROPERTY(QVariantList masterPlugins READ masterPlugins NOTIFY pluginsChanged)
     Q_PROPERTY(QVariantMap pluginSheet READ pluginSheet NOTIFY pluginsChanged)         // {} | {mode: "choose", target, onto, list[]} | {mode: "knobs", target, slot, name, knobs[]}
@@ -136,7 +137,8 @@ class AppController : public QObject
     Q_PROPERTY(int grooveCount READ grooveCount NOTIFY drummerChanged)
     Q_PROPERTY(bool instrumentShown READ instrumentShown NOTIFY effectChanged)   // an instrument track is selected
     Q_PROPERTY(QStringList instrumentNames READ instrumentNames CONSTANT)
-    Q_PROPERTY(int instrument READ instrument WRITE setInstrument NOTIFY effectChanged)   // which one the selected track plays
+    Q_PROPERTY(int instrument READ instrument WRITE setInstrument NOTIFY effectChanged)   // which built-in one the selected track plays (-1: a plugin)
+    Q_PROPERTY(QString instrumentPlugin READ instrumentPlugin NOTIFY effectChanged)       // the plugin that plays it instead ("": none)
     Q_PROPERTY(QString midiStatus READ midiStatus NOTIFY midiChanged)            // which MIDI keyboards are being listened to
     Q_PROPERTY(QVariantList heldNotes READ heldNotes NOTIFY heldNotesChanged)    // the keys held down right now
     Q_PROPERTY(bool dark READ dark WRITE setDark NOTIFY darkChanged)
@@ -267,10 +269,15 @@ public:
     QStringList instrumentNames() const;
     int instrument() const;
     void setInstrument(int index);
+    QString instrumentPlugin() const;
     QString midiStatus() const;
     QVariantList heldNotes() const { return heldList; }
     Q_INVOKABLE void addInstrument(const QString& id = QStringLiteral("piano"));   // a track that plays notes: "piano", "bass" or "pad"
     Q_INVOKABLE void playNote(int pitch, double velocity);     // a key on the screen pressed (velocity 0: let go)
+    Q_INVOKABLE void chooseInstrument();                       // the list of instrument plugins on this computer, to play the selected track
+    Q_INVOKABLE void chooseMidiFile();                         // the MIDI files in Downloads, Music, Desktop and Documents, newest first
+    // Adds the parts of a MIDI file (.mid) as instrument tracks, starting on the playhead's bar. One undo step.
+    Q_INVOKABLE bool importMidi(const QString& path);
     // The piano roll: notes of one clip, by their number in the clip's "notes" list (beat, length, pitch, velocity, number).
     Q_INVOKABLE int addNoteClip(int track, double beat);         // an empty four-bar clip at that bar, to draw notes into; returns its number
     Q_INVOKABLE int addNote(int track, int clip, double beat, double length, int pitch, double velocity);
@@ -537,6 +544,8 @@ private:
     const std::shared_ptr<musicbrew::Insert>* pluginSlots(int target) const;
     std::shared_ptr<musicbrew::Insert>* pluginSlots(int target) { return const_cast<std::shared_ptr<musicbrew::Insert>*>(std::as_const(*this).pluginSlots(target)); }
     QVariantList pluginList(int target) const;
+    std::shared_ptr<musicbrew::Insert> pluginAt(int target, int slot) const;    // any target, the instrument's included
+    void setInstrumentPlugin(const QString& uri);
     void idlePlugins();
     QVariantMap sheet;
     std::vector<std::shared_ptr<musicbrew::Insert>> shownPlugins;      // those with their window open

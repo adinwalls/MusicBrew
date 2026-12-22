@@ -1,5 +1,5 @@
-// The sheet for other people's plugins: the list to choose one from, or the knobs of a plugin that has no
-// window of its own.
+// The sheet for other people's plugins: the list to choose one from (an effect, an instrument, or a MIDI file
+// to import, which uses the same list), or the knobs of a plugin that has no window of its own.
 import QtQuick
 import MusicBrew
 import MusicBrew.Backend
@@ -31,7 +31,7 @@ Item {
         Text {
             id: heading
             x: 20; y: 16; width: parent.width - 70; elide: Text.ElideRight
-            text: root.mode === "knobs" ? (root.sheet.name || "") : "Add a plugin to " + (root.sheet.onto || "")
+            text: root.mode === "knobs" ? (root.sheet.name || "") : (root.sheet.title || "")
             color: Theme.text; font.family: Theme.uiFont; font.pixelSize: 15; font.bold: true
         }
 
@@ -54,21 +54,20 @@ Item {
                     id: filter
                     anchors { fill: parent; leftMargin: 10; rightMargin: 10 } verticalAlignment: TextInput.AlignVCenter; clip: true
                     color: Theme.lcdText; font.family: Theme.uiFont; font.pixelSize: 13; selectByMouse: true
-                    Accessible.role: Accessible.EditableText; Accessible.name: "Find a plugin by name"
+                    Accessible.role: Accessible.EditableText; Accessible.name: root.sheet.hint || "Find a plugin by name"
                     Keys.onEscapePressed: root.close()
                     Keys.onReturnPressed: if (chooser.shown.length === 1) App.addPlugin(root.sheet.target, chooser.shown[0].uri)
                 }
                 Text {
                     visible: filter.text === ""
                     anchors { fill: parent; leftMargin: 10 } verticalAlignment: Text.AlignVCenter
-                    text: "Type to find a plugin"; color: Theme.lcdText; opacity: 0.5; font.family: Theme.uiFont; font.pixelSize: 13
+                    text: root.sheet.hint || "Type to find a plugin"; color: Theme.lcdText; opacity: 0.5; font.family: Theme.uiFont; font.pixelSize: 13
                 }
             }
             Text {
                 visible: chooser.shown.length === 0
                 anchors { top: filterBox.bottom; topMargin: 16 } width: parent.width; wrapMode: Text.WordWrap
-                text: chooser.all.length === 0 ? "No LV2 effect plugins were found on this computer. Install one (they live in ~/.lv2 or /usr/lib/lv2) and open this list again."
-                                               : "Nothing by that name."
+                text: chooser.all.length === 0 ? (root.sheet.empty || "") : "Nothing by that name."
                 color: Theme.subText; font.family: Theme.uiFont; font.pixelSize: 13
             }
             ListView {
