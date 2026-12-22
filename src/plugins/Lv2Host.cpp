@@ -7,6 +7,7 @@
 #include <lv2/core/lv2.h>
 #include <lv2/data-access/data-access.h>
 #include <lv2/instance-access/instance-access.h>
+#include <lv2/midi/midi.h>
 #include <lv2/options/options.h>
 #include <lv2/parameters/parameters.h>
 #include <lv2/port-props/port-props.h>
@@ -44,7 +45,8 @@ struct World
     LV2_URID_Map map { this, &World::mapFn };
     LV2_URID_Unmap unmap { this, &World::unmapFn };
     LilvNode *audio, *control, *atom, *input, *output, *optional, *notOnGui, *designation, *enabledPort, *freeWheel,
-             *latency, *toggled, *integer, *x11ui, *workerSchedule, *reportsLatency;
+             *latency, *toggled, *integer, *x11ui, *workerSchedule, *reportsLatency, *midiEvent;
+    LV2_URID midiEventId = 0;
     LV2_URID atomFloat, atomDouble, atomInt, atomLong, atomChunk, atomSequence, atomEventTransfer, sampleRate, minBlock, maxBlock,
              nominalBlock, sequenceSize, scaleFactor;
 
@@ -74,12 +76,13 @@ struct World
         notOnGui = n(LV2_PORT_PROPS__notOnGUI); designation = n(LV2_CORE__designation); enabledPort = n(LV2_CORE__enabled);
         freeWheel = n(LV2_CORE__freeWheeling); latency = n(LV2_CORE__latency); toggled = n(LV2_CORE__toggled);
         integer = n(LV2_CORE__integer); x11ui = n(LV2_UI__X11UI); workerSchedule = n(LV2_WORKER__schedule);
-        reportsLatency = n(LV2_CORE__reportsLatency);
+        reportsLatency = n(LV2_CORE__reportsLatency); midiEvent = n(LV2_MIDI__MidiEvent);
         auto m = [this](const char* uri) { return mapFn(this, uri); };
         atomFloat = m(LV2_ATOM__Float); atomDouble = m(LV2_ATOM__Double); atomInt = m(LV2_ATOM__Int); atomLong = m(LV2_ATOM__Long);
         atomChunk = m(LV2_ATOM__Chunk); atomSequence = m(LV2_ATOM__Sequence); atomEventTransfer = m(LV2_ATOM__eventTransfer);
         sampleRate = m(LV2_PARAMETERS__sampleRate); minBlock = m(LV2_BUF_SIZE__minBlockLength); maxBlock = m(LV2_BUF_SIZE__maxBlockLength);
         nominalBlock = m(LV2_BUF_SIZE__nominalBlockLength); sequenceSize = m(LV2_BUF_SIZE__sequenceSize); scaleFactor = m(LV2_UI__scaleFactor);
+        midiEventId = m(LV2_MIDI__MidiEvent);
     }
 };
 
@@ -102,6 +105,20 @@ void countAudio(World& w, const LilvPlugin* p, int& ins, int& outs)
         if (lilv_port_is_a(p, port, w.input)) ++ins; else if (lilv_port_is_a(p, port, w.output)) ++outs;
     }
 }
+
+// The first atom input that takes MIDI, or -1.
+int midiInput(World& w, const LilvPlugin* p)
+{
+    for (uint32_t i = 0; i < lilv_plugin_get_num_ports(p); ++i)
+    {
+        const LilvPort* port = lilv_plugin_get_port_by_index(p, i);
+        if (lilv_port_is_a(p, port, w.atom) && lilv_port_is_a(p, port, w.input) && lilv_port_supports_event(p, port, w.midiEvent)) return (int) i;
+    }
+    return -1;
+}
+
+bool isEffect(int ins, int outs) { return ins >= 1 && ins <= 2 && outs >= 1 && outs <= 2; }
+bool isInstrument(int ins, int outs, int midi) { return ins == 0 && outs >= 1 && outs <= 2 && midi >= 0; }
 
 const LilvUI* findWindow(World& w, const LilvUIs* uis)
 {
@@ -147,6 +164,8 @@ struct Lv2Insert::Impl
     std::vector<int> knobPorts;                  // the control inputs shown as knobs
     std::vector<PluginKnob> knobList;
     int latencyPort = -1, firstAtomIn = -1;
+    bool instrument = false;
+    int midiPort = -1;                           // an instrument's MIDI input
     std::vector<std::vector<uint64_t>> atomBuf[2];   // per copy, per port (empty unless an atom port)
     std::vector<float> in[2][2], out[2][2];      // [copy][channel]
 
@@ -248,7 +267,8 @@ struct Lv2Insert::Impl
         return 0;
     }
 
-    void run(int copy, int n) noexcept
+    // `events`: an instrument's MIDI for this block, in order of frame, each before n.
+    void run(int copy, int n, const PluginInstrument::Event* events = nullptr, int count = 0) noexcept
     {
         for (size_t i = 0; i < ports.size(); ++i)
         {
@@ -277,6 +297,24 @@ struct Lv2Insert::Impl
                 fromWindow.clear();
                 fromWindowLock.unlock();
             }
+            if ((int) i == midiPort && copy == 0)
+            {
+                // The notes, after the window's messages (which are all at the block's start), each in an 8-byte-aligned event.
+                uint8_t* write = reinterpret_cast<uint8_t*>(&seq->body) + seq->atom.size;
+                const uint8_t* end = reinterpret_cast<uint8_t*>(seq) + kAtomBytes;
+                for (int e = 0; e < count; ++e)
+                {
+                    const uint8_t status = events[e].bytes[0] & 0xF0;
+                    const uint32_t size = status == 0xC0 || status == 0xD0 ? 2 : 3;
+                    const size_t evBytes = (sizeof(LV2_Atom_Event) + size + 7) & ~(size_t) 7;
+                    if (write + evBytes > end) break;
+                    auto* ev = reinterpret_cast<LV2_Atom_Event*>(write);
+                    ev->time.frames = (int64_t) std::min<uint32_t>(events[e].frame, (uint32_t) (n - 1));
+                    ev->body.size = size; ev->body.type = w.midiEventId;
+                    std::memcpy(write + sizeof(LV2_Atom_Event), events[e].bytes, size);
+                    write += evBytes; seq->atom.size += (uint32_t) evBytes;
+                }
+            }
         }
         lilv_instance_run(inst[copy], (uint32_t) n);
         if (worker[copy])
@@ -291,7 +329,7 @@ struct Lv2Insert::Impl
 Lv2Insert::Lv2Insert() : d(std::make_unique<Impl>()) {}
 Lv2Insert::~Lv2Insert() { closeWindow(); }
 
-std::vector<PluginInfo> Lv2Insert::available()
+std::vector<PluginInfo> Lv2Insert::available(bool instruments)
 {
     World& w = world();
     std::vector<PluginInfo> list;
@@ -301,8 +339,9 @@ std::vector<PluginInfo> Lv2Insert::available()
         const LilvPlugin* p = lilv_plugins_get(all, i);
         int ins, outs;
         countAudio(w, p, ins, outs);
-        if (ins < 1 || ins > 2 || outs < 1 || outs > 2) continue;
+        if (instruments ? !isInstrument(ins, outs, midiInput(w, p)) : !isEffect(ins, outs)) continue;
         PluginInfo info;
+        info.instrument = instruments;
         info.uri = text(lilv_plugin_get_uri(p));
         LilvNode* name = lilv_plugin_get_name(p);
         info.name = text(name); lilv_node_free(name);
@@ -319,7 +358,7 @@ std::vector<PluginInfo> Lv2Insert::available()
     return list;
 }
 
-std::shared_ptr<Lv2Insert> Lv2Insert::create(const std::string& uri, double sampleRate, std::string& error)
+std::shared_ptr<Lv2Insert> Lv2Insert::create(const std::string& uri, double sampleRate, std::string& error, bool instrument)
 {
     World& w = world();
     LilvNode* node = lilv_new_uri(w.world, uri.c_str());
@@ -341,8 +380,18 @@ std::shared_ptr<Lv2Insert> Lv2Insert::create(const std::string& uri, double samp
     if (!missing.empty()) { error = d.info.name + " needs something MusicBrew cannot give a plugin yet (" + missing + ")."; return nullptr; }
 
     countAudio(w, p, d.ins, d.outs);
-    if (d.ins < 1 || d.ins > 2 || d.outs < 1 || d.outs > 2) { error = d.info.name + " is not an effect with one or two inputs and outputs."; return nullptr; }
-    d.copies = d.ins == 1 && d.outs == 1 ? 2 : 1;
+    d.instrument = d.info.instrument = instrument;
+    if (instrument)
+    {
+        d.midiPort = midiInput(w, p);
+        if (!isInstrument(d.ins, d.outs, d.midiPort)) { error = d.info.name + " is not an instrument that plays notes."; return nullptr; }
+        d.copies = 1;
+    }
+    else
+    {
+        if (!isEffect(d.ins, d.outs)) { error = d.info.name + " is not an effect with one or two inputs and outputs."; return nullptr; }
+        d.copies = d.ins == 1 && d.outs == 1 ? 2 : 1;
+    }
 
     const uint32_t count = lilv_plugin_get_num_ports(p);
     d.ports.resize(count);
@@ -448,9 +497,30 @@ void Lv2Insert::setParam(int i, float v) noexcept
 const PluginInfo& Lv2Insert::info() const noexcept { return d->info; }
 const std::vector<PluginKnob>& Lv2Insert::knobs() const noexcept { return d->knobList; }
 
+void Lv2Insert::play(const Event* events, int count, float* left, float* right, int total) noexcept
+{
+    Impl& x = *d;
+    if (!x.instrument) return;
+    int e = 0;
+    for (int done = 0; done < total;)
+    {
+        const int n = std::min(kMaxBlock, total - done);
+        // This piece's events, counted from its start.
+        Event local[256];
+        int k = 0;
+        for (; e < count && events[e].frame < (uint32_t) (done + n); ++e)
+            if (k < 256) { local[k] = events[e]; local[k].frame -= (uint32_t) done; ++k; }      // more than that in one piece: the rest are dropped
+        x.run(0, n, local, k);
+        const float* outR = x.outs == 2 ? x.out[0][1].data() : x.out[0][0].data();
+        for (int i = 0; i < n; ++i) { left[done + i] += x.out[0][0][(size_t) i]; right[done + i] += outR[i]; }
+        done += n;
+    }
+}
+
 void Lv2Insert::process(float* l, float* r, int total) noexcept
 {
     Impl& x = *d;
+    if (x.instrument) return;
     for (int done = 0; done < total;)
     {
         const int n = std::min(kMaxBlock, total - done);

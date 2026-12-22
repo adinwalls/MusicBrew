@@ -61,7 +61,7 @@ Your songs are not touched.
 | | |
 |---|---|
 | **Drummer** | Eight drummers and more than 260 grooves played by real people, in rock, hip-hop and pop. One pad sets how loud and how busy. A **Random** button picks a player, groove and kit for you. Seven kits, from big rock drums to brushes to an 808. Song sections, each with its own feel and a fill into the next. |
-| **Instruments** | A piano, a bass and a pad you play from a MIDI keyboard (just plug it in) or from keys on the screen, record as notes, and draw or fix in a piano roll. |
+| **Instruments** | **+ Instruments** adds a piano, a bass or a pad you play from a MIDI keyboard (just plug it in) or from keys on the screen, record as notes, and draw or fix in a piano roll. **+ Add instrument** lets any LV2 instrument plugin on your computer play the track instead. **+ MIDI** (or dropping a `.mid` file on the window) brings in a MIDI file, one track per part. |
 | **Automation** | Press A on a track, pick volume, pan, reverb or an effect knob, and draw how it changes through the song as a line with points you drag. |
 | **Recording** | Count-in, takes stacked on one clip, punch in over a mistake, and a choice of input with a level bar. |
 | **Editing** | Move, trim, split, copy and fade clips. Snap to the beat. Undo and redo for nearly everything. |

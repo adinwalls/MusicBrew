@@ -70,6 +70,7 @@ jobs:
         run: |
           ./build/engine-test
           ./build/suno-test
+          ./build/lv2-test
 
       - name: Package
         shell: bash
@@ -94,6 +95,13 @@ jobs:
           QT_QPA_PLATFORM=offscreen musicbrew --no-audio "/tmp/suno/Test Song.zip" --save-to /tmp/suno/song --quit-after 6000 2>&1 | tee suno.log
           if grep -E "ReferenceError|TypeError|SyntaxError|is not defined|Cannot assign|Unable to assign" suno.log; then echo "The interface reported errors."; exit 1; fi
           python3 -I -c 'import json,sys; t=json.load(open("/tmp/suno/song/project.json"))["tracks"]; n=[x["name"] for x in t]; print(n); sys.exit(0 if n==["Vocals","Drums","Bass"] and all(x.get("group") for x in t) and all(r.get("followsTempo") for x in t for r in x["regions"]) else 1)'
+
+          # A MIDI file with a bass part and a piano part comes in as two instrument tracks, at the file's tempo.
+          mkdir -p /tmp/midi && cd /tmp/midi
+          python3 -I -c 'import struct; t=lambda e: b"MTrk"+struct.pack(">I",len(e)+4)+e+b"\x00\xff\x2f\x00"; open("Two Parts.mid","wb").write(b"MThd"+struct.pack(">IHHH",6,1,3,480)+t(b"\x00\xff\x51\x03\x09\x89\x68")+t(b"\x00\xff\x03\x04Bass\x00\xc0\x21\x00\x90\x28\x64\x83\x60\x80\x28\x00")+t(b"\x00\xff\x03\x05Piano\x00\x91\x3c\x64\x83\x60\x81\x3c\x00"))'
+          QT_QPA_PLATFORM=offscreen musicbrew --no-audio "/tmp/midi/Two Parts.mid" --save-to /tmp/midi/song --quit-after 4000 2>&1 | tee midi.log
+          if grep -E "ReferenceError|TypeError|SyntaxError|is not defined|Cannot assign|Unable to assign" midi.log; then echo "The interface reported errors."; exit 1; fi
+          python3 -I -c 'import json,sys; p=json.load(open("/tmp/midi/song/project.json")); t=p["tracks"]; n=[(x["name"],x["instrument"]["sound"],len(x["instrument"]["clips"][0]["notes"])) for x in t]; print(n, p.get("tempo")); sys.exit(0 if n==[("Bass","bass",1),("Piano","piano",1)] and abs(p.get("tempo",0)-96)<0.01 else 1)'
 
       - name: Check exports reach the Dropbox folder
         shell: bash
