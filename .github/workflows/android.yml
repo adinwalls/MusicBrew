@@ -131,14 +131,35 @@ jobs:
             --notes "A test build for Android tablets. It checks that updates arrive; the studio itself comes in later builds. Pop!_OS users: this is not for you." \
             "$APK" musicbrew_android-arm64.apk
 
-  # The updater is shared with the Pop!_OS app: check it still builds there too.
-  desktop-updater:
-    name: Updater still builds for Pop!_OS
+  # The updater is shared with the Pop!_OS app: check it still builds there too. And start the Android app itself on
+  # this Linux machine, so a screen that fails to load is caught here rather than on the tablet.
+  desktop-check:
+    name: Updater builds for Pop!_OS, and the app's screen loads
     if: github.event_name != 'push'
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
       - name: Compile src/app/Updater.cpp for the desktop
         run: |
-          sudo apt-get update && sudo apt-get install -y qt6-base-dev g++
+          sudo apt-get update && sudo apt-get install -y qt6-base-dev g++ ninja-build libgl-dev libxkbcommon-dev
           g++ -std=c++20 -fPIC -fsyntax-only -Wall $(pkg-config --cflags Qt6Core Qt6Network) src/app/Updater.cpp
+      - name: Install Qt (desktop, the same version as the Android build)
+        uses: jurplel/install-qt-action@v4
+        with:
+          version: ${{ env.QT_VERSION }}
+          host: linux
+          target: desktop
+          arch: linux_gcc_64
+          cache: true
+      - name: Start the app and check its screen loads
+        shell: bash
+        run: |
+          cmake -S android -B build-desktop -G Ninja -DCMAKE_BUILD_TYPE=Release
+          cmake --build build-desktop
+          # It should still be running when the timeout stops it (124). Stopping sooner means the screen did not load.
+          set +e
+          QT_QPA_PLATFORM=offscreen timeout 8 ./build-desktop/musicbrew 2>&1 | tee run.log
+          code=${PIPESTATUS[0]}
+          set -e
+          if [ "$code" -ne 124 ]; then echo "::error::The app stopped by itself (exit code $code) instead of showing its screen."; exit 1; fi
+          if grep -E "ReferenceError|TypeError|SyntaxError|is not defined|Cannot assign|Unable to assign|is not installed|module .* not found" run.log; then echo "::error::The screen reported errors."; exit 1; fi
