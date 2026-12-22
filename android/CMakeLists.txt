@@ -16,7 +16,8 @@ set(MB_SRC ${CMAKE_CURRENT_SOURCE_DIR}/../src)
 qt_add_executable(musicbrew
     main.cpp
     ${MB_SRC}/app/Updater.cpp ${MB_SRC}/app/Updater.hpp)
-qt_add_qml_module(musicbrew URI MusicBrewAndroid VERSION 1.0 QML_FILES Main.qml)
+# Loaded by its resource path, as the Pop!_OS app does: on Android, looking it up by module name finds no Main.
+qt_add_qml_module(musicbrew URI MusicBrewAndroid VERSION 1.0 RESOURCE_PREFIX / QML_FILES Main.qml)
 
 # Android's own version number must go up with every release, or the update is refused.
 # 0.0.1 -> 100, 0.6.3 -> 60300: room for the Pop!_OS numbering when the two meet.

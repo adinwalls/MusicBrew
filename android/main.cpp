@@ -4,6 +4,7 @@
 #include <QGuiApplication>
 #include <QQmlApplicationEngine>
 #include <QQmlContext>
+#include <QUrl>
 
 int main(int argc, char* argv[])
 {
@@ -16,8 +17,11 @@ int main(int argc, char* argv[])
     QQmlApplicationEngine engine;
     engine.rootContext()->setContextProperty(QStringLiteral("updates"), &updater);
     engine.rootContext()->setContextProperty(QStringLiteral("appVersion"), QStringLiteral(MB_VERSION));
-    QObject::connect(&engine, &QQmlApplicationEngine::objectCreationFailed, &app, [] { QCoreApplication::exit(1); }, Qt::QueuedConnection);
-    engine.loadFromModule("MusicBrewAndroid", "Main");
+    QObject::connect(&engine, &QQmlApplicationEngine::objectCreationFailed, &app, [] {
+        qCritical("MusicBrew: the screen could not be loaded");
+        QCoreApplication::exit(1);
+    }, Qt::QueuedConnection);
+    engine.load(QUrl(QStringLiteral("qrc:/MusicBrewAndroid/Main.qml")));
 
     if (updater.enabled()) updater.check(true);
     return app.exec();
