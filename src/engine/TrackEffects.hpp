@@ -165,6 +165,8 @@ public:
 
 private:
     std::unique_ptr<spacebrew::Engine> engine;
+    std::vector<float> dry[2];                               // the sound as it came in, one block
+    double drift[2] = {}, driftK = 0.0;                      // the constant offset some of the halls build up, and how fast it is followed
     std::atomic<float> values[pCount];
     std::atomic<bool> dirty { true };
     std::atomic<double> tempo { 120.0 };

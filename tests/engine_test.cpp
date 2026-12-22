@@ -777,6 +777,22 @@ int main()
         const auto dry = render(0.0f, false), wet = render(50.0f, false), echoed = render(0.0f, true);
         check(energy(dry, 0.02, 2.0) < 1e-9, "SpaceBrew with Reverb at zero and Echo off adds nothing");
         check(energy(wet, 0.05, 1.0) > 1e-4, "with Reverb up, the blip rings on");
+        {   // a held note through every space leaves the signal centred on zero (some of the halls used to push it to one side)
+            double worst = 0.0;
+            const int presets = (int) SpaceInsert::kKnobs[SpaceInsert::pPreset].max + 1;
+            for (int preset = 0; preset < presets; ++preset)
+            {
+                SpaceInsert space(sr);
+                space.setParam(SpaceInsert::pPreset, (float) preset); space.setParam(SpaceInsert::pMix, 100.0f);
+                std::vector<float> l((size_t) n), r;
+                for (int i = 0; i < n; ++i) l[(size_t) i] = (float) std::sin(2 * M_PI * 440.0 * i / sr) * 0.2f;
+                r = l;
+                for (int at = 0; at < n; at += 256) space.process(l.data() + at, r.data() + at, std::min(256, n - at));
+                double mean = 0.0; for (int i = n / 2; i < n; ++i) mean += l[(size_t) i];
+                worst = std::max(worst, std::fabs(mean / (n / 2)));
+            }
+            check(worst < 0.003, "no space pushes a held note off centre");
+        }
         check(energy(echoed, 0.49, 0.53) > 1e-3 && energy(echoed, 0.2, 0.45) < 1e-6, "with Echo on at 500 ms, the repeat comes half a second later");
         {   // an echo set to a dotted eighth at 90 BPM repeats after 0.75 beat = 500 ms; at 180 BPM, after 250 ms
             auto synced = [&](double bpm)

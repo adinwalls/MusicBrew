@@ -204,6 +204,8 @@ SpaceInsert::SpaceInsert(double sampleRate) : engine(std::make_unique<spacebrew:
     for (int i = 0; i < pCount; ++i) values[i].store(kKnobs[i].def);
     engine->createAllSpaces();
     engine->prepare(sampleRate, Engine::kMaxBlock);
+    for (auto& d : dry) d.resize((size_t) Engine::kMaxBlock);
+    driftK = 1.0 - std::exp(-2.0 * M_PI * 10.0 / sampleRate);
 }
 SpaceInsert::~SpaceInsert() = default;
 
@@ -229,7 +231,16 @@ void SpaceInsert::process(float* l, float* r, int n) noexcept
         engine->setDelayOn(v(pEchoOn) > 0.5f);
     }
     float* io[2] = { l, r };
-    engine->process(io, std::min(n, Engine::kMaxBlock));
+    n = std::min(n, Engine::kMaxBlock);
+    for (int c = 0; c < 2; ++c) std::copy(io[c], io[c] + n, dry[c].data());
+    engine->process(io, n);
+    // Some of the halls (Big warm hall most of all) push the whole signal to one side of zero. Take that out of what was added; the dry sound stays as it is.
+    for (int c = 0; c < 2; ++c)
+        for (int i = 0; i < n; ++i)
+        {
+            drift[c] += driftK * ((double) io[c][i] - dry[c][(size_t) i] - drift[c]);
+            io[c][i] = (float) (io[c][i] - drift[c]);
+        }
 }
 
 // ---------------- EQ ----------------
