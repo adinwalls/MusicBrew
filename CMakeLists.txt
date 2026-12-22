@@ -36,7 +36,7 @@ endforeach()
 file(GLOB MB_SPACE_SOURCES engines/space-brew/src/spaces/*.cpp)
 file(GLOB MB_ANALOG_SOURCES src/engine/analog/*.cpp)
 file(GLOB MB_VOX_SOURCES engines/vox-brew/src/dsp/*.cpp)
-add_library(mbdsp STATIC ${MB_SPACE_SOURCES} ${MB_ANALOG_SOURCES} ${MB_VOX_SOURCES} src/engine/Analog.cpp src/engine/VoxInsert.cpp src/engine/Tempo.cpp src/engine/TrackEffects.cpp src/engine/Amp.cpp src/engine/Align.cpp src/engine/Guess.cpp)
+add_library(mbdsp STATIC ${MB_SPACE_SOURCES} ${MB_ANALOG_SOURCES} ${MB_VOX_SOURCES} src/engine/Analog.cpp src/engine/VoxInsert.cpp src/engine/Tempo.cpp src/engine/TrackEffects.cpp src/engine/Amp.cpp src/engine/Align.cpp src/engine/Guess.cpp src/engine/Suno.cpp)
 target_compile_options(mbdsp PRIVATE -w)
 set_target_properties(mbdsp PROPERTIES AUTOMOC OFF POSITION_INDEPENDENT_CODE ON)
 
@@ -46,6 +46,7 @@ qt_add_executable(musicbrew
     src/audio/MidiInput.cpp src/audio/MidiInput.hpp
     src/app/Dropbox.cpp src/app/Dropbox.hpp
     src/app/Updater.cpp src/app/Updater.hpp
+    src/app/SunoInbox.cpp src/app/SunoInbox.hpp
     src/plugins/Lv2Host.cpp src/plugins/Lv2Host.hpp
     src/audio/PipeWireOutput.cpp src/audio/PipeWireOutput.hpp
     src/engine/AudioClip.cpp src/engine/AudioClip.hpp
@@ -55,7 +56,7 @@ qt_add_executable(musicbrew
     src/engine/Engine.hpp src/engine/Session.hpp)
 
 set(MB_QML Main.qml Theme.qml SideStrip.qml RoundButton.qml RecordButton.qml Knob.qml LevelMeter.qml Segment.qml
-    TrackHeader.qml UpdateBar.qml AutoLine.qml AutoMenu.qml SmallToggle.qml RegionItem.qml InstrumentPanel.qml PianoRoll.qml PillButton.qml DrummerEditor.qml SongMenu.qml SettingsMenu.qml AboutScreen.qml MixerView.qml Fader.qml VuMeter.qml TapeReels.qml MiniKnob.qml DriveTube.qml EffectRack.qml PluginStrip.qml PluginSheet.qml)
+    TrackHeader.qml UpdateBar.qml AutoLine.qml AutoMenu.qml SmallToggle.qml RegionItem.qml InstrumentPanel.qml PianoRoll.qml PillButton.qml DrummerEditor.qml SongMenu.qml SettingsMenu.qml AboutScreen.qml MixerView.qml Fader.qml VuMeter.qml TapeReels.qml MiniKnob.qml DriveTube.qml EffectRack.qml PluginStrip.qml PluginSheet.qml SunoCard.qml)
 set(MB_QML_FILES "")
 foreach(f ${MB_QML})
     set_source_files_properties(src/ui/${f} PROPERTIES QT_RESOURCE_ALIAS ${f})
@@ -94,6 +95,10 @@ target_compile_definitions(engine-test PRIVATE MB_SOURCE_DIR="${CMAKE_SOURCE_DIR
 target_link_libraries(engine-test PRIVATE mbdsp PkgConfig::SNDFILE PkgConfig::SAMPLERATE pthread)
 enable_testing()
 add_test(NAME engine COMMAND engine-test)
+
+# Reading Suno's stem names and placing the stems (no Qt, no audio).
+add_executable(suno-test tests/suno_test.cpp src/engine/Suno.cpp)
+add_test(NAME suno COMMAND suno-test)
 
 # Dropbox sync, driven from the command line against tests/mock_dropbox.py (see tests/dropbox_test.sh).
 qt_add_executable(dropbox-test tests/dropbox_test.cpp src/app/Dropbox.cpp src/app/Dropbox.hpp)
@@ -140,6 +145,6 @@ set(CPACK_DEBIAN_FILE_NAME DEB-DEFAULT)
 set(CPACK_DEBIAN_PACKAGE_SECTION sound)
 set(CPACK_DEBIAN_PACKAGE_SHLIBDEPS ON)      # works out the libraries it needs from the program itself
 # What that cannot see: the pieces Qt loads while running, and PipeWire itself.
-set(CPACK_DEBIAN_PACKAGE_DEPENDS "qml6-module-qtquick, qml6-module-qtquick-window, qml6-module-qtquick-shapes, qml6-module-qtqml-workerscript, qt6-qpa-plugins, qt6-wayland, pipewire")
+set(CPACK_DEBIAN_PACKAGE_DEPENDS "python3, qml6-module-qtquick, qml6-module-qtquick-window, qml6-module-qtquick-shapes, qml6-module-qtqml-workerscript, qt6-qpa-plugins, qt6-wayland, pipewire")
 set(CPACK_STRIP_FILES ON)
 include(CPack)

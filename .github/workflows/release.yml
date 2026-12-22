@@ -35,7 +35,7 @@ jobs:
           apt-get update
           apt-get install -y git gh ca-certificates build-essential cmake ninja-build pkg-config file \
             qt6-base-dev qt6-declarative-dev libpipewire-0.3-dev libsndfile1-dev libsamplerate0-dev \
-            liblilv-dev lv2-dev libx11-dev libasound2-dev
+            liblilv-dev lv2-dev libx11-dev libasound2-dev python3
 
       - uses: actions/checkout@v4
         with:
@@ -67,7 +67,9 @@ jobs:
           cmake --build build
 
       - name: Test the engine
-        run: ./build/engine-test
+        run: |
+          ./build/engine-test
+          ./build/suno-test
 
       - name: Package
         shell: bash
@@ -84,6 +86,14 @@ jobs:
           # Open a song with tracks on it too, and stop if the interface reports a mistake in its own code.
           QT_QPA_PLATFORM=offscreen musicbrew --no-audio --demo-stems --quit-after 3000 2>&1 | tee ui.log
           if grep -E "ReferenceError|TypeError|SyntaxError|is not defined|Cannot assign|Unable to assign" ui.log; then echo "The interface reported errors."; exit 1; fi
+          # A stems zip laid out the way Suno's is goes onto the timeline as one song: a track per stem, the full mix left out.
+          mkdir -p /tmp/suno && cd /tmp/suno
+          cp /usr/share/musicbrew/demo/drums_kick.flac "5 Drums.flac"; cp /usr/share/musicbrew/demo/drums_snare.flac "4 Bass.flac"
+          cp /usr/share/musicbrew/demo/drums_hihat.flac "7 Vocals.flac"; cp /usr/share/musicbrew/demo/drums_toms.flac "0 Test Song.flac"
+          python3 -m zipfile -c "Test Song.zip" "0 Test Song.flac" "4 Bass.flac" "5 Drums.flac" "7 Vocals.flac"
+          QT_QPA_PLATFORM=offscreen musicbrew --no-audio "/tmp/suno/Test Song.zip" --save-to /tmp/suno/song --quit-after 6000 2>&1 | tee suno.log
+          if grep -E "ReferenceError|TypeError|SyntaxError|is not defined|Cannot assign|Unable to assign" suno.log; then echo "The interface reported errors."; exit 1; fi
+          python3 -I -c 'import json,sys; t=json.load(open("/tmp/suno/song/project.json"))["tracks"]; n=[x["name"] for x in t]; print(n); sys.exit(0 if n==["Vocals","Drums","Bass"] and all(x.get("group") for x in t) and all(r.get("followsTempo") for x in t for r in x["regions"]) else 1)'
 
       - uses: actions/upload-artifact@v4
         with:

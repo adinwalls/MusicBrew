@@ -9,6 +9,7 @@
 #include <QEventLoop>
 #include "AppController.hpp"
 #include "Updater.hpp"
+#include "../engine/Suno.hpp"
 #include <array>
 #include <QDateTime>
 #include <QDir>
@@ -40,6 +41,8 @@ AppController::AppController(bool startAudio, QObject* parent) : QObject(parent)
 {
     // Dropbox: songs go up when saved and come down when they have changed elsewhere.
     updater = new Updater(this);
+    inbox = new SunoInbox(this);
+    connect(inbox, &SunoInbox::addWanted, this, &AppController::addSunoStems);
     songsDir = QSettings().value("songs/folder").toString();
     if (songsDir.isEmpty() || !QDir().mkpath(songsDir))      // not chosen yet, or the chosen one is gone (a drive not plugged in)
         songsDir = QDir(QStandardPaths::writableLocation(QStandardPaths::MusicLocation)).filePath(QStringLiteral("MusicBrew"));
@@ -2026,10 +2029,17 @@ void AppController::sessionChanged()
     songLength = session.lengthBeats(engine.sampleRate());
     trackList.clear();
     laneList.clear();
-    int colour = -1;        // audio tracks take the colours in turn; a double wears its lead's
+    int colour = -1;        // audio tracks take the colours in turn; a double wears its lead's; the stems of one song share one
+    int tint = 0;
+    std::map<std::string, int> groupColour;
     for (const auto& t : session.tracks)
     {
-        if (t.kind != "drums" && !t.guide) ++colour;
+        if (t.kind != "drums" && !t.guide)
+        {
+            const auto g = t.group.empty() ? groupColour.end() : groupColour.find(t.group);
+            if (g != groupColour.end()) tint = g->second;
+            else { tint = ++colour; if (!t.group.empty()) groupColour[t.group] = tint; }
+        }
         QVariantList regions;
         for (const auto& r : t.regions)
         {
@@ -2092,7 +2102,7 @@ void AppController::sessionChanged()
                 kit.append(QVariantMap { { "name", b == musicbrew::BusPercussion ? percussionOf(t) : QString::fromLatin1(musicbrew::busName(b)) }, { "volume", (double) t.drums->gain[b].load() }, { "mute", t.drums->mute[b].load() } });
         trackList.append(QVariantMap { { "name", QString::fromStdString(t.name) }, { "kind", QString::fromStdString(t.kind) }, { "sounds", QString::fromStdString(t.sounds) },
                                        { "volume", (double) t.shared->gain.load() }, { "mute", t.shared->mute.load() },
-                                       { "solo", t.shared->solo.load() }, { "colour", std::max(0, colour) }, { "monitor", t.shared->monitor.load() },
+                                       { "solo", t.shared->solo.load() }, { "colour", std::max(0, tint) }, { "group", !t.group.empty() }, { "monitor", t.shared->monitor.load() },
                                        { "double", t.guide != nullptr }, { "audio", !t.regions.empty() }, { "followsTempo", !t.regions.empty() && std::all_of(t.regions.begin(), t.regions.end(), [](const musicbrew::Region& r) { return r.follows; }) }, { "sync", t.sync }, { "lead", leadNameOf(t) },
                                        { "pan", (double) t.shared->pan.load() }, { "send", (double) t.shared->send.load() }, { "tape", (double) t.shared->tape.load() },
                                        { "drive", (double) t.shared->drive.load() }, { "drummer", t.groove >= 0 }, { "instrument", QString::fromStdString(t.instrumentId) },
@@ -2133,6 +2143,10 @@ bool AppController::addFile(const QString& path, const QString& kind, double sta
 
 void AppController::addAudioFiles(const QList<QUrl>& files)
 {
+    // A Suno zip, or stems from Suno, go in as one song: named, coloured together and tempo-matched.
+    QStringList local;
+    for (const QUrl& u : files) if (u.isLocalFile()) local << u.toLocalFile();
+    if (!taking && !exporting && inbox->take(local)) return;
     remember();
     int added = 0;
     for (const QUrl& u : files)
@@ -2143,6 +2157,142 @@ void AppController::addAudioFiles(const QList<QUrl>& files)
     // The first long file dropped on an empty song sets the song's tempo and grid.
     if ((int) session.tracks.size() == added && !session.tracks[0].regions.empty()
         && session.tracks[0].regions[0].clip->frames() > (long) (30.0 * engine.sampleRate())) matchTempo(0);
+}
+
+void AppController::addSunoStems(const QStringList& files, const QString& title)
+{
+    if (taking || exporting) { inbox->showFailed(QStringLiteral("Stop recording or exporting first, then add the stems again.")); return; }
+    struct Loaded { musicbrew::suno::Stem stem; std::shared_ptr<const musicbrew::AudioClip> clip; QString file; };
+    std::vector<Loaded> all;
+    QStringList unread;
+    QGuiApplication::setOverrideCursor(Qt::WaitCursor);
+    for (const QString& f : files)
+    {
+        if (!SunoInbox::isAudio(f)) continue;       // Suno's zip can hold a MIDI file too; not used yet
+        std::string error;
+        auto clip = musicbrew::AudioClip::load(f.toStdString(), engine.sampleRate(), error);
+        if (!clip || clip->frames() == 0) { unread << QFileInfo(f).fileName(); continue; }
+        all.push_back({ musicbrew::suno::readName(QFileInfo(f).completeBaseName().toStdString(), title.toStdString()), clip, f });
+    }
+    QGuiApplication::restoreOverrideCursor();
+    if (all.empty()) { inbox->showFailed(unread.isEmpty() ? QStringLiteral("There was no audio to add.") : QStringLiteral("Could not read %1.").arg(unread.join(QStringLiteral(", ")))); return; }
+
+    // Suno's zip has the whole song beside the stems. It helps find the beat and the key, but is not added with them.
+    const bool stems = std::any_of(all.begin(), all.end(), [](const Loaded& l) { return !l.stem.fullMix; });
+    std::vector<const Loaded*> adding;
+    const Loaded* mix = nullptr;
+    for (const auto& l : all) { if (l.stem.fullMix && stems) { if (!mix) mix = &l; } else adding.push_back(&l); }
+    std::stable_sort(adding.begin(), adding.end(), [](const Loaded* a, const Loaded* b) { return a->stem.order < b->stem.order; });
+    const int room = 32 - (int) session.tracks.size();
+    if (room <= 0) { inbox->showFailed(QStringLiteral("A song holds 32 tracks, and this one is full.")); return; }
+    const int leftOut = std::max(0, (int) adding.size() - room);
+    if (leftOut > 0) adding.resize((size_t) room);
+
+    // The beat: the drums hear it best, then the whole song, then the longest stem. A tempo in a name wins.
+    const Loaded* beatFrom = nullptr;
+    for (const auto* l : adding) if (l->stem.drums) { beatFrom = l; break; }
+    if (!beatFrom) beatFrom = mix;
+    if (!beatFrom) for (const auto* l : adding) if (!beatFrom || l->clip->frames() > beatFrom->clip->frames()) beatFrom = l;
+    const auto beat = musicbrew::findTempo(beatFrom->clip->left.data(), beatFrom->clip->right.data(), beatFrom->clip->frames(), engine.sampleRate());
+    const bool heard = beat.bpm > 0.0 && beat.confidence >= 1.5;
+    double named = musicbrew::suno::tempoInName(title.toStdString());
+    for (const auto& l : all) if (named <= 0.0) named = musicbrew::suno::tempoInName(QFileInfo(l.file).completeBaseName().toStdString());
+    const bool empty = session.tracks.empty();
+    const double bpm = musicbrew::suno::tidyTempo(named > 0.0 ? named : heard ? beat.bpm : 0.0, empty ? 0.0 : session.tempo);
+    const double downbeat = heard ? beat.firstBeat + beat.downbeat * 60.0 / beat.bpm : 0.0;    // seconds into the files
+
+    setPlaying(false);
+    remember();
+    double start = 0.0;                    // where the stems start, in the song's beats
+    double clipTempo = session.tempo;      // the tempo the stems are in
+    if (empty)
+    {
+        // An empty song takes the stems' tempo and bar lines, so nothing is stretched.
+        if (bpm > 0.0) { session.tempo = std::clamp(std::round(bpm * 100.0) / 100.0, 40.0, 240.0); clipTempo = session.tempo; emit tempoChanged(); }
+        if (heard) session.gridOffset = std::fmod(downbeat * session.tempo / 60.0 + 400.0, 4.0);
+    }
+    else
+    {
+        // The bar the playhead is in; the stems' first downbeat lands on it. They are stretched to the song's tempo.
+        const double g = session.gridOffset, at = std::max(0.0, engine.positionBeats());
+        const double bar = at <= g ? g : g + std::floor((at - g) / 4.0 + 1e-6) * 4.0;
+        start = musicbrew::suno::startBeat(bar, downbeat, bpm > 0.0 ? bpm : session.tempo);
+        if (bpm > 0.0) clipTempo = bpm;
+    }
+
+    const std::string group = "suno:" + std::to_string(QDateTime::currentMSecsSinceEpoch());
+    std::map<std::string, int> used;
+    QStringList names;
+    const int firstNew = (int) session.tracks.size();
+    for (const auto* l : adding)
+    {
+        musicbrew::Track t;
+        const std::string label = l->stem.fullMix ? title.toStdString() : l->stem.label;
+        const int n = ++used[label];
+        t.name = n > 1 ? label + " " + std::to_string(n) : label;
+        t.sounds = l->stem.sounds;
+        t.soundsChosen = !t.sounds.empty();
+        t.group = group;
+        t.shared->send.store(0.0f);          // Suno's stems carry their own reverb
+        musicbrew::Region r { l->clip, start * session.tempo / clipTempo };    // re-timing (followTempo) brings it to `start`
+        r.follows = true;                    // they stay in time with the song if its tempo changes
+        r.tempo = clipTempo;
+        t.regions.push_back(std::move(r));
+        guessSound(t);
+        names << QString::fromStdString(t.name);
+        session.tracks.push_back(std::move(t));
+    }
+
+    // The key, for an empty song or one without a key: from the whole song, the instrumental, or the stems that are not drums.
+    if (session.keyRoot < 0)
+    {
+        const Loaded* keyFrom = mix;
+        for (const auto* l : adding) if (!keyFrom && l->stem.label == "Instrumental") keyFrom = l;
+        std::vector<float> sum;
+        if (!keyFrom)
+            for (const auto* l : adding)
+            {
+                if (l->stem.drums) continue;
+                if (sum.size() < l->clip->left.size()) sum.resize(l->clip->left.size(), 0.0f);
+                for (size_t i = 0; i < l->clip->left.size(); ++i) sum[i] += 0.5f * (l->clip->left[i] + l->clip->right[i]);
+            }
+        const float* kl = keyFrom ? keyFrom->clip->left.data() : sum.data();
+        const float* kr = keyFrom ? keyFrom->clip->right.data() : sum.data();
+        const long kn = keyFrom ? keyFrom->clip->frames() : (long) sum.size();
+        const auto key = kn > 0 ? musicbrew::findKey(kl, kr, kn, engine.sampleRate()) : musicbrew::KeyEstimate {};
+        if (!key.candidates.empty())
+        {
+            session.keyChoices.clear();
+            for (const auto& c : key.candidates) session.keyChoices.emplace_back(c.root, c.minor);
+            session.keyRoot = key.candidates[0].root; session.keyMinor = key.candidates[0].minor;
+            applySongKey();
+        }
+    }
+
+    sessionChanged();
+    const bool stretched = std::abs(clipTempo - session.tempo) > 1e-6;
+    if (stretched) followTempo();
+    selected = firstNew;
+    emit selectedTrackChanged(); emit drummerChanged(); emit effectChanged();
+    seek(start);
+
+    // One line for the card: the tempo, the key and where they went.
+    const double into = bpm > 0.0 ? std::fmod(downbeat * bpm / 60.0, 4.0) : 0.0;
+    const int barShown = (int) std::floor((start + into - session.gridOffset) / 4.0 + 0.5) + 1;
+    auto bpmText = [](double v) { return QString::number(v, 'f', std::abs(v - std::round(v)) < 0.005 ? 0 : 2); };
+    QStringList bits;
+    if (bpm <= 0.0) bits << QStringLiteral("No steady beat heard, so they are as they came");
+    else if (empty) bits << QStringLiteral("%1 BPM").arg(bpmText(session.tempo));
+    else if (stretched) bits << QStringLiteral("Stretched from %1 to %2 BPM").arg(bpmText(clipTempo), bpmText(session.tempo))
+                             + (std::abs(std::log(clipTempo / session.tempo)) > 0.14 ? QStringLiteral(" (a big change: Undo if it sounds wrong)") : QString());
+    else bits << QStringLiteral("%1 BPM, like the song").arg(bpmText(session.tempo));
+    if (!songKey().isEmpty()) bits << songKey();
+    bits << QStringLiteral("from bar %1").arg(std::max(1, barShown));
+    if (leftOut > 0) bits << QStringLiteral("%1 left out (32 tracks at most)").arg(leftOut);
+    if (!unread.isEmpty()) bits << QStringLiteral("could not read %1").arg(unread.join(QStringLiteral(", ")));
+    const QString detail = bits.join(QStringLiteral(" · "));
+    say(QStringLiteral("Added %1 from Suno: %2. Ctrl+Z takes them off again.").arg(title, names.join(QStringLiteral(", "))));
+    inbox->showAdded(title, names, detail, start);
 }
 
 void AppController::setSelectedTrack(int index)
@@ -2506,6 +2656,7 @@ bool AppController::saveTo(const QString& folder, bool recovery)
                         { "sounds", QString::fromStdString(t.sounds) }, { "soundsChosen", t.soundsChosen },
                         { "volume", (double) t.shared->gain.load() }, { "mute", t.shared->mute.load() }, { "solo", t.shared->solo.load() },
                         { "pan", (double) t.shared->pan.load() }, { "space", (double) t.shared->send.load() }, { "tape", (double) t.shared->tape.load() }, { "drive", (double) t.shared->drive.load() } };
+        if (!t.group.empty()) o["group"] = QString::fromStdString(t.group);
         QJsonArray regions;
         for (const auto& r : t.regions)
         {
@@ -2754,6 +2905,7 @@ void AppController::openSong(const QString& path)
             t.kind = o.value("kind").toString("audio").toStdString();
             t.sounds = o.value("sounds").toString().toStdString();
             t.soundsChosen = o.value("soundsChosen").toBool(false);
+            t.group = o.value("group").toString().toStdString();
             doubleOf.push_back(o.contains("doubleOf") ? o.value("doubleOf").toInt(-1) : -1);
             t.sync = std::clamp(o.value("sync").toInt(2), 0, 3);
             t.shared->gain.store((float) std::clamp(o.value("volume").toDouble(0.8), 0.0, 1.0));
