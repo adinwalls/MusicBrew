@@ -8,6 +8,7 @@
 #include "../engine/Align.hpp"
 #include <QEventLoop>
 #include "AppController.hpp"
+#include "Updater.hpp"
 #include <array>
 #include <QDateTime>
 #include <QDir>
@@ -38,6 +39,7 @@ static QDir sharedFolder(const char* name, const char* inSource)
 AppController::AppController(bool startAudio, QObject* parent) : QObject(parent)
 {
     // Dropbox: songs go up when saved and come down when they have changed elsewhere.
+    updater = new Updater(this);
     songsDir = QSettings().value("songs/folder").toString();
     if (songsDir.isEmpty() || !QDir().mkpath(songsDir))      // not chosen yet, or the chosen one is gone (a drive not plugged in)
         songsDir = QDir(QStandardPaths::writableLocation(QStandardPaths::MusicLocation)).filePath(QStringLiteral("MusicBrew"));
@@ -2004,6 +2006,8 @@ void AppController::setMetronome(bool on)
     QSettings().setValue("transport/metronome", on);
     emit metronomeChanged();
 }
+
+QObject* AppController::updates() const { return updater; }
 
 void AppController::say(const QString& text) { msg = text; emit messageChanged(); }
 

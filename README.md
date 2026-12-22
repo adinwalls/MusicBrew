@@ -38,7 +38,7 @@ sudo apt install ~/Downloads/musicbrew_*.deb
 ```
 </details>
 
-**To update:** download again from the same two links above (they always give the newest version) and install it the same way.
+**To update:** from 0.5.1 on, MusicBrew tells you when a newer version is out: press **Update**, type your password, then **Restart now**. (Before 0.5.1, or if that ever fails: download again from the same two links above and install it the same way.)
 Your songs are not touched.
 
 **To remove:** open Terminal and run `sudo apt remove musicbrew`. Your songs stay in your Music folder.

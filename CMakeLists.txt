@@ -45,6 +45,7 @@ qt_add_executable(musicbrew
     src/app/AppController.cpp src/app/AppController.hpp
     src/audio/MidiInput.cpp src/audio/MidiInput.hpp
     src/app/Dropbox.cpp src/app/Dropbox.hpp
+    src/app/Updater.cpp src/app/Updater.hpp
     src/plugins/Lv2Host.cpp src/plugins/Lv2Host.hpp
     src/audio/PipeWireOutput.cpp src/audio/PipeWireOutput.hpp
     src/engine/AudioClip.cpp src/engine/AudioClip.hpp
@@ -54,7 +55,7 @@ qt_add_executable(musicbrew
     src/engine/Engine.hpp src/engine/Session.hpp)
 
 set(MB_QML Main.qml Theme.qml SideStrip.qml RoundButton.qml RecordButton.qml Knob.qml LevelMeter.qml Segment.qml
-    TrackHeader.qml AutoLine.qml AutoMenu.qml SmallToggle.qml RegionItem.qml InstrumentPanel.qml PianoRoll.qml PillButton.qml DrummerEditor.qml SongMenu.qml SettingsMenu.qml AboutScreen.qml MixerView.qml Fader.qml VuMeter.qml TapeReels.qml MiniKnob.qml DriveTube.qml EffectRack.qml PluginStrip.qml PluginSheet.qml)
+    TrackHeader.qml UpdateBar.qml AutoLine.qml AutoMenu.qml SmallToggle.qml RegionItem.qml InstrumentPanel.qml PianoRoll.qml PillButton.qml DrummerEditor.qml SongMenu.qml SettingsMenu.qml AboutScreen.qml MixerView.qml Fader.qml VuMeter.qml TapeReels.qml MiniKnob.qml DriveTube.qml EffectRack.qml PluginStrip.qml PluginSheet.qml)
 set(MB_QML_FILES "")
 foreach(f ${MB_QML})
     set_source_files_properties(src/ui/${f} PROPERTIES QT_RESOURCE_ALIAS ${f})

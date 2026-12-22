@@ -1,6 +1,8 @@
 // MusicBrew - application entry point.
 //   musicbrew [audio files...] [--demo] [--demo-stems] [--no-audio] [--theme dark|light] [--touch] [--play] [--screenshot file.png] [--quit-after ms]
 #include "AppController.hpp"
+#include "Updater.hpp"
+#include <QProcess>
 #include <QCommandLineParser>
 #include <QFileInfo>
 #include <QFontDatabase>
@@ -84,5 +86,9 @@ int main(int argc, char** argv)
             app.exit(ok ? 0 : 2);
         });
     }
-    return app.exec();
+    // A newer version is looked for once, quietly: nothing is said unless there is one.
+    if (controller.updater->possible() && controller.updater->enabled() && (!cli.isSet("quit-after") || qEnvironmentVariableIsSet("MB_UPDATE_URL"))) controller.updater->check(true);
+    const int result = app.exec();
+    if (controller.updater->restartAsked) QProcess::startDetached(QCoreApplication::applicationFilePath(), {});   // the new version, after an update
+    return result;
 }

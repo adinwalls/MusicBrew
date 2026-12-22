@@ -100,6 +100,7 @@ class AppController : public QObject
     Q_PROPERTY(QStringList inputNames READ inputNames NOTIFY inputsChanged)
     Q_PROPERTY(int inputIndex READ inputIndex WRITE setInputIndex NOTIFY inputsChanged)
     Q_PROPERTY(bool inputListening READ inputListening WRITE setInputListening NOTIFY inputsChanged)   // keep the input open to show its level
+    Q_PROPERTY(QObject* updates READ updates CONSTANT)                    // looking for a newer MusicBrew and installing it
     Q_PROPERTY(QObject* dropbox READ dropbox CONSTANT)                    // sign-in, folder and sync status, for the settings page
     Q_PROPERTY(QVariantList songs READ songs NOTIFY songsChanged)       // [{name, path, when}], newest first
     Q_PROPERTY(QString songsFolder READ songsFolder NOTIFY songsFolderChanged)        // where songs are saved and listed from
@@ -287,6 +288,8 @@ public:
     Q_INVOKABLE bool restoreVersion(const QString& file);
     Q_INVOKABLE void nameVersion(const QString& file, const QString& label);   // a note on a version; empty removes it
     QObject* dropbox() const { return cloud; }
+    QObject* updates() const;
+    class Updater* updater = nullptr;
     QStringList inputNames() const;
     int inputIndex() const;
     void setInputIndex(int index);

@@ -36,12 +36,30 @@ Each release carries every file twice: once with the version in its name, and on
 (`musicbrew_pop-os-26.04_amd64.deb`). The README's download links point at the second kind through
 `releases/latest/download/...`, so they always fetch the newest release and never need editing.
 
-The 24.04 build also makes `MusicBrew-x86_64.AppImage` (`tools/packaging/make_appimage.sh`), a single file for
-systems a `.deb` does not install on, such as Bazzite on the Ayaneo. It is attached to the release the same way.
+The AppImage for Bazzite and the Ayaneo is paused: releases from 0.5.1 on do not carry it. The script that made it
+is still there (`tools/packaging/make_appimage.sh`) for when it is picked up again.
 
 Making a release by hand still works too: a tag like `v0.1.4`, pushed or made on the **Releases** page.
 
-## Automatic updates
+## How installed copies update
+
+MusicBrew updates itself (`src/app/Updater.cpp`). When it starts, a copy installed from a `.deb` asks GitHub for
+the newest release (`api.github.com/repos/adinwalls/MusicBrew/releases/latest`; nothing else is sent). If that is
+newer and has a file named `musicbrew_<version>_pop-os-<this system's version>_amd64.deb`, a line above the status
+bar offers it. **Update** downloads the file, checks its size and the SHA-256 fingerprint GitHub lists for it, and
+runs `pkexec apt-get install -y <file>`: the system's own password prompt, then apt. **Restart now** closes
+MusicBrew (asking about unsaved work as usual) and starts the new version. Settings has a switch for the check at
+start and a **Look now** button.
+
+So a release needs nothing extra: publishing it, with the file names the build already uses, is the announcement.
+Do not rename the versioned `.deb` files, or installed copies stop seeing new versions.
+
+A copy built from source (not in `/usr/bin`) does not look for updates.
+
+## Updates through Pop!_OS's own updater (made ready, not switched on)
+
+This is a second, older route, and it is not needed now that MusicBrew updates itself. It stays dormant unless
+the four things below are put in place.
 
 Once this is set up, a computer that has MusicBrew gets each new version through Pop!_OS's own updates, the
 same way it gets everything else. Nobody downloads a file again.

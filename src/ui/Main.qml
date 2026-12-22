@@ -487,6 +487,12 @@ Window {
             PianoRoll { id: pianoRoll; anchors.fill: parent; visible: win.rollOpen; trackIndex: win.rollTrack; clipIndex: win.rollClip; onDone: { win.rollTrack = -1; win.rollClip = -1 } }
         }
 
+        UpdateBar {      // a newer MusicBrew is offered here
+            anchors { left: parent.left; right: parent.right; bottom: status.top }
+            z: 20
+            onRestartAsked: win.close()      // the usual questions about unsaved work come first
+        }
+
         // ---------------- status bar ----------------
         Rectangle {
             id: status

@@ -173,7 +173,19 @@ Item {
                     text: root.box.status; color: root.box.problem ? "#FF6B5A" : Theme.accent; font.family: Theme.uiFont; font.pixelSize: 11
                 }
                 Rectangle { width: parent.width; height: 1; color: Theme.border }
-                Row2 { label: "MusicBrew " + App.version; PillButton { text: "About and credits"; onClicked: root.aboutAsked() } }
+                Heading { text: "UPDATES" }
+                Row2 { label: "Look for a newer version at start"; Segment { labels: ["Off", "On"]; current: App.updates.enabled ? 1 : 0; onPicked: (i) => App.updates.enabled = (i === 1) } }
+                Row2 {
+                    label: "MusicBrew " + App.version
+                    Row {
+                        spacing: 8
+                        PillButton { visible: App.updates.state === "available"; text: "Update to " + App.updates.latest; onClicked: { root.close(); App.updates.install() } }
+                        PillButton { text: App.updates.state === "checking" ? "Looking…" : "Look now"; enabled: App.updates.state !== "checking"; onClicked: App.updates.check() }
+                        PillButton { text: "About and credits"; onClicked: root.aboutAsked() }
+                    }
+                }
+                Note { visible: text.length > 0; text: App.updates.message }
+                Note { text: "Looking asks GitHub for the list of MusicBrew releases. Nothing about you or your songs is sent." }
             }
         }
     }
