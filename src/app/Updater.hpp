@@ -2,11 +2,14 @@
 // one and has a package for this Pop!_OS, the person is offered it. Update downloads the package, checks it
 // arrived whole, and installs it through the system's own password prompt.
 // The only thing sent anywhere is the request for the list of releases.
+// On Android the same steps fetch an .apk and hand it to Android's own installer, which asks the person to confirm.
 #pragma once
 
 #include <QNetworkAccessManager>
 #include <QObject>
+#if !defined(Q_OS_ANDROID)
 #include <QProcess>
+#endif
 #include <QString>
 #include <QUrl>
 
@@ -49,7 +52,9 @@ private:
     void set(const QString& state, const QString& message = {});
     void run(const QString& file);
     QNetworkAccessManager net;
+#if !defined(Q_OS_ANDROID)
     QProcess installer;
+#endif
     QString st, newest, msg, sha256;
     QUrl package;
     qint64 size = 0;

@@ -1,0 +1,36 @@
+# MusicBrew for Android, Milestone 0: a small placeholder app whose job is to prove updates work.
+# It shares the updater with the Pop!_OS app (src/app/Updater.cpp). The real app moves over from Milestone 1.
+# Built by .github/workflows/android.yml; see README.md in this folder.
+cmake_minimum_required(VERSION 3.21)
+file(STRINGS "${CMAKE_CURRENT_SOURCE_DIR}/VERSION" MB_ANDROID_VERSION LIMIT_COUNT 1)
+project(MusicBrewAndroid VERSION ${MB_ANDROID_VERSION} LANGUAGES CXX)
+
+set(CMAKE_CXX_STANDARD 20)
+set(CMAKE_CXX_STANDARD_REQUIRED ON)
+set(CMAKE_AUTOMOC ON)
+
+find_package(Qt6 6.8 REQUIRED COMPONENTS Core Gui Qml Quick Network)
+qt_standard_project_setup()
+
+set(MB_SRC ${CMAKE_CURRENT_SOURCE_DIR}/../src)
+qt_add_executable(musicbrew
+    main.cpp
+    ${MB_SRC}/app/Updater.cpp ${MB_SRC}/app/Updater.hpp)
+qt_add_qml_module(musicbrew URI MusicBrewAndroid VERSION 1.0 QML_FILES Main.qml)
+
+# Android's own version number must go up with every release, or the update is refused.
+# 0.0.1 -> 100, 0.6.3 -> 60300: room for the Pop!_OS numbering when the two meet.
+set(MB_VERSION_CODE 0)
+math(EXPR MB_VERSION_CODE "${PROJECT_VERSION_MAJOR} * 1000000 + ${PROJECT_VERSION_MINOR} * 10000 + ${PROJECT_VERSION_PATCH} * 100")
+
+target_compile_definitions(musicbrew PRIVATE MB_VERSION="${PROJECT_VERSION}")
+target_include_directories(musicbrew PRIVATE ${MB_SRC}/app)
+target_link_libraries(musicbrew PRIVATE Qt6::Core Qt6::Gui Qt6::Qml Qt6::Quick Qt6::Network)
+set_target_properties(musicbrew PROPERTIES
+    QT_ANDROID_PACKAGE_SOURCE_DIR ${CMAKE_CURRENT_SOURCE_DIR}/package
+    QT_ANDROID_PACKAGE_NAME org.musicbrew.app
+    QT_ANDROID_APP_NAME MusicBrew
+    QT_ANDROID_VERSION_NAME ${PROJECT_VERSION}
+    QT_ANDROID_VERSION_CODE ${MB_VERSION_CODE}
+    QT_ANDROID_MIN_SDK_VERSION 29
+    QT_ANDROID_TARGET_SDK_VERSION 34)
