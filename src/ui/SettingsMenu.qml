@@ -104,6 +104,12 @@ Item {
                 Rectangle { width: parent.width; height: 1; color: Theme.border }
 
                 Heading { text: "DROPBOX" }
+                Row2 { label: "Put a copy of exports in Dropbox"; Segment { labels: ["Off", "On"]; current: App.exportsToDropbox ? 1 : 0; onPicked: (i) => App.exportsToDropbox = (i === 1) } }
+                Note {
+                    visible: App.exportsToDropbox
+                    text: App.dropboxExportsShown !== "" ? "Export mix and Export tracks also put a copy in " + App.dropboxExportsShown + ", so it reaches your other computers. The export in Music stays too."
+                                                          : "No Dropbox folder on this computer, so exports stay in Music only. Install the Dropbox app to have them copied there."
+                }
                 // 1. No app key yet (only until one is built in).
                 Column {
                     width: parent.width; spacing: 8; visible: !root.box.available

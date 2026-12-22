@@ -95,6 +95,37 @@ jobs:
           if grep -E "ReferenceError|TypeError|SyntaxError|is not defined|Cannot assign|Unable to assign" suno.log; then echo "The interface reported errors."; exit 1; fi
           python3 -I -c 'import json,sys; t=json.load(open("/tmp/suno/song/project.json"))["tracks"]; n=[x["name"] for x in t]; print(n); sys.exit(0 if n==["Vocals","Drums","Bass"] and all(x.get("group") for x in t) and all(r.get("followsTempo") for x in t for r in x["regions"]) else 1)'
 
+      - name: Check exports reach the Dropbox folder
+        shell: bash
+        run: |
+          # Export mix and Export tracks, as the buttons do them, on a pretend computer with its own home folder.
+          export QT_QPA_PLATFORM=offscreen
+          run_here() { mkdir -p /tmp/ex/.config/MusicBrew; if [ -n "$CONF" ]; then printf '%s\n' "$CONF" > /tmp/ex/.config/MusicBrew/MusicBrew.conf; fi
+                       HOME=/tmp/ex XDG_CONFIG_HOME=/tmp/ex/.config musicbrew --no-audio --demo-stems --export-usual --quit-after 6000 2>&1 | tee -a exports.log; }
+          run() { rm -rf /tmp/ex; for d in "$@"; do mkdir -p "/tmp/ex/$d"; done; run_here; }
+          wavs() { find "$1" -name '*.wav' 2>/dev/null | wc -l; }
+          # 1. With ~/Dropbox: the export stays in Music, and the mix and the tracks are copied to Dropbox/MusicBrew/Exports.
+          CONF="" run Dropbox
+          n=$(wavs /tmp/ex/Music/MusicBrew/Exports); echo "Music has $n files"; [ "$n" -ge 2 ]
+          [ "$(wavs /tmp/ex/Dropbox/MusicBrew/Exports)" -eq "$n" ]
+          for f in /tmp/ex/Music/MusicBrew/Exports/*.wav; do cmp "$f" "/tmp/ex/Dropbox/MusicBrew/Exports/$(basename "$f")"; done
+          ls -d "/tmp/ex/Dropbox/MusicBrew/Exports/"*" tracks "*
+          grep -q "A copy is in Dropbox/MusicBrew/Exports" exports.log
+          # 2. Songs kept in another folder inside Dropbox: the copy goes to an Exports folder beside them.
+          CONF=$'[songs]\nfolder=/tmp/ex/Dropbox/Work/Songs' run Dropbox/Work/Songs
+          [ "$(wavs /tmp/ex/Dropbox/Work/Songs/Exports)" -ge 2 ] && [ ! -e /tmp/ex/Dropbox/MusicBrew ]
+          # 3. The Dropbox app's folder somewhere else, as ~/.dropbox/info.json says.
+          rm -rf /tmp/ex; mkdir -p /tmp/ex/.dropbox /tmp/ex/Cloud/Box
+          echo '{"personal": {"path": "/tmp/ex/Cloud/Box", "host": 1}}' > /tmp/ex/.dropbox/info.json
+          CONF="" run_here
+          [ "$(wavs /tmp/ex/Cloud/Box/MusicBrew/Exports)" -ge 2 ]
+          # 4. Switched off in Settings, or no Dropbox folder at all: Music only, and nothing made anywhere else.
+          CONF=$'[exports]\ndropbox=false' run Dropbox
+          [ "$(wavs /tmp/ex/Music/MusicBrew/Exports)" -ge 2 ] && [ ! -e /tmp/ex/Dropbox/MusicBrew ]
+          CONF="" run
+          [ "$(wavs /tmp/ex/Music/MusicBrew/Exports)" -ge 2 ] && [ ! -e /tmp/ex/Dropbox ]
+          if grep -E "ReferenceError|TypeError|SyntaxError|is not defined|Cannot assign|Unable to assign" exports.log; then echo "The interface reported errors."; exit 1; fi
+
       - uses: actions/upload-artifact@v4
         with:
           name: musicbrew-deb-pop-os-${{ matrix.pop }}
