@@ -72,6 +72,15 @@ jobs:
           arch: android_arm64_v8a
           cache: true
 
+      - name: Keep Gradle's downloads between runs
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.gradle/caches
+            ~/.gradle/wrapper
+          key: gradle-${{ runner.os }}-qt${{ env.QT_VERSION }}-${{ hashFiles('android/CMakeLists.txt') }}
+          restore-keys: gradle-${{ runner.os }}-qt${{ env.QT_VERSION }}-
+
       - name: Build
         shell: bash
         run: |
@@ -90,7 +99,8 @@ jobs:
           git -C "$RUNNER_TEMP/android_openssl" checkout -q FETCH_HEAD
           "$QT_ROOT_DIR/bin/qt-cmake" -S android -B build -G Ninja -DCMAKE_BUILD_TYPE=Release \
             -DANDROID_SDK_ROOT="$ANDROID_SDK_ROOT" -DANDROID_NDK_ROOT="$ndk" -DMB_ANDROID_OPENSSL_DIR="$RUNNER_TEMP/android_openssl"
-          cmake --build build --target apk
+          # Maven Central sometimes turns GitHub's machines away for a minute (HTTP 429). Wait once and try again.
+          cmake --build build --target apk || { echo "Retrying in 90 seconds"; sleep 90; cmake --build build --target apk; }
           find build -name '*.apk'
 
       - name: Sign
