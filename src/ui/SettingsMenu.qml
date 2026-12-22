@@ -70,6 +70,14 @@ Item {
                 Row2 { label: "Clips snap to the grid"; Segment { labels: ["Off", "On"]; current: App.snap ? 1 : 0; onPicked: (i) => App.snap = (i === 1) } }
                 Rectangle { width: parent.width; height: 1; color: Theme.border }
 
+                Heading { text: "AUDIO" }
+                Row2 {
+                    label: "Buffer"
+                    Segment { labels: ["Small", "Medium", "Large", "Largest"]; current: App.buffer <= 256 ? 0 : App.buffer <= 512 ? 1 : App.buffer <= 1024 ? 2 : 3; onPicked: (i) => App.buffer = [256, 512, 1024, 2048][i] }
+                }
+                Note { text: "If the sound crackles, choose a larger buffer. A larger one adds a little delay when you hear yourself through a track or play the keys: Small is 5 ms, Medium 11, Large 21, Largest 43." }
+                Rectangle { width: parent.width; height: 1; color: Theme.border }
+
                 Heading { text: "RECORD FROM" }
                 Rectangle {      // step through the inputs the system offers
                     id: inputBox

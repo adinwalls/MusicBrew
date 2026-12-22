@@ -204,6 +204,13 @@ The same three commands as on Pop!_OS, run inside the container. Then load it as
 
 Known limits for now: audio files do not follow the tempo.
 
+## If the sound crackles
+
+**Settings** > **Audio** > **Buffer**. MusicBrew asks the system for a small buffer (256 frames, about 5 ms) so that
+hearing yourself through a track and playing the keys feel immediate. Some computers, laptops above all, cannot
+keep that up and crackle. Medium, Large and Largest (512, 1024, 2048 frames) give them more room, at the price of
+that much more delay when you monitor or play. The status bar shows what the system actually gave.
+
 ## Automation (a control that changes during the song)
 
 1. Press **A** on a track's header. A list opens: **Volume**, **Pan**, **Space**, and the knobs of the effects on the

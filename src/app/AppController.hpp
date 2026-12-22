@@ -102,6 +102,7 @@ class AppController : public QObject
     Q_PROPERTY(QStringList inputNames READ inputNames NOTIFY inputsChanged)
     Q_PROPERTY(int inputIndex READ inputIndex WRITE setInputIndex NOTIFY inputsChanged)
     Q_PROPERTY(bool inputListening READ inputListening WRITE setInputListening NOTIFY inputsChanged)   // keep the input open to show its level
+    Q_PROPERTY(int buffer READ buffer WRITE setBuffer NOTIFY bufferChanged)   // audio buffer in frames: 256, 512, 1024 or 2048
     Q_PROPERTY(QObject* updates READ updates CONSTANT)                    // looking for a newer MusicBrew and installing it
     Q_PROPERTY(QObject* dropbox READ dropbox CONSTANT)                    // sign-in, folder and sync status, for the settings page
     Q_PROPERTY(QObject* suno READ suno CONSTANT)                          // Suno downloads waiting to come in, and the card that offers them
@@ -310,6 +311,9 @@ public:
     // the song's tempo and their first downbeat lands on the bar the playhead is in. One step to undo.
     Q_INVOKABLE void addSunoStems(const QStringList& files, const QString& title);
     QObject* updates() const;
+    int buffer() const { return bufferFrames; }
+    void setBuffer(int frames);
+    int bufferFrames = 256;
     class Updater* updater = nullptr;
     QStringList inputNames() const;
     int inputIndex() const;
@@ -415,6 +419,7 @@ signals:
     void playingChanged();
     void mixerChanged();
     void effectChanged();
+    void bufferChanged();
     void pluginsChanged();
     void pluginValuesChanged();
     void tempoChanged();

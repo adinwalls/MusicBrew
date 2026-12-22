@@ -115,7 +115,7 @@ PipeWireOutput::~PipeWireOutput() { stop(); }
 bool PipeWireOutput::start(int sampleRate, int bufferFrames)
 {
     stop();
-    rate = sampleRate;
+    rate = sampleRate; asked = bufferFrames;
     engine.prepare(sampleRate);
     pw_init(nullptr, nullptr);
 
@@ -185,7 +185,7 @@ bool PipeWireOutput::startInput()
         e.process = Impl::onCapture;
         return e;
     }();
-    const std::string latency = "256/" + std::to_string(rate);
+    const std::string latency = std::to_string(asked) + "/" + std::to_string(rate);
     pw_thread_loop_lock(impl->loop);
     pw_properties* props = pw_properties_new(PW_KEY_MEDIA_TYPE, "Audio", PW_KEY_MEDIA_CATEGORY, "Capture",
                                              PW_KEY_MEDIA_ROLE, "Production", PW_KEY_APP_NAME, "MusicBrew",

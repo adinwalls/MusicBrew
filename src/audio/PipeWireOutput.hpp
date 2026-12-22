@@ -46,7 +46,7 @@ private:
     struct Impl;
     Impl* impl = nullptr;
     Engine& engine;
-    int rate = 48000;
+    int rate = 48000, asked = 256;
     std::atomic<bool> isRunning { false }, inputOn { false };
     std::atomic<int> lastFrames { 0 }, lateCallbacks { 0 }, streamState { 0 };
     std::string err, target;

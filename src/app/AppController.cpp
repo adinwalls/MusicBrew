@@ -88,7 +88,8 @@ AppController::AppController(bool startAudio, QObject* parent) : QObject(parent)
     dirty = false;
     midi.start([this](int note, int velocity) { noteIn(note, velocity); });
     output.setInputTarget(s.value("audio/input").toString().toStdString());
-    if (startAudio) output.start(48000, 256);
+    bufferFrames = std::clamp(QSettings().value("audio/buffer", 256).toInt(), 64, 2048);
+    if (startAudio) output.start(48000, bufferFrames);
 
     // The interface polls the engine about 30 times a second; the audio thread never calls into Qt.
     connect(&timer, &QTimer::timeout, this, [this] {
@@ -1237,7 +1238,7 @@ bool AppController::exportStemsNow(const QString& toFolder)
     for (size_t i = 0; i < session.tracks.size() && i < solos.size(); ++i) session.tracks[i].shared->solo.store(solos[i]);
     stemsMode = false; stemLabel.clear();
     lastExport = folder;
-    if (wasRunning) { output.start(48000, 256); updateInput(); }
+    if (wasRunning) { output.start(48000, bufferFrames); updateInput(); }
     say(written == 0 ? QStringLiteral("No tracks to export: they are all empty, muted or silent.")
                      : QStringLiteral("Exported %1 track%2 to %3%4").arg(written).arg(written == 1 ? "" : "s").arg(folder,
                            quiet.isEmpty() ? QString() : QStringLiteral(" (left out as silent: %1)").arg(quiet.join(QStringLiteral(", ")))));
@@ -1288,7 +1289,7 @@ bool AppController::exportNow(const QString& toFile)
     engine.rewind();
     engine.setMetronome(click);
     engine.monitorOn.store(monitor);
-    if (wasRunning) { output.start(48000, 256); updateInput(); }
+    if (wasRunning) { output.start(48000, bufferFrames); updateInput(); }
 
     size_t frames = inter.size() / 2;
     while (frames > 0 && std::fabs(inter[2 * frames - 2]) < 1e-4f && std::fabs(inter[2 * frames - 1]) < 1e-4f) --frames;   // drop the silence at the end
@@ -4208,6 +4209,18 @@ QString AppController::positionText() const
     const double b = engine.positionBeats() - session.gridOffset + 4.0;     // what comes before the first bar line is bar 0
     const int bar = (int) (b / 4.0) - 1, beat = (int) std::fmod(b, 4.0), tick = (int) (std::fmod(b, 1.0) * 4.0);
     return QStringLiteral("%1.%2.%3").arg(bar + 1, 3, 10, QLatin1Char('0')).arg(beat + 1).arg(tick + 1);
+}
+
+// The audio buffer: how much sound is handed over at a time. Small is quick to answer (hearing yourself, playing
+// keys); a larger one gives a slower computer room and cures crackles. Changing it restarts the audio.
+void AppController::setBuffer(int frames)
+{
+    frames = frames <= 256 ? 256 : frames <= 512 ? 512 : frames <= 1024 ? 1024 : 2048;
+    if (frames == bufferFrames || taking || exporting) return;
+    bufferFrames = frames;
+    QSettings().setValue("audio/buffer", frames);
+    if (output.running()) { setPlaying(false); output.stop(); output.start(48000, bufferFrames); updateInput(); }
+    emit bufferChanged();
 }
 
 QString AppController::audioStatus() const
