@@ -9,6 +9,49 @@
 namespace musicbrew
 {
 
+void settleKit(uint8_t& trackOn, std::vector<SectionKit>& sections)
+{
+    if (sections.empty()) return;
+    for (int b = 0; b < kBuses; ++b)
+    {
+        const uint8_t bit = (uint8_t) (1u << b);
+        int playing = 0;
+        for (const auto& s : sections) playing += (s.plays(trackOn) & bit) ? 1 : 0;
+        const bool some = playing > 0 && playing < (int) sections.size();
+        for (auto& s : sections)
+        {
+            const bool here = (s.plays(trackOn) & bit) != 0;
+            s.set = (uint8_t) (some && !here ? s.set | bit : s.set & ~bit);
+            s.on &= (uint8_t) ~bit;          // a section's own say is only ever "not here"
+        }
+        trackOn = (uint8_t) (playing > 0 ? trackOn | bit : trackOn & ~bit);
+    }
+}
+
+void toggleKitPiece(uint8_t& trackOn, std::vector<SectionKit>& sections, int section, int bus)
+{
+    if (bus < 0 || bus >= kBuses) return;
+    const uint8_t bit = (uint8_t) (1u << bus);
+    if (section >= 0 && section < (int) sections.size())
+    {
+        auto& s = sections[(size_t) section];
+        const bool was = (s.plays(trackOn) & bit) != 0;
+        s.set |= bit;
+        s.on = (uint8_t) (was ? s.on & ~bit : s.on | bit);
+    }
+    else
+    {
+        trackOn ^= bit;
+        for (auto& s : sections) { s.set &= (uint8_t) ~bit; s.on &= (uint8_t) ~bit; }
+    }
+    settleKit(trackOn, sections);
+}
+
+void keepBuses(DrumPattern& p, uint8_t plays)
+{
+    p.hits.erase(std::remove_if(p.hits.begin(), p.hits.end(), [plays](const DrumHit& h) { return !(plays & (1u << busOf(h.piece))); }), p.hits.end());
+}
+
 bool DrummerLibrary::readInto(DrummerLibrary& out, const std::string& path, std::string& error)
 {
     std::ifstream f(path);

@@ -2124,11 +2124,18 @@ void AppController::sessionChanged()
             for (double offset = 0.0; offset < lengthBeats; offset += std::max(1.0, r.pattern->lengthBeats))
                 for (const auto& h : r.pattern->hits)
                     if (h.beat < r.pattern->lengthBeats && offset + h.beat < lengthBeats) { hits.append(offset + h.beat); hits.append(musicbrew::busOf(h.piece)); hits.append((double) h.velocity); }
-            regions.append(QVariantMap { { "startBeat", r.startBeat + session.gridOffset }, { "lengthBeats", lengthBeats }, { "name", QString::fromStdString(r.pattern->name) }, { "hits", hits } });
+            QVariantMap region { { "startBeat", r.startBeat + session.gridOffset }, { "lengthBeats", lengthBeats }, { "name", QString::fromStdString(r.pattern->name) }, { "hits", hits } };
+            if (t.groove >= 0 && !session.sections.empty()) region["section"] = (int) ri;      // a Drummer plays one region for each section
+            regions.append(region);
         }
         if (t.drums)
             for (int b = 0; b < musicbrew::kBuses; ++b)
-                kit.append(QVariantMap { { "name", b == musicbrew::BusPercussion ? percussionOf(t) : QString::fromLatin1(musicbrew::busName(b)) }, { "volume", (double) t.drums->gain[b].load() }, { "mute", t.drums->mute[b].load() } });
+            {
+                QVariantList offIn;     // the sections this piece leaves out (a Drummer track with sections)
+                for (size_t i = 0; i < t.sectionKit.size(); ++i) if (!((t.sectionKit[i].plays(kitOn(t)) >> b) & 1)) offIn.append((int) i);
+                kit.append(QVariantMap { { "name", b == musicbrew::BusPercussion ? percussionOf(t) : QString::fromLatin1(musicbrew::busName(b)) }, { "volume", (double) t.drums->gain[b].load() },
+                                         { "mute", t.drums->mute[b].load() }, { "offIn", offIn } });
+            }
         trackList.append(QVariantMap { { "name", QString::fromStdString(t.name) }, { "kind", QString::fromStdString(t.kind) }, { "sounds", QString::fromStdString(t.sounds) },
                                        { "volume", (double) t.shared->gain.load() }, { "mute", t.shared->mute.load() },
                                        { "solo", t.shared->solo.load() }, { "colour", std::max(0, tint) }, { "group", !t.group.empty() }, { "monitor", t.shared->monitor.load() },
@@ -2868,6 +2875,18 @@ bool AppController::saveTo(const QString& folder, bool recovery)
                 for (const auto& f : t.sectionFeel) feels.append(QJsonArray { f.first, f.second });
                 QJsonObject dr = o["drummer"].toObject(); dr["sectionFeel"] = feels; o["drummer"] = dr;
             }
+            if (!t.sectionKit.empty())      // the kit pieces each section has its own say over: [channels, which of them play]
+            {
+                QJsonArray kits;
+                for (const auto& k : t.sectionKit) kits.append(QJsonArray { (int) k.set, (int) k.on });
+                QJsonObject dr = o["drummer"].toObject(); dr["sectionKit"] = kits; o["drummer"] = dr;
+            }
+            if (!t.sectionTime.empty())     // each section's time: -1 half, 0 normal, 1 double, 2 as the track
+            {
+                QJsonArray times;
+                for (int v : t.sectionTime) times.append(v);
+                QJsonObject dr = o["drummer"].toObject(); dr["sectionTime"] = times; o["drummer"] = dr;
+            }
         }
         if (t.guide)
             for (int i = 0; i < (int) session.tracks.size(); ++i)
@@ -3175,6 +3194,9 @@ void AppController::openSong(const QString& path)
                 t.percussion = d.value("percussion").toBool();
                 for (const auto& fv : d.value("sectionFeel").toArray())
                     t.sectionFeel.emplace_back(std::clamp(fv.toArray().at(0).toDouble(0.5), 0.0, 1.0), std::clamp(fv.toArray().at(1).toDouble(0.5), 0.0, 1.0));
+                for (const auto& kv : d.value("sectionKit").toArray())
+                    t.sectionKit.push_back({ (uint8_t) (kv.toArray().at(0).toInt(0) & 0x3f), (uint8_t) (kv.toArray().at(1).toInt(0) & 0x3f) });
+                for (const auto& tv : d.value("sectionTime").toArray()) t.sectionTime.push_back(std::clamp(tv.toInt(musicbrew::Track::kTrackTime), -1, (int) musicbrew::Track::kTrackTime));
                 t.style.fills = std::clamp(d.value("fills").toDouble(0.5), 0.0, 1.0);
                 t.style.swing = std::clamp(d.value("swing").toDouble(0.0), 0.0, 1.0);
                 t.style.time = std::clamp(d.value("time").toInt(0), -1, 1);
@@ -3205,6 +3227,7 @@ void AppController::openSong(const QString& path)
             const int bar = std::max(0, sv.toObject().value("startBar").toInt(0));
             if (session.sections.empty() ? bar == 0 : bar > session.sections.back().startBar) session.sections.push_back({ sv.toObject().value("name").toString(QStringLiteral("Verse")).toStdString(), bar });
         }
+        settleKits();
         for (auto& t : session.tracks) if (t.groove >= 0) { t.sectionFeel.resize(session.sections.size(), { t.loudness, t.complexity }); performInto(t); }
         session.keyRoot = std::clamp(root.value("key").toInt(-1), -1, 11); session.keyMinor = root.value("keyMinor").toBool(false);
         session.keyChoices.clear();
@@ -3262,6 +3285,42 @@ void AppController::perform(musicbrew::Track& t)
     sessionChanged();
 }
 
+// The kit pieces a track plays as a whole, a bit for each kit channel: the drums the kit mixer has on, and the
+// drummer's percussion if it plays along.
+uint8_t AppController::kitOn(const musicbrew::Track& t)
+{
+    uint8_t on = t.percussion ? (uint8_t) (1u << musicbrew::BusPercussion) : 0;
+    if (t.drums) for (int b = 0; b < musicbrew::BusPercussion; ++b) if (!t.drums->mute[b].load()) on |= (uint8_t) (1u << b);
+    return on;
+}
+void AppController::setKitOn(musicbrew::Track& t, uint8_t on)
+{
+    t.percussion = (on >> musicbrew::BusPercussion) & 1;
+    if (t.drums) for (int b = 0; b < musicbrew::BusPercussion; ++b) t.drums->mute[b].store(!((on >> b) & 1));
+}
+// Keeps each Drummer track's kit pieces in step with the song's sections, in their simplest form (see settleKit).
+void AppController::settleKits()
+{
+    for (auto& t : session.tracks)
+    {
+        if (t.groove < 0) continue;
+        if (session.sections.empty()) { t.sectionKit.clear(); t.sectionTime.clear(); continue; }
+        // Time: a section with the track's own time needs no say of its own; when every section has the same, it is the track's.
+        t.sectionTime.resize(session.sections.size(), musicbrew::Track::kTrackTime);
+        for (auto& v : t.sectionTime) if (v == t.style.time || v < -1 || v > 1) v = musicbrew::Track::kTrackTime;
+        if (std::all_of(t.sectionTime.begin(), t.sectionTime.end(), [&](int v) { return v == t.sectionTime.front(); }))
+        {
+            if (t.sectionTime.front() != musicbrew::Track::kTrackTime) t.style.time = t.sectionTime.front();
+            t.sectionTime.clear();
+        }
+        t.sectionKit.resize(session.sections.size());
+        uint8_t on = kitOn(t);
+        musicbrew::settleKit(on, t.sectionKit);
+        setKitOn(t, on);
+        if (std::all_of(t.sectionKit.begin(), t.sectionKit.end(), [](const musicbrew::SectionKit& s) { return s == musicbrew::SectionKit {}; })) t.sectionKit.clear();
+    }
+}
+
 // Works out what a Drummer plays: one stretch for each section of the song, each with its own place on the
 // Feel pad and a fill leading into the next; the last section carries on to the end of the song.
 void AppController::performInto(musicbrew::Track& t)
@@ -3276,7 +3335,10 @@ void AppController::performInto(musicbrew::Track& t)
         const auto feel = i < t.sectionFeel.size() ? t.sectionFeel[i] : std::make_pair(t.loudness, t.complexity);
         musicbrew::DrummerStyle style = t.style;
         style.endFill = !last;
-        auto pattern = library->perform(t.groove, feel.first, feel.second, bars, t.percussion, style);
+        if (i < t.sectionTime.size() && t.sectionTime[i] != musicbrew::Track::kTrackTime) style.time = t.sectionTime[i];   // this section's own half or double time
+        const uint8_t plays = i < t.sectionKit.size() ? t.sectionKit[i].plays(kitOn(t)) : kitOn(t);     // the pieces this section leaves out
+        auto pattern = library->perform(t.groove, feel.first, feel.second, bars, (plays >> musicbrew::BusPercussion) & 1, style);
+        musicbrew::keepBuses(*pattern, (uint8_t) (plays | (1u << musicbrew::BusPercussion)));
         pattern->name = session.sections[i].name;
         t.drumRegions.push_back({ pattern, session.sections[i].startBar * 4.0, bars * 4.0 });
     }
@@ -3310,6 +3372,7 @@ QVariantList AppController::sections() const
 
 void AppController::sectionsChangedNow()
 {
+    settleKits();
     for (auto& t : session.tracks) if (t.groove >= 0) { t.sectionFeel.resize(session.sections.size(), { t.loudness, t.complexity }); performInto(t); }
     sessionChanged();
     emit drummerChanged();
@@ -3330,7 +3393,12 @@ void AppController::splitSection()
     for (size_t i = 0; i + 1 < std::size(kSectionNames); ++i) if (was == kSectionNames[i]) name = kSectionNames[i + 1];
     session.sections.insert(session.sections.begin() + before + 1, { name, bar });
     for (auto& t : session.tracks)                                                 // the new section starts with the feel of the one it was cut from
-        if (t.groove >= 0) { t.sectionFeel.resize(session.sections.size() - 1, { t.loudness, t.complexity }); t.sectionFeel.insert(t.sectionFeel.begin() + before + 1, t.sectionFeel[(size_t) before]); }
+        if (t.groove >= 0)
+        {
+            t.sectionFeel.resize(session.sections.size() - 1, { t.loudness, t.complexity }); t.sectionFeel.insert(t.sectionFeel.begin() + before + 1, t.sectionFeel[(size_t) before]);
+            if (!t.sectionKit.empty()) { t.sectionKit.resize(session.sections.size() - 1); t.sectionKit.insert(t.sectionKit.begin() + before + 1, t.sectionKit[(size_t) before]); }   // and its kit pieces
+            if (!t.sectionTime.empty()) { t.sectionTime.resize(session.sections.size() - 1, musicbrew::Track::kTrackTime); t.sectionTime.insert(t.sectionTime.begin() + before + 1, t.sectionTime[(size_t) before]); }   // and its time
+        }
     sectionsChangedNow();
     say(QStringLiteral("New section “%1” from bar %2. The Feel pad now sets how the drummer plays in this section; the arrows rename it.").arg(QString::fromStdString(name)).arg(bar + 1));
 }
@@ -3357,13 +3425,22 @@ void AppController::removeSection()
     {
         if (session.sections.size() > 1) { say(QStringLiteral("The first section has nothing before it to join. Put the playhead in a later one.")); return; }
         session.sections.clear();
-        for (auto& t : session.tracks) if (t.groove >= 0) { if (!t.sectionFeel.empty()) { t.loudness = t.sectionFeel[0].first; t.complexity = t.sectionFeel[0].second; } t.sectionFeel.clear(); }
+        for (auto& t : session.tracks) if (t.groove >= 0)
+        {
+            if (!t.sectionFeel.empty()) { t.loudness = t.sectionFeel[0].first; t.complexity = t.sectionFeel[0].second; } t.sectionFeel.clear();
+            if (!t.sectionKit.empty()) setKitOn(t, t.sectionKit[0].plays(kitOn(t)));     // the kit pieces of what was the first section
+            t.sectionKit.clear();
+            if (!t.sectionTime.empty() && t.sectionTime[0] != musicbrew::Track::kTrackTime) t.style.time = t.sectionTime[0];   // and its time
+            t.sectionTime.clear();
+        }
         sectionsChangedNow();
         say(QStringLiteral("The song is one piece again."));
         return;
     }
     session.sections.erase(session.sections.begin() + i);
     for (auto& t : session.tracks) if (t.groove >= 0 && i < (int) t.sectionFeel.size()) t.sectionFeel.erase(t.sectionFeel.begin() + i);
+    for (auto& t : session.tracks) if (t.groove >= 0 && i < (int) t.sectionKit.size()) t.sectionKit.erase(t.sectionKit.begin() + i);
+    for (auto& t : session.tracks) if (t.groove >= 0 && i < (int) t.sectionTime.size()) t.sectionTime.erase(t.sectionTime.begin() + i);
     sectionsChangedNow();
     say(QStringLiteral("Joined to the section before."));
 }
@@ -3484,7 +3561,9 @@ void AppController::setDrumPercussion(bool on)
 {
     remember();
     auto* t = drummerTrack();
-    if (!t || t->percussion == on) return;
+    if (!t) return;
+    if (!t->sectionKit.empty()) { setKitPieceEverywhere(*t, musicbrew::BusPercussion, on); perform(*t); emit drummerChanged(); return; }   // with sections: every section alike
+    if (t->percussion == on) return;
     t->percussion = on;
     perform(*t);
     emit drummerChanged();
@@ -3523,8 +3602,33 @@ void AppController::setDrumTime(int v)
     remember();
     auto* t = drummerTrack();
     v = std::clamp(v, -1, 1);
-    if (!t || v == t->style.time) return;
-    t->style.time = v; perform(*t); emit drummerChanged();
+    if (!t || (v == t->style.time && t->sectionTime.empty())) return;
+    t->style.time = v; t->sectionTime.clear();          // the whole track: every section alike
+    perform(*t); emit drummerChanged();
+}
+
+QVariantList AppController::drumTimes() const
+{
+    QVariantList out;
+    const auto* t = drummerTrack();
+    if (!t) return out;
+    for (size_t i = 0; i < session.sections.size(); ++i)
+        out.append(i < t->sectionTime.size() && t->sectionTime[i] != musicbrew::Track::kTrackTime ? t->sectionTime[i] : t->style.time);
+    return out;
+}
+
+void AppController::setDrumTimeIn(int v, int section)
+{
+    auto* t = drummerTrack();
+    if (!t) return;
+    if (section < 0 || section >= (int) session.sections.size()) { setDrumTime(v); return; }
+    v = std::clamp(v, -1, 1);
+    t->sectionTime.resize(session.sections.size(), musicbrew::Track::kTrackTime);
+    if (t->sectionTime[(size_t) section] == v || (t->sectionTime[(size_t) section] == musicbrew::Track::kTrackTime && v == t->style.time)) return;
+    remember();
+    t->sectionTime[(size_t) section] = v;
+    settleKits();
+    perform(*t); emit drummerChanged();
 }
 
 QString AppController::grooveStyle() const
@@ -3576,11 +3680,52 @@ void AppController::setKitMute(int track, int channel, bool on)
 {
     remember();
     if (track < 0 || track >= (int) session.tracks.size() || channel < 0 || channel >= musicbrew::kBuses || !session.tracks[(size_t) track].drums) return;
-    session.tracks[(size_t) track].drums->mute[channel].store(on);
+    auto& tr = session.tracks[(size_t) track];
+    if (tr.groove >= 0 && !tr.sectionKit.empty() && channel < musicbrew::BusPercussion) { setKitPieceEverywhere(tr, channel, !on); perform(tr); emit drummerChanged(); return; }   // with sections: every section alike
+    tr.drums->mute[channel].store(on);
     QVariantMap m = trackList[track].toMap(); QVariantList kit = m["kit"].toList();
     QVariantMap c = kit[channel].toMap(); c["mute"] = on; kit[channel] = c; m["kit"] = kit; trackList[track] = m;
     markChanged();
     emit tracksChanged();
+}
+
+void AppController::switchKitPiece(int track, int channel, int section)
+{
+    if (track < 0 || track >= (int) session.tracks.size() || channel < 0 || channel >= musicbrew::kBuses) return;
+    auto& t = session.tracks[(size_t) track];
+    if (!t.drums) return;
+    const bool sections = t.groove >= 0 && !session.sections.empty();
+    if (!sections || section >= (int) session.sections.size()) section = -1;
+    if (!sections && channel == musicbrew::BusPercussion) { if (track == selected) setDrumPercussion(!t.percussion); return; }
+    if (!sections) { setKitMute(track, channel, !t.drums->mute[channel].load()); return; }
+    remember();
+    if (section < 0)
+    {
+        // The whole track. A piece that is on in every section goes off in all of them; one that is off in some or all comes back in all.
+        const uint8_t on = kitOn(t);
+        bool everywhere = (on >> channel) & 1;
+        for (const auto& sk : t.sectionKit) everywhere = everywhere && ((sk.plays(on) >> channel) & 1);
+        setKitPieceEverywhere(t, channel, !everywhere);
+    }
+    else
+    {
+        t.sectionKit.resize(session.sections.size());
+        uint8_t on = kitOn(t);
+        musicbrew::toggleKitPiece(on, t.sectionKit, section, channel);
+        setKitOn(t, on);
+        settleKits();
+    }
+    perform(t);
+    emit drummerChanged();
+}
+
+// One kit piece on or off in the whole of a Drummer track, whatever the sections had.
+void AppController::setKitPieceEverywhere(musicbrew::Track& t, int channel, bool on)
+{
+    const uint8_t bit = (uint8_t) (1u << channel);
+    for (auto& sk : t.sectionKit) { sk.set &= (uint8_t) ~bit; sk.on &= (uint8_t) ~bit; }
+    setKitOn(t, on ? kitOn(t) | bit : kitOn(t) & ~bit);
+    settleKits();
 }
 
 void AppController::loadStemsDemo()

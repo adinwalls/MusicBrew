@@ -55,6 +55,18 @@ Window {
     property int selRegionTrack: -1
     property int selRegionIndex: -1
     Connections { target: App; function onTracksChanged() { win.selRegionTrack = -1; win.selRegionIndex = -1 } }
+    // The section of a Drummer track picked on the timeline: its kit pieces switch there only (-1: in the whole track).
+    // It stays picked while the pieces change (unlike a clip), until it is tapped again or another clip or track is picked.
+    property int drumSection: -1
+    property int drumSectionTrack: -1
+    function pickDrumSection(track, section) {
+        var again = drumSectionTrack === track && drumSection === section;
+        drumSectionTrack = again || section === undefined ? -1 : track; drumSection = again || section === undefined ? -1 : section;
+        if (again) { selRegionTrack = -1; selRegionIndex = -1 }
+    }
+    readonly property int sectionCount: App.sections.length
+    onSectionCountChanged: { drumSection = -1; drumSectionTrack = -1 }
+    Connections { target: App; function onSelectedTrackChanged() { if (App.selectedTrack !== win.drumSectionTrack) { win.drumSection = -1; win.drumSectionTrack = -1 } } }
     // The piano roll: which clip of notes is open in the bottom editor (none: -1).
     property int rollTrack: -1
     property int rollClip: -1
@@ -366,8 +378,9 @@ Window {
                                 RegionItem {
                                     region: modelData; kind: lane.kind; barWidth: win.barWidth
                                     trackIndex: lane.trackIndex; regionIndex: index
-                                    selected: win.selRegionTrack === lane.trackIndex && win.selRegionIndex === index
-                                    onPicked: { App.selectedTrack = lane.trackIndex; win.selRegionTrack = lane.trackIndex; win.selRegionIndex = index; if (win.rollOpen && modelData.midi) win.rollClip = index }
+                                    selected: (win.selRegionTrack === lane.trackIndex && win.selRegionIndex === index)
+                                              || (modelData.section !== undefined && win.drumSectionTrack === lane.trackIndex && win.drumSection === modelData.section)
+                                    onPicked: { App.selectedTrack = lane.trackIndex; win.selRegionTrack = lane.trackIndex; win.selRegionIndex = index; win.pickDrumSection(lane.trackIndex, modelData.section); if (win.rollOpen && modelData.midi) win.rollClip = index }
                                     onEditAsked: win.openRoll(lane.trackIndex, index)
                                 }
                             }
@@ -482,7 +495,7 @@ Window {
             readonly property int keysHeight: App.instrumentShown ? Math.round(104 * Theme.unit) : 0
             height: App.drummerShown ? Math.round(250 * Theme.unit) : App.effectsShown ? Math.round(210 * Theme.unit) + keysHeight : 0
             visible: height > 0 && !win.mixer
-            DrummerEditor { anchors.fill: parent; visible: App.drummerShown }
+            DrummerEditor { anchors.fill: parent; visible: App.drummerShown; section: win.drumSectionTrack === App.selectedTrack ? win.drumSection : -1 }
             InstrumentPanel { anchors { left: parent.left; right: parent.right; top: parent.top } height: editor.keysHeight; visible: App.instrumentShown && !win.rollOpen; onDrawAsked: win.drawNotes() }
             EffectRack { anchors { fill: parent; topMargin: editor.keysHeight } visible: App.effectsShown && !App.drummerShown && !win.rollOpen }
             PianoRoll { id: pianoRoll; anchors.fill: parent; visible: win.rollOpen; trackIndex: win.rollTrack; clipIndex: win.rollClip; onDone: { win.rollTrack = -1; win.rollClip = -1 } }

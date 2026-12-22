@@ -142,6 +142,11 @@ struct Track
     double loudness = 0.5, complexity = 0.5;
     // With sections, where the Feel pad sits in each one (same order as Session::sections; missing ones use the above).
     std::vector<std::pair<double, double>> sectionFeel;
+    // With sections, which kit pieces each one leaves out (same order; missing ones play what the track plays).
+    std::vector<SectionKit> sectionKit;
+    // With sections, half, normal or double time in each one (-1, 0, 1; kTrackTime or missing: as the track's style.time).
+    static constexpr int kTrackTime = 2;
+    std::vector<int> sectionTime;
     // The track's effects. The sound passes through them in this order: rider, pitch correction, harmonizer, amp, EQ, compressor, reverb and echo.
     std::shared_ptr<Insert> level;    // LevelBrew
     std::shared_ptr<Insert> tune;     // TuneBrew

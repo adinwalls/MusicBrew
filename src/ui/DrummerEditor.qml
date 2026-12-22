@@ -13,6 +13,11 @@ Rectangle {
     readonly property real u: Theme.unit
     readonly property var track: App.selectedTrack >= 0 && App.selectedTrack < App.tracks.length ? App.tracks[App.selectedTrack] : null
     readonly property var kit: track && track.kit ? track.kit : []
+    // The section picked on the timeline: the kit pieces switch on and off there only (-1: in the whole track).
+    property int section: -1
+    readonly property bool hasSections: App.sections.length > 0 && !!track && !!track.drummer
+    // What the Time switch and the kit pieces apply to, after their headings: the picked section, or the whole track.
+    readonly property string scope: !hasSections ? "" : section >= 0 && App.sections[section] ? " · " + App.sections[section].name.toUpperCase() : " · WHOLE TRACK"
     Rectangle { width: parent.width; height: 1; color: Theme.border }
     Rectangle { y: 1; width: parent.width; height: 1; color: Theme.dark ? "#14ffffff" : "#90ffffff" }
 
@@ -202,8 +207,15 @@ Rectangle {
         Column {
             id: styleCol
             width: Math.round(3 * 58 * root.u) + 6; height: parent.height; spacing: 6
-            Heading { text: "TIME" }
-            Segment { labels: ["Half", "Normal", "Double"]; current: App.drumTime + 1; onPicked: (i) => App.drumTime = i - 1 }
+            Heading { width: parent.width; elide: Text.ElideRight; text: "TIME" + root.scope }
+            Segment {      // with a section picked, its own time; with none, the whole track's (half lit while sections differ)
+                readonly property var times: App.drumTimes
+                readonly property bool mixed: root.section < 0 && times.some((v) => v !== App.drumTime)
+                labels: ["Half", "Normal", "Double"]
+                current: (root.section >= 0 && root.section < times.length ? times[root.section] : App.drumTime) + 1
+                opacity: mixed ? 0.6 : 1
+                onPicked: (i) => App.setDrumTimeIn(i - 1, root.section)
+            }
             Item { width: 1; height: 2 }
             Row {
                 anchors.horizontalCenter: parent.horizontalCenter; spacing: 4
@@ -226,8 +238,12 @@ Rectangle {
             width: Math.round(400 * Math.min(root.u, 1.05)); height: parent.height; spacing: 6
             Item {
                 width: parent.width; height: 17
-                Heading { text: "KIT PIECES" }
+                Heading {
+                    width: parent.width - kitChooser.width - 8; elide: Text.ElideRight
+                    text: "KIT PIECES" + root.scope
+                }
                 Rectangle {   // which kit: step between them
+                    id: kitChooser
                     anchors { right: parent.right; verticalCenter: parent.verticalCenter }
                     width: Math.round(126 * Math.min(root.u, 1.1)); height: Math.round(20 * root.u); radius: 5; color: Theme.lcd; border.width: 1; border.color: Theme.border
                     opacity: App.busy ? 0.5 : 1
@@ -249,17 +265,23 @@ Rectangle {
                         width: pieces.cell; spacing: 2
                         // The last channel is the drummer's own percussion: its button switches it on and off.
                         readonly property bool isPerc: index === 5
-                        readonly property bool on: isPerc ? App.drumPercussion : !piece.k.mute
+                        // With sections, a piece can play in some and not others: the picked section shows its own;
+                        // with none picked, a piece left out of some sections is shown half lit.
+                        readonly property var offIn: piece.k.offIn || []
+                        readonly property bool trackOn: isPerc ? App.drumPercussion : !piece.k.mute
+                        readonly property bool on: root.section >= 0 ? trackOn && offIn.indexOf(root.section) < 0 : trackOn && offIn.length === 0
+                        readonly property bool partly: root.section < 0 && trackOn && offIn.length > 0
+                        readonly property bool lit: on || partly
                         Item {   // volume
                             width: parent.width; height: Math.round(14 * root.u)
                             Accessible.role: Accessible.Slider; Accessible.name: piece.k.name + " volume"
                             Rectangle { x: 6; anchors.verticalCenter: parent.verticalCenter; width: parent.width - 12; height: 3; radius: 1.5; color: Theme.knobTrack
-                                Rectangle { width: parent.width * piece.k.volume; height: parent.height; radius: 1.5; color: Theme.accent; opacity: piece.on ? 1 : 0.4 }
+                                Rectangle { width: parent.width * piece.k.volume; height: parent.height; radius: 1.5; color: Theme.accent; opacity: piece.lit ? 1 : 0.4 }
                             }
                             Rectangle {
                                 readonly property real d: Math.round(11 * root.u)
                                 x: 6 + piece.k.volume * (parent.width - 12) - d / 2; anchors.verticalCenter: parent.verticalCenter
-                                width: d; height: d; radius: d / 2; color: Theme.accent; opacity: piece.on ? 1 : 0.5
+                                width: d; height: d; radius: d / 2; color: Theme.accent; opacity: piece.lit ? 1 : 0.5
                             }
                             function set(x) { App.setKitVolume(App.selectedTrack, index, Math.max(0, Math.min(1, (x - 6) / (width - 12)))) }
                             DragHandler { target: null; dragThreshold: Theme.touch ? 4 : 0; onCentroidChanged: if (active) parent.set(centroid.position.x) }
@@ -267,19 +289,20 @@ Rectangle {
                         }
                         Rectangle {   // the pad: on or off
                             width: parent.width; height: Math.round(30 * root.u); radius: Theme.radius
-                            border.width: 1; border.color: piece.on ? Qt.darker(Theme.drumRegion, 1.3) : Theme.border
+                            opacity: piece.partly ? 0.6 : 1
+                            border.width: 1; border.color: piece.lit ? Qt.darker(Theme.drumRegion, 1.3) : Theme.border
                             gradient: Gradient {
-                                GradientStop { position: 0; color: piece.on ? Qt.lighter(Theme.drumRegion, 1.15) : (Theme.dark ? "#22332d" : "#ECEAE4") }
-                                GradientStop { position: 1; color: piece.on ? Theme.drumRegion : (Theme.dark ? "#1a2823" : "#DEDBD3") }
+                                GradientStop { position: 0; color: piece.lit ? Qt.lighter(Theme.drumRegion, 1.15) : (Theme.dark ? "#22332d" : "#ECEAE4") }
+                                GradientStop { position: 1; color: piece.lit ? Theme.drumRegion : (Theme.dark ? "#1a2823" : "#DEDBD3") }
                             }
-                            Accessible.role: Accessible.CheckBox; Accessible.name: piece.k.name; Accessible.checked: piece.on
+                            Accessible.role: Accessible.CheckBox; Accessible.name: piece.k.name + (piece.partly ? ", in some sections" : ""); Accessible.checked: piece.on
                             Rectangle {   // signal light: lit while it plays
                                 readonly property real lv: App.kitLevels[index] || 0
                                 x: 12; anchors.verticalCenter: parent.verticalCenter; width: 7; height: 7; radius: 3.5
-                                color: !piece.on ? (Theme.dark ? "#4a5a52" : "#B5B1A8") : lv > 0.001 ? "#FFE08A" : Qt.lighter(Theme.accent, 1.2)
+                                color: !piece.lit ? (Theme.dark ? "#4a5a52" : "#B5B1A8") : lv > 0.001 ? "#FFE08A" : Qt.lighter(Theme.accent, 1.2)
                             }
-                            Text { x: 28; anchors.verticalCenter: parent.verticalCenter; text: piece.k.name; color: piece.on ? "#ffffff" : Theme.text; font.family: Theme.uiFont; font.pixelSize: 12; font.bold: piece.on }
-                            TapHandler { onTapped: piece.isPerc ? App.drumPercussion = !App.drumPercussion : App.setKitMute(App.selectedTrack, index, !piece.k.mute) }
+                            Text { x: 28; anchors.verticalCenter: parent.verticalCenter; text: piece.k.name; color: piece.lit ? "#ffffff" : Theme.text; font.family: Theme.uiFont; font.pixelSize: 12; font.bold: piece.lit }
+                            TapHandler { onTapped: App.switchKitPiece(App.selectedTrack, index, root.section) }
                         }
                     }
                 }
