@@ -73,8 +73,7 @@ jobs:
       - name: Build
         shell: bash
         run: |
-          echo "----- Qt's own Android manifest template -----"; cat "$QT_ROOT_DIR/src/android/templates/AndroidManifest.xml" || find "$QT_ROOT_DIR" -name AndroidManifest.xml
-          echo "----- end -----"
+          echo "----- Qt versions for Android -----"; python3 -m aqt list-qt all_os android || true; python3 -m aqt list-qt linux android || true; echo "----- end -----"
           # GitHub's machines come with the Android SDK and NDK. Qt 6.8 is made with NDK r26b; use it where it is there.
           ndk="$ANDROID_SDK_ROOT/ndk/26.1.10909125"
           if [ ! -d "$ndk" ]; then
@@ -111,6 +110,15 @@ jobs:
           "$tools/zipalign" -f -p 4 "$unsigned" "$RUNNER_TEMP/aligned.apk"
           "$tools/apksigner" sign --ks "$RUNNER_TEMP/release.jks" --ks-key-alias musicbrew --ks-pass env:MB_KS_PASS \
             --out "$name" "$RUNNER_TEMP/aligned.apk"
+          # Newer Android devices use 16 KB memory pages and refuse to load libraries laid out for 4 KB ones: the app then
+          # closes as soon as it opens. Every library in the .apk must be laid out for 16 KB.
+          rm -rf "$RUNNER_TEMP/libs"; unzip -q -o "$name" 'lib/*' -d "$RUNNER_TEMP/libs"
+          bad=0
+          for so in "$RUNNER_TEMP"/libs/lib/*/*.so; do
+            a=$(readelf -lW "$so" | awk '$1=="LOAD"{print $NF}' | sort -u | head -1)
+            if [ $((a)) -lt 16384 ]; then echo "4 KB layout ($a): $(basename "$so")"; bad=1; fi
+          done
+          if [ "$bad" = 1 ]; then echo "::error::Some libraries would not load on devices with 16 KB pages."; exit 1; fi
           "$tools/apksigner" verify --print-certs "$name"
           # The app's identity and number, which must never change by accident: Android treats another name as another app.
           badging="$("$tools/aapt2" dump badging "$name" | head -1)"; echo "$badging"
