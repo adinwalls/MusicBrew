@@ -73,6 +73,8 @@ jobs:
       - name: Build
         shell: bash
         run: |
+          echo "----- Qt's own Android manifest template -----"; cat "$QT_ROOT_DIR/src/android/templates/AndroidManifest.xml" || find "$QT_ROOT_DIR" -name AndroidManifest.xml
+          echo "----- end -----"
           # GitHub's machines come with the Android SDK and NDK. Qt 6.8 is made with NDK r26b; use it where it is there.
           ndk="$ANDROID_SDK_ROOT/ndk/26.1.10909125"
           if [ ! -d "$ndk" ]; then
