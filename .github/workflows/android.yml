@@ -76,7 +76,11 @@ jobs:
         run: |
           # GitHub's machines come with the Android SDK and NDK. Qt 6.8 is made with NDK r26b; use it where it is there.
           ndk="$ANDROID_SDK_ROOT/ndk/26.1.10909125"
-          if [ ! -d "$ndk" ]; then yes | "$ANDROID_SDK_ROOT/cmdline-tools/latest/bin/sdkmanager" "ndk;26.1.10909125" > /dev/null; fi
+          if [ ! -d "$ndk" ]; then
+            # yes stops with a broken pipe once sdkmanager has its answers, which is not an error.
+            (yes || true) | "$ANDROID_SDK_ROOT/cmdline-tools/latest/bin/sdkmanager" "ndk;26.1.10909125" > /dev/null
+            test -d "$ndk" || { echo "NDK r26b could not be installed."; exit 1; }
+          fi
           "$QT_ROOT_DIR/bin/qt-cmake" -S android -B build -G Ninja -DCMAKE_BUILD_TYPE=Release \
             -DANDROID_SDK_ROOT="$ANDROID_SDK_ROOT" -DANDROID_NDK_ROOT="$ndk"
           cmake --build build --target apk
