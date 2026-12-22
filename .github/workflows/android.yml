@@ -74,7 +74,7 @@ jobs:
         shell: bash
         run: |
           # Use the NDK this Qt was built with (Qt records it), installing it if GitHub's machine lacks it.
-          ver="$(python3 -I -c 'import json,sys; print(json.load(open(sys.argv[1]))["built_with"]["android"]["ndk"]["version"])' "$QT_ROOT_DIR/modules/Core.json")"
+          ver="$(python3 -I .github/scripts/qt_ndk_version.py "$QT_ROOT_DIR/modules/Core.json")"
           echo "Qt $QT_VERSION was built with NDK $ver"
           ndk="$ANDROID_SDK_ROOT/ndk/$ver"
           if [ ! -d "$ndk" ]; then
