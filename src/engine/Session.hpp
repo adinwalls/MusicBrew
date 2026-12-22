@@ -100,6 +100,17 @@ struct Section
     int startBar = 0;        // counted from the first bar line
 };
 
+// A control of a track drawn as a line over the song. Points are in beats (so they follow the tempo) and in
+// 0..1 of the control's travel. A line with no points does nothing.
+struct AutoPoint { double beat = 0.0; float value = 0.0f; };
+struct AutoLane
+{
+    std::string id;                   // "volume", "pan", "space", or "<effect>:<knob>" ("eq:low")
+    int chain = AutoRT::kVolume, param = 0;   // worked out from the id (see AppController::autoTarget)
+    float min = 0.0f, max = 1.0f;
+    std::vector<AutoPoint> points;    // in order of beat
+};
+
 struct Track
 {
     std::string name;
@@ -138,6 +149,8 @@ struct Track
     std::shared_ptr<Insert> comp;     // the compressor
     std::shared_ptr<Insert> space;    // SpaceBrew on this track alone (the Space knob is the shared one)
     std::shared_ptr<Insert> plugins[TrackRT::kPlugins];   // other people's plugins (LV2), after the track's own effects
+    std::vector<AutoLane> automation; // the controls that follow a line
+    std::string autoShown;            // the id of the line drawn over the track ("": none)
     bool percussion = false;          // the drummer's shaker, cabasa or tambourine plays along
     DrummerStyle style;               // fills, swing, and half or double time
 };
@@ -179,6 +192,14 @@ struct Session
         {
             TrackRT rt;
             rt.shared = t.shared;
+            for (const auto& a : t.automation)
+            {
+                if (a.points.empty()) continue;
+                AutoRT x;
+                x.chain = a.chain; x.param = a.param; x.min = a.min; x.max = a.max;
+                for (const auto& p : a.points) x.points.emplace_back((int64_t) std::llround(p.beat * s->samplesPerBeat), p.value);
+                rt.automation.push_back(std::move(x));
+            }
             rt.chain[0] = t.level; rt.chain[1] = t.tune; rt.chain[2] = t.insert; rt.chain[3] = t.amp; rt.chain[4] = t.eq; rt.chain[5] = t.comp; rt.chain[6] = t.space;
             for (int i = 0; i < TrackRT::kPlugins; ++i) rt.chain[7 + i] = t.plugins[i];
             for (const auto& r : t.regions)

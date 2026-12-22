@@ -100,6 +100,12 @@ Window {
     SettingsMenu { id: settingsMenu; onAboutAsked: { settingsMenu.close(); aboutScreen.open() } }
     AboutScreen { id: aboutScreen }
     PluginSheet { id: pluginSheet }
+    property int autoMenuTrack: -1     // the track whose list of things to automate is open
+    AutoMenu {
+        track: win.autoMenuTrack
+        heads: heads; scrollY: lanes.contentY
+        onClosed: win.autoMenuTrack = -1
+    }
     property var renameBox: null       // the box a track's name is being typed in
     readonly property bool renaming: renameBox !== null
     // Enter and Esc end the typing even if the box has lost the keyboard, and so does a click anywhere else.
@@ -283,7 +289,7 @@ Window {
                 y: 30 - lanes.contentY; width: parent.width - 1
                 Repeater {
                     model: App.tracks.length      // not the list itself: a header must survive its own fader being dragged
-                    TrackHeader { width: parent.width; index: model.index; track: App.tracks[model.index] || ({}); level: App.trackLevels[model.index] || 0; onRenaming: (on) => { if (on) win.renameBox = editor; else if (win.renameBox === editor) win.renameBox = null } }
+                    TrackHeader { width: parent.width; index: model.index; track: App.tracks[model.index] || ({}); level: App.trackLevels[model.index] || 0; onAutoAsked: win.autoMenuTrack = (win.autoMenuTrack === index ? -1 : index); onRenaming: (on) => { if (on) win.renameBox = editor; else if (win.renameBox === editor) win.renameBox = null } }
                 }
             }
             Column {   // empty state and the two ways to get audio in
@@ -363,6 +369,11 @@ Window {
                                     onPicked: { App.selectedTrack = lane.trackIndex; win.selRegionTrack = lane.trackIndex; win.selRegionIndex = index; if (win.rollOpen && modelData.midi) win.rollClip = index }
                                     onEditAsked: win.openRoll(lane.trackIndex, index)
                                 }
+                            }
+                            AutoLine {    // the track's automation line, over its clips
+                                anchors.fill: parent; z: 5
+                                visible: !!lane.track.auto
+                                trackIndex: lane.trackIndex; line: lane.track.auto || ({}); barWidth: win.barWidth; viewX: lanes.contentX
                             }
                             Rectangle {   // the take being recorded grows with the playhead
                                 visible: App.recordState === 2 && App.recordTrack === index

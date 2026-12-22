@@ -9,6 +9,7 @@ Rectangle {
     property var track: ({})
     property real level: 0
     signal renaming(bool on)
+    signal autoAsked()                           // the A button: choose what to automate on this track
     readonly property alias editor: nameEdit      // the box the name is typed in, while it is open
     readonly property bool selected: App.selectedTrack === index
     height: Theme.trackHeight
@@ -95,9 +96,13 @@ Rectangle {
             text: "IN"; name: "Monitor the input through " + (root.track.name || ""); on: !!root.track.monitor; onColor: "#58D68D"
             onToggled: App.setTrackMonitor(root.index, !root.track.monitor)
         }
+        SmallToggle {   // automation: a control of the track drawn as a line over the song
+            text: "A"; name: "Automation on " + (root.track.name || ""); on: !!root.track.auto
+            onToggled: { App.selectedTrack = root.index; root.autoAsked() }
+        }
         Item {   // volume fader with the level shown behind it
             id: fader
-            width: root.width - 20 - (root.track.kind === "audio" ? 3 : 2) * (Theme.smallButton + 6); height: Theme.smallButton
+            width: root.width - 20 - (root.track.kind === "audio" ? 4 : 3) * (Theme.smallButton + 6); height: Theme.smallButton
             readonly property real v: root.track.volume === undefined ? 0.8 : root.track.volume
             Accessible.role: Accessible.Slider; Accessible.name: "Volume " + (root.track.name || "")
             Rectangle {

@@ -217,6 +217,23 @@ The same three commands as on Pop!_OS, run inside the container. Then load it as
 
 Known limits for now: audio files do not follow the tempo.
 
+## Automation (a control that changes during the song)
+
+1. Press **A** on a track's header. A list opens: **Volume**, **Pan**, **Space**, and the knobs of the effects on the
+   track that can be automated (EQ: Low cut, Low, Mid, High, De-ess; Compressor: Squeeze; AmpBrew: Drive, Blend,
+   Tone; SpaceBrew: Reverb, Echo, Repeats; TuneBrew: Amount, Retune). A dot marks the ones that already have a line.
+2. Pick one. Its line is drawn across the track (dashed, at where the control stands now, until it has a point) and
+   the clips step back.
+3. Click anywhere on the track to add a point and drag it: up and down sets the value (shown beside it), left and
+   right moves it in time. It snaps to the grid (Shift: freely) and cannot pass its neighbours.
+4. Double-click or right-click a point to remove it. **A** again: **Hide the line** puts the clips back in reach (the
+   line keeps working), **Clear the line** removes all its points.
+
+Between two points the control moves in a straight line; before the first and after the last it stays put. A control
+with a line follows it whether the song is playing or stopped, so it cannot be set by hand: the status line says so.
+Points are kept in beats, so they follow the tempo. One line is shown per track at a time; a track can have several.
+The middle mouse button still moves the view while a line is shown.
+
 ## Doubles (a second take kept in time with the lead)
 
 1. Select the vocal track and press **+ Double** (beside the track's name above the effect rack). A sub-track appears

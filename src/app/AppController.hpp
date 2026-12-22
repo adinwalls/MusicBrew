@@ -327,6 +327,14 @@ public:
     Q_INVOKABLE void setEffectParam(int param, double value);
     Q_INVOKABLE void loadEffectPreset(int index);
     Q_INVOKABLE QString effectText(int param, double value) const;   // "3rd up", "-3.0 dB", "A", ...
+    // Automation: a control of a track drawn as a line over the song. Values are 0..1 of the control's travel.
+    Q_INVOKABLE QVariantList automationChoices(int track) const;      // [{id, name, used, shown}]: what can be automated on this track
+    Q_INVOKABLE void showAutomation(int track, const QString& id);    // draws that control's line over the track ("": none)
+    Q_INVOKABLE int addAutoPoint(int track, double beat, double value);            // on the shown line; returns the point's number
+    Q_INVOKABLE int moveAutoPoint(int track, int point, double beat, double value);   // it cannot pass its neighbours; returns its number
+    Q_INVOKABLE void removeAutoPoint(int track, int point);
+    Q_INVOKABLE void clearAutomation(int track);                      // takes every point off the shown line
+    Q_INVOKABLE QString autoText(int track, double value) const;      // "-3.0 dB", "L 40", "35 %"
     Q_INVOKABLE void setTrackPan(int index, double v);
     Q_INVOKABLE void setTrackSend(int index, double v);
     Q_INVOKABLE void setTrackTape(int index, double v);
@@ -512,6 +520,10 @@ private:
     std::vector<std::shared_ptr<musicbrew::Insert>> shownPlugins;      // those with their window open
     UndoState capture() const;
     void restore(const UndoState& u);
+    QVariant autoMapOf(const musicbrew::Track& t) const;
+    void autoChanged(int track);
+    bool automated(const musicbrew::Track& t, const QString& id, bool tell = true);
+    int autoTicks = 0;
     QString lastUndoTag;
     qint64 lastUndoAt = 0;
     musicbrew::Region copied;       // the clip on the clipboard (no clip: nothing copied)

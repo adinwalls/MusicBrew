@@ -91,6 +91,26 @@ struct RegionRT
     int64_t fadeIn = 0, fadeOut = 0;         // samples of fade at each end
 };
 
+// One automated control of a track: its line as (sample, 0..1) points in order. Between points the value
+// moves in a straight line; before the first and after the last it holds.
+struct AutoRT
+{
+    enum { kVolume = -1, kPan = -2, kSend = -3 };
+    int chain = kVolume;                     // one of the above, or which effect in TrackRT::chain
+    int param = 0;                           // that effect's parameter
+    float min = 0.0f, max = 1.0f;            // what 0 and 1 mean for it
+    std::vector<std::pair<int64_t, float>> points;
+    float at(int64_t pos) const noexcept
+    {
+        if (pos <= points.front().first) return points.front().second;
+        if (pos >= points.back().first) return points.back().second;
+        size_t lo = 0, hi = points.size() - 1;
+        while (hi - lo > 1) { const size_t mid = (lo + hi) / 2; (points[mid].first <= pos ? lo : hi) = mid; }
+        const double span = (double) (points[hi].first - points[lo].first);
+        return span <= 0.0 ? points[hi].second : points[lo].second + (points[hi].second - points[lo].second) * (float) ((double) (pos - points[lo].first) / span);
+    }
+};
+
 struct TrackRT
 {
     std::shared_ptr<TrackShared> shared;
@@ -103,6 +123,7 @@ struct TrackRT
     std::vector<NoteRT> notes;               // sorted by start
     static constexpr int kPlugins = 4;       // other people's plugins a track (or the master) can carry, after its own effects
     std::shared_ptr<Insert> chain[7 + kPlugins];   // the track's effects in the order the sound passes through them
+    std::vector<AutoRT> automation;          // only lines with at least one point
 };
 
 struct Snapshot
@@ -416,6 +437,16 @@ private:
         for (const auto& t : s.tracks)
         {
             TrackShared& sh = *t.shared;
+            // Automation: each automated control is put where its line is at the playhead, once a block
+            // (the controls glide by themselves). Playing or stopped, so a control always shows its line.
+            for (const auto& a : t.automation)
+            {
+                const float v = a.at(pos);
+                if (a.chain == AutoRT::kVolume) sh.gain.store(v, std::memory_order_relaxed);
+                else if (a.chain == AutoRT::kPan) sh.pan.store(v * 2.0f - 1.0f, std::memory_order_relaxed);
+                else if (a.chain == AutoRT::kSend) sh.send.store(v, std::memory_order_relaxed);
+                else if (a.chain >= 0 && a.chain < 7 && t.chain[a.chain]) t.chain[a.chain]->setParam(a.param, a.min + v * (a.max - a.min));
+            }
             Insert* fxs[7 + TrackRT::kPlugins]; int fxCount = 0; int64_t fxLatency = 0;
             for (const auto& f : t.chain) if (f && f->enabled.load(std::memory_order_relaxed)) { fxs[fxCount++] = f.get(); fxLatency += f->latency(); }
             const bool fx = fxCount > 0;

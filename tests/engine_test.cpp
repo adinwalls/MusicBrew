@@ -75,6 +75,39 @@ int main()
         check(nz.size() == 2 && nz[0] == 24000 && nz[1] == 24999, "impulses land on exactly the right samples");
     }
 
+    {   // ---- automation: a control follows its line ----
+        Engine e; e.prepare(sr); e.setVolume(0.8f); e.setMetronome(false);
+        Session s; s.tempo = 120.0;                                            // 24000 samples per beat
+        Track t; t.name = "steady"; t.shared->gain.store(0.8f);
+        auto c = std::make_shared<AudioClip>();
+        c->left.assign(8 * 24000, 0.5f); c->right.assign(8 * 24000, 0.5f);     // a steady level for 8 beats
+        t.regions.push_back({ c, 0.0 });
+        AutoLane vol; vol.id = "volume"; vol.chain = AutoRT::kVolume;
+        vol.points = { { 2.0, 0.8f }, { 4.0, 0.0f }, { 6.0, 0.4f } };          // full until beat 2, down to silence at 4, half the fader's travel at 6
+        AutoLane pan; pan.id = "pan"; pan.chain = AutoRT::kPan; pan.points = { { 6.0, 0.5f }, { 7.0, 1.0f } };   // centre, then hard right by beat 7
+        AutoLane none; none.id = "space"; none.chain = AutoRT::kSend;          // a line with no points does nothing
+        t.automation = { vol, pan, none };
+        s.tracks.push_back(t);
+        e.publish(s.makeSnapshot(sr));
+        e.setPlaying(true);
+        for (int i = 0; i < 3000; ++i) { float a[64], b[64]; e.process(a, b, 64); }
+        e.rewind();
+        run(e, L, R, 8 * 24000, 256);
+        auto level = [&](const std::vector<float>& x, double beat) { double sum = 0.0; const size_t at = (size_t) (beat * 24000); for (size_t i = at; i < at + 480; ++i) sum += std::fabs(x[i]); return sum / 480.0; };
+        const double full = level(L, 1.5);
+        std::printf("   level at beat 1.5: %.3f, 3: %.3f, 4.2: %.4f, 5.9: %.3f; at 7.5 left %.4f right %.3f\n", full, level(L, 3.0), level(L, 4.2), level(L, 5.9), level(L, 7.5), level(R, 7.5));
+        check(full > 0.1, "before the first point the track plays at the first point's level");
+        check(level(L, 3.0) < 0.5 * full && level(L, 3.0) > 0.02 * full, "halfway down the slope it is quieter but not silent");
+        check(level(L, 4.2) < 0.02 * full, "at the bottom of the line it is silent");
+        check(level(L, 5.9) > 0.05 * full && level(L, 5.9) < 0.3 * full, "and it comes back up to the next point (half the fader's travel is 18 dB down)");
+        check(level(L, 7.5) < 0.05 * level(R, 7.5), "the pan line takes it to the right");
+        check(std::fabs(t.shared->gain.load() - 0.4f) < 0.01f && t.shared->send.load() == 0.0f, "the fader itself ends where the line ends; a line with no points leaves its control alone");
+        s.tempo = 60.0;                                                         // points are in beats: at half the tempo they come twice as late
+        e.publish(s.makeSnapshot(sr)); e.rewind();
+        run(e, L, R, 8 * 24000, 256);
+        check(level(L, 3.5) > 0.9 * full && level(L, 7.9) < 0.02 * full, "the line follows the tempo (1.75 s in is now before the slope; just under 4 s is its bottom)");
+    }
+
     {   // ---- the 16-bar cycle wraps cleanly, and a region at the very end plays up to the last sample ----
         Engine e; e.prepare(sr); e.setMetronome(false);
         Session s; s.tempo = 240.0;                                            // 12000 samples per beat, loop = 768000

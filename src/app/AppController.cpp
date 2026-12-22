@@ -151,6 +151,24 @@ AppController::AppController(bool startAudio, QObject* parent) : QObject(parent)
             compNow = std::min(comp && comp->enabled.load() ? (double) comp->takeReduction() : 0.0, compNow * 0.85);
             for (auto& tr : session.tracks) if (auto* lv = dynamic_cast<musicbrew::LevelInsert*>(tr.level.get())) lv->collect();
         }
+        if (++autoTicks >= 3)       // controls that follow a line: the faders and knobs on screen keep up, ten times a second
+        {
+            autoTicks = 0;
+            bool moved = false, knobs = false;
+            for (int i = 0; i < (int) session.tracks.size() && i < trackList.size(); ++i)
+            {
+                const auto& t = session.tracks[(size_t) i];
+                bool any = false;
+                for (const auto& l : t.automation) if (!l.points.empty()) { any = true; if (l.chain >= 0 && i == selected) knobs = true; }
+                if (!any) continue;
+                QVariantMap m = trackList[i].toMap();
+                const double g = t.shared->gain.load(), pn = t.shared->pan.load(), sd = t.shared->send.load();
+                if (m.value("volume").toDouble() != g || m.value("pan").toDouble() != pn || m.value("send").toDouble() != sd)
+                { m["volume"] = g; m["pan"] = pn; m["send"] = sd; trackList[i] = m; moved = true; }
+            }
+            if (moved) emit tracksChanged();
+            if (knobs && engine.isPlaying()) emit effectChanged();
+        }
         idlePlugins();
         emit tick();
     });
@@ -1398,10 +1416,13 @@ void AppController::setEffectEnabled(const QString& type, bool on)
     (*slot)->enabled.store(on); markChanged(); emit effectChanged();
 }
 
+static std::string autoIdOf(const QString& type, int knob);
+
 void AppController::setRackKnob(const QString& type, int knob, double value)
 {
-    remember(QStringLiteral("knob %1 %2 %3").arg(selected).arg(type).arg(knob));
     auto* t = effectTrack();
+    if (t && automated(*t, QString::fromStdString(autoIdOf(type, knob)))) return;
+    remember(QStringLiteral("knob %1 %2 %3").arg(selected).arg(type).arg(knob));
     auto* slot = t ? slotOf(*t, type) : nullptr;
     if (!slot || !*slot || type == QLatin1String("voxbrew")) return;
     (*slot)->setParam(knob, (float) value); markChanged(); emit effectChanged();
@@ -1630,10 +1651,216 @@ void AppController::loadEffectPreset(int index)
 
 // ---------------- mixer ----------------
 
+// ---- Automation ----------------------------------------------------------------------------------------------------
+// The effect knobs that can follow a line: the ones that are safe to turn from the audio thread and that
+// make sense to move during a song.
+namespace
+{
+struct AutoKnobs { const char* type; int chain; const musicbrew::EffectKnob* knobs; int count; const char* title; std::vector<const char*> symbols; };
+const std::vector<AutoKnobs>& autoKnobs()
+{
+    static const std::vector<AutoKnobs> list = {
+        { "tunebrew", 1, musicbrew::TuneInsert::kKnobs, musicbrew::TuneInsert::pCount, "TuneBrew", { "amount", "retune" } },
+        { "amp", 3, musicbrew::AmpInsert::kKnobs, musicbrew::AmpInsert::pCount, "AmpBrew", { "drive", "blend", "tone" } },
+        { "eq", 4, musicbrew::EqInsert::kKnobs, musicbrew::EqInsert::pCount, "EQ", { "lowCut", "low", "mid", "high", "deEss" } },
+        { "compressor", 5, musicbrew::CompInsert::kKnobs, musicbrew::CompInsert::pCount, "Compressor", { "squeeze" } },
+        { "spacebrew", 6, musicbrew::SpaceInsert::kKnobs, musicbrew::SpaceInsert::pCount, "SpaceBrew", { "mix", "echo", "repeats" } },
+    };
+    return list;
+}
+// Works out what a line's id means. False: there is no such control.
+bool autoTarget(const std::string& id, musicbrew::AutoLane& lane, QString* name = nullptr, QString* unit = nullptr)
+{
+    lane.id = id; lane.param = 0; lane.min = 0.0f; lane.max = 1.0f;
+    if (id == "volume") { lane.chain = musicbrew::AutoRT::kVolume; if (name) *name = QStringLiteral("Volume"); return true; }
+    if (id == "pan") { lane.chain = musicbrew::AutoRT::kPan; if (name) *name = QStringLiteral("Pan"); return true; }
+    if (id == "space") { lane.chain = musicbrew::AutoRT::kSend; if (name) *name = QStringLiteral("Space"); return true; }
+    const size_t colon = id.find(':');
+    if (colon == std::string::npos) return false;
+    for (const auto& fx : autoKnobs())
+        if (id.compare(0, colon, fx.type) == 0)
+            for (int i = 0; i < fx.count; ++i)
+                if (id.compare(colon + 1, std::string::npos, fx.knobs[i].symbol) == 0 && std::find_if(fx.symbols.begin(), fx.symbols.end(), [&](const char* sy) { return id.compare(colon + 1, std::string::npos, sy) == 0; }) != fx.symbols.end())
+                {
+                    lane.chain = fx.chain; lane.param = i; lane.min = fx.knobs[i].min; lane.max = fx.knobs[i].max;
+                    if (name) *name = QStringLiteral("%1: %2").arg(QString::fromLatin1(fx.title), QString::fromLatin1(fx.knobs[i].name));
+                    if (unit) *unit = QString::fromLatin1(fx.knobs[i].unit);
+                    return true;
+                }
+    return false;
+}
+const std::shared_ptr<musicbrew::Insert>& chainOf(const musicbrew::Track& t, int chain)
+{
+    static const std::shared_ptr<musicbrew::Insert> none;
+    return chain == 1 ? t.tune : chain == 3 ? t.amp : chain == 4 ? t.eq : chain == 5 ? t.comp : chain == 6 ? t.space : none;
+}
+// Where a control stands now, as 0..1 of its travel.
+double autoNow(const musicbrew::Track& t, const musicbrew::AutoLane& lane)
+{
+    if (lane.chain == musicbrew::AutoRT::kVolume) return t.shared->gain.load();
+    if (lane.chain == musicbrew::AutoRT::kPan) return (t.shared->pan.load() + 1.0) * 0.5;
+    if (lane.chain == musicbrew::AutoRT::kSend) return t.shared->send.load();
+    const auto& fx = chainOf(t, lane.chain);
+    return fx && lane.max > lane.min ? std::clamp((fx->param(lane.param) - lane.min) / (lane.max - lane.min), 0.0f, 1.0f) : 0.5;
+}
+musicbrew::AutoLane* laneOf(musicbrew::Track& t, const std::string& id)
+{
+    for (auto& l : t.automation) if (l.id == id) return &l;
+    return nullptr;
+}
+} // namespace
+
+// The id of the line an effect's knob would follow ("": that knob cannot be automated).
+static std::string autoIdOf(const QString& type, int knob)
+{
+    for (const auto& fx : autoKnobs())
+        if (type == QLatin1String(fx.type) && knob >= 0 && knob < fx.count)
+            for (const char* sy : fx.symbols) if (std::strcmp(sy, fx.knobs[knob].symbol) == 0) return std::string(fx.type) + ":" + sy;
+    return {};
+}
+
+QVariantList AppController::automationChoices(int track) const
+{
+    QVariantList out;
+    if (track < 0 || track >= (int) session.tracks.size()) return out;
+    const auto& t = session.tracks[(size_t) track];
+    auto add = [&](const std::string& id)
+    {
+        musicbrew::AutoLane lane; QString name;
+        if (!autoTarget(id, lane, &name)) return;
+        bool used = false;
+        for (const auto& l : t.automation) if (l.id == id && !l.points.empty()) used = true;
+        out.append(QVariantMap { { "id", QString::fromStdString(id) }, { "name", name }, { "used", used }, { "shown", t.autoShown == id } });
+    };
+    add("volume"); add("pan"); add("space");
+    for (const auto& fx : autoKnobs())
+        if (chainOf(t, fx.chain))
+            for (const char* sy : fx.symbols) add(std::string(fx.type) + ":" + sy);
+    return out;
+}
+
+QVariant AppController::autoMapOf(const musicbrew::Track& t) const
+{
+    if (t.autoShown.empty()) return {};
+    musicbrew::AutoLane lane; QString name;
+    if (!autoTarget(t.autoShown, lane, &name)) return {};
+    QVariantList points;
+    for (const auto& l : t.automation) if (l.id == t.autoShown) for (const auto& p : l.points) { points.append(p.beat); points.append((double) p.value); }
+    return QVariantMap { { "id", QString::fromStdString(t.autoShown) }, { "name", name }, { "points", points }, { "now", autoNow(t, lane) } };
+}
+
+// A change to a line alone: the clips are as they were, so only the engine and the track's own entry are told.
+void AppController::autoChanged(int track)
+{
+    markChanged();
+    engine.publish(session.makeSnapshot(engine.sampleRate()));
+    if (track >= 0 && track < trackList.size()) { QVariantMap m = trackList[track].toMap(); m["auto"] = autoMapOf(session.tracks[(size_t) track]); trackList[track] = m; }
+    emit tracksChanged();
+}
+
+// True when that control follows a line on the track (so it cannot be set by hand).
+bool AppController::automated(const musicbrew::Track& t, const QString& id, bool tell)
+{
+    for (const auto& l : t.automation)
+        if (!l.points.empty() && l.id == id.toStdString())
+        {
+            musicbrew::AutoLane lane; QString name;
+            autoTarget(l.id, lane, &name);
+            if (tell) say(QStringLiteral("%1 follows its automation line on “%2”. Move the line to change it, or clear the line.").arg(name, QString::fromStdString(t.name)));
+            return true;
+        }
+    return false;
+}
+
+void AppController::showAutomation(int track, const QString& id)
+{
+    if (track < 0 || track >= (int) session.tracks.size()) return;
+    auto& t = session.tracks[(size_t) track];
+    musicbrew::AutoLane lane;
+    t.autoShown = !id.isEmpty() && autoTarget(id.toStdString(), lane) ? id.toStdString() : std::string();
+    autoChanged(track);
+}
+
+int AppController::addAutoPoint(int track, double beat, double value)
+{
+    if (taking || exporting || track < 0 || track >= (int) session.tracks.size()) return -1;
+    auto& t = session.tracks[(size_t) track];
+    musicbrew::AutoLane fresh;
+    if (t.autoShown.empty() || !autoTarget(t.autoShown, fresh)) return -1;
+    remember();
+    auto* lane = laneOf(t, t.autoShown);
+    if (!lane) { t.automation.push_back(fresh); lane = &t.automation.back(); }
+    const musicbrew::AutoPoint p { std::max(0.0, beat), (float) std::clamp(value, 0.0, 1.0) };
+    const auto at = std::upper_bound(lane->points.begin(), lane->points.end(), p, [](const musicbrew::AutoPoint& a, const musicbrew::AutoPoint& b) { return a.beat < b.beat; });
+    const int index = (int) (at - lane->points.begin());
+    lane->points.insert(at, p);
+    autoChanged(track);
+    return index;
+}
+
+int AppController::moveAutoPoint(int track, int point, double beat, double value)
+{
+    if (taking || exporting || track < 0 || track >= (int) session.tracks.size()) return -1;
+    auto& t = session.tracks[(size_t) track];
+    auto* lane = laneOf(t, t.autoShown);
+    if (!lane || point < 0 || point >= (int) lane->points.size()) return -1;
+    remember(QStringLiteral("auto %1 %2 %3").arg(track).arg(QString::fromStdString(t.autoShown)).arg(point));
+    auto& pts = lane->points;
+    const double lo = point > 0 ? pts[(size_t) point - 1].beat : 0.0, hi = point + 1 < (int) pts.size() ? pts[(size_t) point + 1].beat : 1.0e9;
+    pts[(size_t) point] = { std::clamp(beat, lo, hi), (float) std::clamp(value, 0.0, 1.0) };
+    autoChanged(track);
+    return point;
+}
+
+void AppController::removeAutoPoint(int track, int point)
+{
+    if (taking || exporting || track < 0 || track >= (int) session.tracks.size()) return;
+    auto& t = session.tracks[(size_t) track];
+    auto* lane = laneOf(t, t.autoShown);
+    if (!lane || point < 0 || point >= (int) lane->points.size()) return;
+    remember();
+    lane->points.erase(lane->points.begin() + point);
+    autoChanged(track);
+}
+
+void AppController::clearAutomation(int track)
+{
+    if (taking || exporting || track < 0 || track >= (int) session.tracks.size()) return;
+    auto& t = session.tracks[(size_t) track];
+    auto* lane = laneOf(t, t.autoShown);
+    if (!lane || lane->points.empty()) return;
+    remember();
+    lane->points.clear();
+    autoChanged(track);
+}
+
+QString AppController::autoText(int track, double value) const
+{
+    if (track < 0 || track >= (int) session.tracks.size()) return {};
+    const auto& t = session.tracks[(size_t) track];
+    musicbrew::AutoLane lane; QString name, unit;
+    if (!autoTarget(t.autoShown, lane, &name, &unit)) return {};
+    value = std::clamp(value, 0.0, 1.0);
+    if (lane.chain == musicbrew::AutoRT::kVolume || lane.chain == musicbrew::AutoRT::kSend)
+    {
+        if (value < 0.004) return QStringLiteral("Off");
+        const double db = 20.0 * std::log10((double) musicbrew::TrackShared::faderToGain((float) value));
+        return QStringLiteral("%1%2 dB").arg(db >= 0.05 ? QStringLiteral("+") : QString()).arg(db, 0, 'f', 1);
+    }
+    if (lane.chain == musicbrew::AutoRT::kPan)
+    {
+        const int p = (int) std::lround((value * 2.0 - 1.0) * 100.0);
+        return p == 0 ? QStringLiteral("Centre") : QStringLiteral("%1 %2").arg(p < 0 ? QStringLiteral("L") : QStringLiteral("R")).arg(std::abs(p));
+    }
+    const double v = lane.min + value * (lane.max - lane.min);
+    return QStringLiteral("%1 %2").arg(v, 0, 'f', unit == QLatin1String("dB") ? 1 : 0).arg(unit).trimmed();
+}
+
 void AppController::setTrackValue(int index, const char* key, double v, std::atomic<float> musicbrew::TrackShared::* field, double lo)
 {
-    remember(QStringLiteral("%1 %2").arg(QLatin1String(key)).arg(index));
     if (index < 0 || index >= (int) session.tracks.size()) return;
+    if (automated(session.tracks[(size_t) index], QLatin1String(key) == QLatin1String("send") ? QStringLiteral("space") : QString::fromLatin1(key))) return;
+    remember(QStringLiteral("%1 %2").arg(QLatin1String(key)).arg(index));
     v = std::clamp(v, lo, 1.0);
     ((*session.tracks[(size_t) index].shared).*field).store((float) v);
     QVariantMap m = trackList[index].toMap(); m[QLatin1String(key)] = v; trackList[index] = m;
@@ -1867,7 +2094,7 @@ void AppController::sessionChanged()
                                        { "drive", (double) t.shared->drive.load() }, { "drummer", t.groove >= 0 }, { "instrument", QString::fromStdString(t.instrumentId) },
                                        { "effect", t.insert ? QString::fromLatin1(t.insert->type()) : QString() },
                                        { "effects", (QString::fromLatin1(t.level ? "LVL " : "") + QString::fromLatin1(t.tune ? "TUNE " : "") + QString::fromLatin1(t.insert ? "VOX " : "") + QString::fromLatin1(t.amp ? "AMP " : "") + QString::fromLatin1(t.eq ? "EQ " : "") + QString::fromLatin1(t.comp ? "COMP " : "") + QString::fromLatin1(t.space ? "SPACE " : "") + QString::fromLatin1(std::any_of(std::begin(t.plugins), std::end(t.plugins), [](const auto& p) { return p != nullptr; }) ? "PLUG" : "")).trimmed() },
-                                       { "kitName", t.kit ? QString::fromStdString(t.kit->name) : QString() }, { "kit", kit } });
+                                       { "kitName", t.kit ? QString::fromStdString(t.kit->name) : QString() }, { "kit", kit }, { "auto", autoMapOf(t) } });
         laneList.append(QVariant(regions));
     }
     if (selected >= (int) session.tracks.size()) { selected = (int) session.tracks.size() - 1; emit selectedTrackChanged(); emit drummerChanged(); }
@@ -2347,6 +2574,16 @@ bool AppController::saveTo(const QString& folder, bool recovery)
             for (int i = 0; i < (int) session.tracks.size(); ++i)
                 if (session.tracks[(size_t) i].shared == t.guide) { o["doubleOf"] = i; o["sync"] = t.sync; }
         if (const QJsonArray plugins = pluginsToJson(t.plugins); !plugins.isEmpty()) o["plugins"] = plugins;
+        QJsonArray lines;
+        for (const auto& l : t.automation)
+        {
+            if (l.points.empty()) continue;
+            QJsonArray points;
+            for (const auto& pt : l.points) points.append(QJsonArray { pt.beat, (double) pt.value });
+            lines.append(QJsonObject { { "control", QString::fromStdString(l.id) }, { "points", points } });
+        }
+        if (!lines.isEmpty()) o["automation"] = lines;
+        if (!t.autoShown.empty()) o["automationShown"] = QString::fromStdString(t.autoShown);
         tracks.append(o);
     }
     QJsonArray savedChoices;
@@ -2518,6 +2755,16 @@ void AppController::openSong(const QString& path)
             t.shared->gain.store((float) std::clamp(o.value("volume").toDouble(0.8), 0.0, 1.0));
             t.shared->mute.store(o.value("mute").toBool()); t.shared->solo.store(o.value("solo").toBool());
             t.shared->pan.store((float) std::clamp(o.value("pan").toDouble(0.0), -1.0, 1.0));
+            for (const auto& lv : o.value("automation").toArray())
+            {
+                musicbrew::AutoLane lane;
+                if (!autoTarget(lv.toObject().value("control").toString().toStdString(), lane)) continue;
+                for (const auto& pv : lv.toObject().value("points").toArray())
+                    if (pv.toArray().size() == 2) lane.points.push_back({ std::max(0.0, pv.toArray()[0].toDouble()), (float) std::clamp(pv.toArray()[1].toDouble(), 0.0, 1.0) });
+                std::stable_sort(lane.points.begin(), lane.points.end(), [](const musicbrew::AutoPoint& a, const musicbrew::AutoPoint& b) { return a.beat < b.beat; });
+                if (!lane.points.empty()) t.automation.push_back(std::move(lane));
+            }
+            { musicbrew::AutoLane lane; const std::string shown = o.value("automationShown").toString().toStdString(); if (autoTarget(shown, lane)) t.autoShown = shown; }
             t.shared->send.store((float) std::clamp(o.value("space").toDouble(0.0), 0.0, 1.0));
             t.shared->tape.store((float) std::clamp(o.value("tape").toDouble(0.0), 0.0, 1.0));
             t.shared->drive.store((float) std::clamp(o.value("drive").toDouble(0.0), 0.0, 1.0));
@@ -3307,10 +3554,11 @@ void AppController::removeTrack(int index)
     emit drummerChanged();
 }
 
+
 void AppController::setTrackVolume(int index, double v)
 {
+    if (index < 0 || index >= (int) session.tracks.size() || automated(session.tracks[(size_t) index], QStringLiteral("volume"))) return;
     remember(QStringLiteral("volume %1").arg(index));
-    if (index < 0 || index >= (int) session.tracks.size()) return;
     session.tracks[(size_t) index].shared->gain.store((float) std::clamp(v, 0.0, 1.0));
     QVariantMap m = trackList[index].toMap(); m["volume"] = std::clamp(v, 0.0, 1.0); trackList[index] = m;
     markChanged();
