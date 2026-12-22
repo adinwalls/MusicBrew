@@ -273,13 +273,13 @@ Window {
                     anchors { left: parent.left; leftMargin: 8; verticalCenter: parent.verticalCenter }
                     spacing: 4
                     Repeater {
-                        model: [{ t: "+ Drums", n: "Add a Drummer track" }, { t: "+ Audio", n: "Add an audio track to record onto" }, { t: "+ Keys", n: "Add an instrument track: piano, bass or pad" }, { t: "+ Suno", n: "Add stems downloaded from Suno" }]
+                        model: [{ t: "+ Drums", n: "Add a Drummer track" }, { t: "+ Audio", n: "Add an audio track to record onto" }, { t: "+ Instruments", n: "Add an instrument track: piano, bass, pad, or an instrument plugin" }, { t: "+ MIDI", n: "Add a MIDI file as instrument tracks" }, { t: "+ Suno", n: "Add stems downloaded from Suno" }]
                         Rectangle {
                             height: 20; width: addText.width + 10; radius: 5; color: "transparent"; border.width: 1; border.color: Theme.border
                             opacity: index === 0 && App.busy ? 0.5 : 1
                             Accessible.role: Accessible.Button; Accessible.name: modelData.n
                             Text { id: addText; anchors.centerIn: parent; text: modelData.t; color: Theme.text; font.family: Theme.uiFont; font.pixelSize: 10; font.bold: true }
-                            TapHandler { onTapped: index === 0 ? App.addDrummer(-1) : index === 1 ? App.addAudioTrack() : index === 2 ? App.addInstrument("piano") : App.suno.look() }
+                            TapHandler { onTapped: index === 0 ? App.addDrummer(-1) : index === 1 ? App.addAudioTrack() : index === 2 ? App.addInstrument("piano") : index === 3 ? App.chooseMidiFile() : App.suno.look() }
                         }
                     }
                 }

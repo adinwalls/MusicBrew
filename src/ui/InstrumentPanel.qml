@@ -1,4 +1,5 @@
-// The strip above the effects of an instrument track: which instrument it plays, and a keyboard to play it with the mouse or a finger.
+// The strip above the effects of an instrument track: which instrument it plays (one of our own, or an instrument
+// plugin added with + Add instrument), and a keyboard to play it with the mouse or a finger.
 // Keys played on a MIDI keyboard light up here too.
 import QtQuick
 import MusicBrew
@@ -19,7 +20,25 @@ Rectangle {
     Column {
         id: side
         x: 14; anchors.verticalCenter: parent.verticalCenter; spacing: 6
-        Segment { labels: App.instrumentNames; current: App.instrument; onPicked: (i) => App.instrument = i }
+        Row {
+            spacing: 6
+            Segment { labels: App.instrumentNames; current: App.instrument; onPicked: (i) => App.instrument = i }
+            // An instrument plugin plays the track: its name opens its window (or its knobs); Change picks another.
+            readonly property string plugin: App.instrumentPlugin
+            PillButton {
+                visible: parent.plugin !== ""
+                anchors.verticalCenter: parent.verticalCenter
+                text: (parent.plugin.length > 18 ? parent.plugin.substring(0, 17) + "…" : parent.plugin) + " ▸"
+                Accessible.name: "Open " + parent.plugin
+                onClicked: App.showPlugin(2, 0)
+            }
+            PillButton {
+                anchors.verticalCenter: parent.verticalCenter
+                text: parent.plugin !== "" ? "Change" : "+ Add instrument"
+                Accessible.name: parent.plugin !== "" ? "Choose another instrument plugin" : "Add an instrument plugin to play this track"
+                onClicked: App.chooseInstrument()
+            }
+        }
         Row {
             spacing: 6
             PillButton { text: "◀ Lower"; enabled: root.lowest > 12; opacity: enabled ? 1 : 0.5; onClicked: root.shift -= 1 }

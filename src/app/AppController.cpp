@@ -10,8 +10,10 @@
 #include "AppController.hpp"
 #include "Updater.hpp"
 #include "../engine/Suno.hpp"
+#include "../engine/MidiFile.hpp"
 #include <array>
 #include <QDateTime>
+#include <QLocale>
 #include <QDir>
 #include <sndfile.h>
 #include <QFile>
@@ -378,6 +380,17 @@ const std::shared_ptr<musicbrew::Insert>* AppController::pluginSlots(int target)
     return session.tracks[(size_t) selected].plugins;
 }
 
+std::shared_ptr<musicbrew::Insert> AppController::pluginAt(int target, int slot) const
+{
+    if (target == 2)
+    {
+        const auto* t = instrumentTrack();
+        return t && slot == 0 ? std::dynamic_pointer_cast<musicbrew::Insert>(t->player) : nullptr;
+    }
+    const auto* held = pluginSlots(target);
+    return held && slot >= 0 && slot < kPlugins ? held[slot] : nullptr;
+}
+
 QVariantList AppController::pluginList(int target) const
 {
     QVariantList out;
@@ -397,8 +410,22 @@ void AppController::choosePlugin(int target)
     QVariantList list;
     for (const auto& p : musicbrew::Lv2Insert::available())       // the first call looks through the computer's plugin folders
         list.append(QVariantMap { { "uri", QString::fromStdString(p.uri) }, { "name", QString::fromStdString(p.name) }, { "maker", QString::fromStdString(p.maker) } });
-    sheet = { { "mode", QStringLiteral("choose") }, { "target", target }, { "list", list },
-              { "onto", target == 1 ? QStringLiteral("the master") : QStringLiteral("“%1”").arg(QString::fromStdString(session.tracks[(size_t) selected].name)) } };
+    const QString onto = target == 1 ? QStringLiteral("the master") : QStringLiteral("“%1”").arg(QString::fromStdString(session.tracks[(size_t) selected].name));
+    sheet = { { "mode", QStringLiteral("choose") }, { "target", target }, { "list", list }, { "title", QStringLiteral("Add a plugin to ") + onto }, { "hint", QStringLiteral("Type to find a plugin") },
+              { "empty", QStringLiteral("No LV2 effect plugins were found on this computer. Install one (they live in ~/.lv2 or /usr/lib/lv2) and open this list again.") } };
+    emit pluginsChanged();
+}
+
+void AppController::chooseInstrument()
+{
+    const auto* t = instrumentTrack();
+    if (!t) { say(QStringLiteral("Select an instrument track first (+ Instruments makes one).")); return; }
+    QVariantList list;
+    for (const auto& p : musicbrew::Lv2Insert::available(true))
+        list.append(QVariantMap { { "uri", QString::fromStdString(p.uri) }, { "name", QString::fromStdString(p.name) }, { "maker", QString::fromStdString(p.maker) } });
+    sheet = { { "mode", QStringLiteral("choose") }, { "target", 2 }, { "list", list }, { "hint", QStringLiteral("Type to find an instrument") },
+              { "title", QStringLiteral("Choose an instrument for “%1”").arg(QString::fromStdString(t->name)) },
+              { "empty", QStringLiteral("No LV2 instrument plugins were found on this computer. Install one (they live in ~/.lv2 or /usr/lib/lv2), then open this list again.") } };
     emit pluginsChanged();
 }
 
@@ -411,6 +438,8 @@ void AppController::closePluginSheet()
 
 void AppController::addPlugin(int target, const QString& uri)
 {
+    if (target == 2) { setInstrumentPlugin(uri); return; }
+    if (target == 3) { sheet.clear(); emit pluginsChanged(); importMidi(uri); return; }
     auto* held = pluginSlots(target);
     if (!held || taking || exporting) return;
     int at = 0;
@@ -429,6 +458,7 @@ void AppController::addPlugin(int target, const QString& uri)
 
 void AppController::removePlugin(int target, int slot)
 {
+    if (target == 2) { if (pluginAt(2, slot)) setInstrument(0); return; }       // the track goes back to the piano
     auto* held = pluginSlots(target);
     if (!held || slot < 0 || slot >= kPlugins || !held[slot] || taking || exporting) return;
     remember();
@@ -449,8 +479,8 @@ void AppController::setPluginEnabled(int target, int slot, bool on)
 
 void AppController::showPlugin(int target, int slot)
 {
-    auto* held = pluginSlots(target);
-    auto* p = held && slot >= 0 && slot < kPlugins ? asPlugin(held[slot]) : nullptr;
+    const std::shared_ptr<musicbrew::Insert> held = pluginAt(target, slot);
+    auto* p = asPlugin(held);
     if (!p) return;
     const QString name = QString::fromStdString(p->info().name);
     if (p->info().hasWindow)
@@ -459,7 +489,7 @@ void AppController::showPlugin(int target, int slot)
         const QString onto = target == 1 ? QStringLiteral("master") : QString::fromStdString(session.tracks[(size_t) selected].name);
         if (p->openWindow(QStringLiteral("%1 on %2 - MusicBrew").arg(name, onto).toStdString(), error))
         {
-            if (std::find(shownPlugins.begin(), shownPlugins.end(), held[slot]) == shownPlugins.end()) shownPlugins.push_back(held[slot]);
+            if (std::find(shownPlugins.begin(), shownPlugins.end(), held) == shownPlugins.end()) shownPlugins.push_back(held);
             markChanged();      // what is changed in the plugin's own window is saved with the song
             emit pluginsChanged();
             return;
@@ -479,9 +509,7 @@ QVariantList AppController::pluginValues() const
 {
     QVariantList out;
     if (sheet.value("mode").toString() != QLatin1String("knobs")) return out;
-    const auto* held = pluginSlots(sheet.value("target").toInt());
-    const int slot = sheet.value("slot").toInt();
-    if (auto* p = held && slot >= 0 && slot < kPlugins ? asPlugin(held[slot]) : nullptr)
+    if (auto* p = asPlugin(pluginAt(sheet.value("target").toInt(), sheet.value("slot").toInt())))
         for (int i = 0; i < (int) p->knobs().size(); ++i) out.append((double) p->param(i));
     return out;
 }
@@ -489,9 +517,8 @@ QVariantList AppController::pluginValues() const
 void AppController::setPluginKnob(int knob, double value)
 {
     if (sheet.value("mode").toString() != QLatin1String("knobs")) return;
-    auto* held = pluginSlots(sheet.value("target").toInt());
-    const int slot = sheet.value("slot").toInt();
-    auto* p = held && slot >= 0 && slot < kPlugins ? asPlugin(held[slot]) : nullptr;
+    const auto held = pluginAt(sheet.value("target").toInt(), sheet.value("slot").toInt());
+    auto* p = asPlugin(held);
     if (!p || knob < 0 || knob >= (int) p->knobs().size()) return;
     const auto& k = p->knobs()[(size_t) knob];
     p->setParam(knob, (float) std::clamp(k.whole || k.toggle ? std::round(value) : value, (double) k.min, (double) k.max));
@@ -508,7 +535,9 @@ void AppController::idlePlugins()
     {
         auto* p = static_cast<musicbrew::Lv2Insert*>(shownPlugins[i].get());
         bool inSong = std::find(std::begin(session.masterPlugins), std::end(session.masterPlugins), shownPlugins[i]) != std::end(session.masterPlugins);
-        for (const auto& t : session.tracks) inSong = inSong || std::find(std::begin(t.plugins), std::end(t.plugins), shownPlugins[i]) != std::end(t.plugins);
+        for (const auto& t : session.tracks)
+            inSong = inSong || std::find(std::begin(t.plugins), std::end(t.plugins), shownPlugins[i]) != std::end(t.plugins)
+                            || (t.player && dynamic_cast<musicbrew::Insert*>(t.player.get()) == shownPlugins[i].get());
         if (inSong) p->idle(); else p->closeWindow();
         if (!p->windowOpen()) { shownPlugins.erase(shownPlugins.begin() + (long) i); changed = true; }
     }
@@ -2141,8 +2170,20 @@ bool AppController::addFile(const QString& path, const QString& kind, double sta
     return true;
 }
 
-void AppController::addAudioFiles(const QList<QUrl>& files)
+static bool isMidiFile(const QString& path)
 {
+    const QString ext = QFileInfo(path).suffix().toLower();
+    return ext == QLatin1String("mid") || ext == QLatin1String("midi") || ext == QLatin1String("smf") || ext == QLatin1String("kar");
+}
+
+void AppController::addAudioFiles(const QList<QUrl>& dropped)
+{
+    // MIDI files become instrument tracks; everything else is audio.
+    QList<QUrl> files;
+    for (const QUrl& u : dropped)
+        if (u.isLocalFile() && isMidiFile(u.toLocalFile())) importMidi(u.toLocalFile());
+        else files << u;
+    if (files.isEmpty()) return;
     // A Suno zip, or stems from Suno, go in as one song: named, coloured together and tempo-matched.
     QStringList local;
     for (const QUrl& u : files) if (u.isLocalFile()) local << u.toLocalFile();
@@ -2157,6 +2198,106 @@ void AppController::addAudioFiles(const QList<QUrl>& files)
     // The first long file dropped on an empty song sets the song's tempo and grid.
     if ((int) session.tracks.size() == added && !session.tracks[0].regions.empty()
         && session.tracks[0].regions[0].clip->frames() > (long) (30.0 * engine.sampleRate())) matchTempo(0);
+}
+
+// ---------------- MIDI files ----------------
+
+void AppController::chooseMidiFile()
+{
+    // The places a downloaded or exported MIDI file usually ends up, looked through a few folders deep.
+    struct Found { QString path; QDateTime when; QString where; };
+    std::vector<Found> found;
+    const QString home = QDir::homePath();
+    const QStandardPaths::StandardLocation places[] = { QStandardPaths::DownloadLocation, QStandardPaths::MusicLocation, QStandardPaths::DesktopLocation, QStandardPaths::DocumentsLocation };
+    QStringList seen;
+    for (auto place : places)
+    {
+        const QString root = QStandardPaths::writableLocation(place);
+        if (root.isEmpty() || root == home || seen.contains(root) || !QDir(root).exists()) continue;
+        seen << root;
+        std::function<void(const QString&, int)> look = [&](const QString& dir, int depth) {
+            const QFileInfoList entries = QDir(dir).entryInfoList(QDir::Files | QDir::Dirs | QDir::NoDotAndDotDot | QDir::Readable, QDir::Name);
+            for (const QFileInfo& f : entries)
+            {
+                if (found.size() >= 500) return;
+                if (f.isDir()) { if (depth < 3 && !f.fileName().startsWith(QLatin1Char('.')) && !f.fileName().endsWith(QLatin1String(".musicbrew"))) look(f.filePath(), depth + 1); }
+                else if (isMidiFile(f.filePath())) found.push_back({ f.filePath(), f.lastModified(), QDir(home).relativeFilePath(f.path()) });
+            }
+        };
+        look(root, 0);
+    }
+    std::sort(found.begin(), found.end(), [](const Found& a, const Found& b) { return a.when > b.when; });
+    QVariantList list;
+    for (const auto& f : found)
+        list.append(QVariantMap { { "uri", f.path }, { "name", QFileInfo(f.path).completeBaseName() }, { "maker", f.where + QStringLiteral(" · ") + QLocale().toString(f.when.date(), QLocale::ShortFormat) } });
+    sheet = { { "mode", QStringLiteral("choose") }, { "target", 3 }, { "list", list }, { "title", QStringLiteral("Add a MIDI file") }, { "hint", QStringLiteral("Type to find a MIDI file") },
+              { "empty", QStringLiteral("No MIDI files (.mid) were found in Downloads, Music, Desktop or Documents. You can also drag one onto the window from the Files app.") } };
+    emit pluginsChanged();
+}
+
+bool AppController::importMidi(const QString& path)
+{
+    if (taking || exporting) { say(QStringLiteral("Stop recording or exporting first, then add the MIDI file again.")); return false; }
+    musicbrew::MidiSong midi;
+    std::string error;
+    const QString title = QFileInfo(path).completeBaseName();
+    if (!musicbrew::readMidiFile(path.toStdString(), midi, error)) { say(QStringLiteral("Could not add “%1”: %2").arg(title, QString::fromStdString(error))); return false; }
+    const int room = 32 - (int) session.tracks.size();
+    if (room <= 0) { say(QStringLiteral("A song holds 32 tracks. Remove one to make room for the MIDI file.")); return false; }
+    std::vector<std::shared_ptr<const musicbrew::Instrument>> sounds;     // loaded first, so a failure changes nothing
+    for (const auto& part : midi.parts) sounds.push_back(instrumentFor(QLatin1String(part.sound())));
+    if (std::none_of(sounds.begin(), sounds.end(), [](const auto& x) { return x != nullptr; })) return false;   // instrumentFor has said why
+
+    setPlaying(false);
+    remember();
+    const bool empty = session.tracks.empty();
+    double start = session.gridOffset;          // bar 1 of the file lands on the song's first bar line...
+    if (empty)
+    {
+        if (midi.tempo > 0.0) { session.tempo = std::clamp(std::round(midi.tempo * 100.0) / 100.0, 40.0, 240.0); emit tempoChanged(); }
+    }
+    else                                        // ...or, in a song with tracks already, on the bar the playhead is in
+    {
+        const double g = session.gridOffset, at = std::max(0.0, engine.positionBeats());
+        start = at <= g ? g : g + std::floor((at - g) / 4.0 + 1e-6) * 4.0;
+    }
+    const std::string group = "midi:" + std::to_string(QDateTime::currentMSecsSinceEpoch());
+    std::map<std::string, int> used;
+    for (const auto& t : session.tracks) ++used[t.name];
+    QStringList names;
+    bool drums = false;
+    const int firstNew = (int) session.tracks.size();
+    int left = 0;
+    for (size_t i = 0; i < midi.parts.size(); ++i)
+    {
+        const auto& part = midi.parts[i];
+        if ((int) names.size() >= room) { ++left; continue; }
+        const auto& sound = sounds[i];
+        if (!sound) continue;
+        musicbrew::Track t;
+        const int n = ++used[part.name];
+        t.name = n > 1 ? part.name + " " + std::to_string(n) : part.name;
+        t.kind = "instrument"; t.group = group;
+        t.instrument = sound; t.instrumentId = part.sound(); t.synth = std::make_shared<musicbrew::InstrumentShared>();
+        t.shared->send.store(t.instrumentId == "bass" || part.drums() ? 0.0f : 0.3f);
+        musicbrew::NoteRegion r;
+        r.name = t.name; r.startBeat = start; r.lengthBeats = part.lengthBeats; r.notes = part.notes;
+        t.noteRegions.push_back(std::move(r));
+        drums = drums || part.drums();
+        names << QString::fromStdString(t.name);
+        session.tracks.push_back(std::move(t));
+    }
+    sessionChanged();
+    setSelectedTrack(firstNew);
+    QString note = names.size() == 1 ? QStringLiteral("Added “%1” as an instrument track.").arg(title)
+                                     : QStringLiteral("Added “%1” as %2 instrument tracks: %3.").arg(title).arg(names.size()).arg(names.join(QStringLiteral(", ")));
+    if (empty && midi.tempo > 0.0) note += QStringLiteral(" The song is now at %1 BPM, the file's tempo.").arg(session.tempo, 0, 'f', session.tempo == std::round(session.tempo) ? 0 : 2);
+    if (midi.tempoChanges) note += QStringLiteral(" The file changes tempo later on; the song keeps one tempo, so the notes stay on their beats.");
+    if (drums) note += QStringLiteral(" The drum part plays on the piano until you choose a drum instrument for it with + Add instrument.");
+    if (left > 0) note += QStringLiteral(" %1 more part%2 did not fit: a song holds 32 tracks.").arg(left).arg(left == 1 ? QString() : QStringLiteral("s"));
+    note += QStringLiteral(" Ctrl+Z takes it out again.");
+    say(note);
+    return true;
 }
 
 void AppController::addSunoStems(const QStringList& files, const QString& title)
@@ -2706,7 +2847,10 @@ bool AppController::saveTo(const QString& folder, bool recovery)
                 for (const auto& n : r.notes) notes.append(QJsonArray { n.beat, n.length, n.pitch, (double) n.velocity });
                 clips.append(QJsonObject { { "name", QString::fromStdString(r.name) }, { "startBeat", r.startBeat }, { "lengthBeats", r.lengthBeats }, { "notes", notes } });
             }
-            o["instrument"] = QJsonObject { { "sound", QString::fromStdString(t.instrumentId) }, { "clips", clips } };
+            QJsonObject in { { "sound", QString::fromStdString(t.instrumentId) }, { "clips", clips } };
+            if (auto* p = dynamic_cast<musicbrew::Lv2Insert*>(t.player.get()))
+                in["plugin"] = QJsonObject { { "uri", QString::fromStdString(p->info().uri) }, { "name", QString::fromStdString(p->info().name) }, { "state", QString::fromStdString(p->saveState()) } };
+            o["instrument"] = in;
         }
         if (t.groove >= 0 && library && t.drums)
         {
@@ -2982,8 +3126,25 @@ void AppController::openSong(const QString& path)
             if (o.contains("instrument"))
             {
                 const QJsonObject in = o.value("instrument").toObject();
-                const QString sound = in.value("sound").toString(QStringLiteral("piano"));
-                t.instrument = instrumentFor(sound);
+                QString sound = in.value("sound").toString(QStringLiteral("piano"));
+                if (sound == QLatin1String("plugin"))
+                {
+                    // An instrument plugin, set as it was. If this computer does not have it, the notes play on the piano.
+                    const QJsonObject pl = in.value("plugin").toObject();
+                    std::string error;
+                    if (auto p = musicbrew::Lv2Insert::create(pl.value("uri").toString().toStdString(), engine.sampleRate(), error, true))
+                    {
+                        if (const QString state = pl.value("state").toString(); !state.isEmpty()) p->loadState(state.toStdString());
+                        t.player = p;
+                        t.instrument = musicbrew::Instrument::makeExternal(p->info().name);
+                    }
+                    else
+                    {
+                        problems << QStringLiteral("the instrument plugin “%1” on “%2” (it plays on the piano until it is installed)").arg(pl.value("name").toString(pl.value("uri").toString()), QString::fromStdString(t.name));
+                        sound = QStringLiteral("piano");
+                    }
+                }
+                if (!t.player) t.instrument = instrumentFor(sound);
                 if (!t.instrument) { problems << QStringLiteral("the instrument of “%1”").arg(QString::fromStdString(t.name)); continue; }
                 t.kind = "instrument"; t.instrumentId = sound.toStdString(); t.synth = std::make_shared<musicbrew::InstrumentShared>();
                 for (const auto& cv : in.value("clips").toArray())
@@ -3472,6 +3633,7 @@ musicbrew::Track* AppController::instrumentTrack()
 int AppController::instrument() const
 {
     const auto* t = instrumentTrack();
+    if (t && t->player) return -1;
     for (int i = 0; t && i < kInstrumentCount; ++i) if (t->instrumentId == kInstrumentIds[i]) return i;
     return -1;
 }
@@ -3495,6 +3657,19 @@ void AppController::addInstrument(const QString& id)
                                  : QStringLiteral("%1 added. Play it from your keyboard; R records what you play.").arg(QLatin1String(kInstrumentNames[which])));
 }
 
+// The track's name, and its clips' names, follow a change of sound, unless they were changed by hand.
+static void renameForSound(musicbrew::Track& t, const std::string& to)
+{
+    const std::string was = t.instrument ? t.instrument->name : std::string();
+    auto follows = [&](const std::string& name) {
+        if (!was.empty() && name == was) return true;
+        for (const char* n : kInstrumentNames) if (name == n) return true;
+        return false;
+    };
+    if (follows(t.name)) t.name = to;
+    for (auto& r : t.noteRegions) if (follows(r.name)) r.name = to;
+}
+
 void AppController::setInstrument(int index)
 {
     auto* t = instrumentTrack();
@@ -3502,10 +3677,39 @@ void AppController::setInstrument(int index)
     auto sound = instrumentFor(QLatin1String(kInstrumentIds[index]));
     if (!sound) return;
     remember();
-    for (const char* n : kInstrumentNames) if (t->name == n) { t->name = kInstrumentNames[index]; break; }      // the name follows, unless it was changed by hand
-    for (auto& r : t->noteRegions) for (const char* n : kInstrumentNames) if (r.name == n) { r.name = kInstrumentNames[index]; break; }
+    renameForSound(*t, kInstrumentNames[index]);
     t->instrument = sound; t->instrumentId = kInstrumentIds[index];
+    t->player.reset();               // a plugin that played it is let go (Undo brings it back); its window closes by itself
     sessionChanged();
+}
+
+QString AppController::instrumentPlugin() const
+{
+    const auto* t = instrumentTrack();
+    return t && t->player && t->instrument ? QString::fromStdString(t->instrument->name) : QString();
+}
+
+// The selected instrument track is played by a plugin from now on: its notes stay, and what it sounds like is the plugin's.
+void AppController::setInstrumentPlugin(const QString& uri)
+{
+    auto* t = instrumentTrack();
+    if (!t || taking || exporting) return;
+    std::string error;
+    QGuiApplication::setOverrideCursor(Qt::WaitCursor);
+    auto p = musicbrew::Lv2Insert::create(uri.toStdString(), engine.sampleRate(), error, true);
+    QGuiApplication::restoreOverrideCursor();
+    if (!p) { say(QString::fromStdString(error)); return; }
+    const std::string name = p->info().name;
+    remember();
+    renameForSound(*t, name);
+    t->instrument = musicbrew::Instrument::makeExternal(name);
+    t->instrumentId = "plugin";
+    t->player = p;
+    t->shared->send.store(0.0f);     // a plugin brings its own sound, reverb often included
+    sheet.clear();
+    sessionChanged();
+    say(QStringLiteral("%1 now plays “%2”. Play it from the keys below or your MIDI keyboard; Piano, Bass or Pad switch back.").arg(QString::fromStdString(name), QString::fromStdString(t->name)));
+    showPlugin(2, 0);
 }
 
 QString AppController::midiStatus() const

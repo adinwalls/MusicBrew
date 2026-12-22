@@ -55,9 +55,18 @@ std::shared_ptr<const Instrument> Instrument::makePad()
     return inst;
 }
 
+std::shared_ptr<const Instrument> Instrument::makeExternal(const std::string& name)
+{
+    auto inst = std::make_shared<Instrument>();
+    inst->id = nextInstrumentId++;
+    inst->name = name; inst->external = true;
+    return inst;
+}
+
 void InstrumentShared::noteOn(const Instrument& inst, int note, float velocity, int delay, int64_t length, bool live) noexcept
 {
     if (instrumentId != inst.id) { silence(); instrumentId = inst.id; }      // the old instrument's samples may be gone
+    if (inst.external || (!inst.pad && inst.zones.empty())) return;       // nothing here to play: a plugin makes this sound
     note = std::clamp(note, 0, 127); velocity = std::clamp(velocity, 0.0f, 1.0f);
     // The same key again: the note already sounding dies away quickly under the new one, as a real string would.
     for (auto& v : voices) if (v.on && v.note == note && !v.releasing) { v.releasing = true; v.left = -1; v.pedalHeld = false; }
@@ -127,9 +136,69 @@ static inline float saw(double phase, double dt) noexcept
     return (float) x;
 }
 
+int InstrumentShared::midiFor(const std::vector<NoteRT>& notes, int64_t pos, int n, bool running, PluginInstrument::Event* out, int max) noexcept
+{
+    int count = 0;
+    auto add = [&](uint32_t frame, uint8_t a, uint8_t b, uint8_t c) {
+        if (count < max) { out[count].frame = frame; out[count].bytes[0] = a; out[count].bytes[1] = b; out[count].bytes[2] = c; ++count; }
+    };
+    // Stopped, moved, or silenced: the written notes still sounding are let go at once.
+    if (!running || pos != expect || letGoAll)
+    {
+        for (int i = 0; i < heldCount; ++i) add(0, 0x80, held[i].note, 0);
+        heldCount = 0;
+    }
+    if (letGoAll)                  // and every note the plugin may still be holding, the pedal too
+    {
+        add(0, 0xB0, 64, 0); add(0, 0xB0, 123, 0);
+        pedal = false; letGoAll = false;
+    }
+    expect = running ? pos + n : -1;
+
+    // What the keyboard sent, in the order it was played.
+    uint32_t r = readAt.load(std::memory_order_relaxed);
+    const uint32_t w = writeAt.load(std::memory_order_acquire);
+    for (; r != w; ++r)
+    {
+        const int note = queue[r % kQueue] >> 8, velocity = queue[r % kQueue] & 0xff;
+        if (note == 255) { pedal = velocity > 0; add(0, 0xB0, 64, pedal ? 127 : 0); }
+        else if (note < 128) add(0, velocity > 0 ? 0x90 : 0x80, (uint8_t) note, (uint8_t) std::min(velocity, 127));
+    }
+    readAt.store(r, std::memory_order_release);
+    if (!running) return count;
+
+    // The written notes. Before each new note, those that end by then are let go (the same key too, so it can sound again).
+    const int64_t blockEnd = pos + n;
+    auto letGoUntil = [&](int64_t until, int onlyNote) {
+        // In order of when they end, so the events stay in time order.
+        for (;;)
+        {
+            int pick = -1;
+            for (int i = 0; i < heldCount; ++i)
+                if ((held[i].end <= until || held[i].note == onlyNote) && (pick < 0 || held[i].end < held[pick].end)) pick = i;
+            if (pick < 0) return;
+            const int64_t at = std::clamp<int64_t>(held[pick].end, pos, until);
+            add((uint32_t) (at - pos), 0x80, held[pick].note, 0);
+            held[pick] = held[--heldCount];
+        }
+    };
+    auto it = std::lower_bound(notes.begin(), notes.end(), pos, [](const NoteRT& h, int64_t p) { return h.start < p; });
+    for (; it != notes.end() && it->start < blockEnd; ++it)
+    {
+        letGoUntil(it->start, it->note);
+        if (heldCount >= kHeld) continue;            // far too many at once: this one is not played
+        const uint8_t velocity = (uint8_t) std::clamp((int) std::lround(it->velocity * 127.0f), 1, 127);
+        add((uint32_t) (it->start - pos), 0x90, it->note, velocity);
+        held[heldCount++] = { it->start + std::max<int64_t>(1, it->length), it->note };
+    }
+    letGoUntil(blockEnd - 1, -1);
+    return count;
+}
+
 void InstrumentShared::render(const Instrument& inst, float* left, float* right, int n, double sampleRate) noexcept
 {
     if (instrumentId != inst.id) { silence(); instrumentId = inst.id; }      // the old instrument's samples may be gone
+    if (inst.external || (!inst.pad && inst.zones.empty())) return;
     const float releaseK = (float) std::exp(-1.0 / (std::max(0.01, inst.release) * 0.35 * sampleRate));    // dies away over about `release` seconds
     float pk = 0.0f;
     for (auto& v : voices)
