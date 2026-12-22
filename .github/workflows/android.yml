@@ -1,0 +1,144 @@
+# Builds MusicBrew for Android (android/ in this repository) as a signed .apk.
+#  - Change the number in android/VERSION on main: builds, signs and publishes a test release tagged android-v<number>,
+#    marked as a pre-release so the Pop!_OS downloads and the Pop!_OS updater never see it. The Android app's own
+#    updater finds it (src/app/Updater.cpp). A number that was already released does nothing more.
+#  - A pull request that touches the Android build: builds it and signs it with a throwaway key, to show it works.
+#    Nothing is published, and that .apk can't update a real install.
+#  - "Run workflow" by hand: the same check, on the branch you pick.
+# Publishing needs the ANDROID_KEYSTORE and ANDROID_KEYSTORE_PASSWORD secrets (android/README.md). Without them it stops
+# rather than publish an .apk signed with any other key: Android only updates an app with the key it was installed with.
+name: Android
+
+on:
+  push:
+    branches: [main]
+    paths: [android/VERSION]
+  pull_request:
+    paths: [android/**, src/app/Updater.cpp, src/app/Updater.hpp, .github/workflows/android.yml]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+env:
+  QT_VERSION: '6.8.3'
+
+jobs:
+  apk:
+    name: Android .apk
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4      # the placeholder app needs none of the engines, so no linked repositories yet
+
+      - name: Work out the version
+        id: version
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          v="$(tr -d '[:space:]' < android/VERSION)"
+          if ! [[ "$v" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then echo "android/VERSION must look like 0.0.1 (got $v)"; exit 1; fi
+          tag=""
+          if [[ "$GITHUB_EVENT_NAME" == push && "$GITHUB_REF" == refs/heads/main ]]; then
+            tag="android-v$v"
+            if gh release view "$tag" --repo "$GITHUB_REPOSITORY" > /dev/null 2>&1; then echo "$tag is already released; building without publishing."; tag=""; fi
+          fi
+          echo "version=$v" >> "$GITHUB_OUTPUT"; echo "tag=$tag" >> "$GITHUB_OUTPUT"
+
+      - name: Check a real key is there before building a release
+        if: steps.version.outputs.tag != ''
+        env:
+          ANDROID_KEYSTORE: ${{ secrets.ANDROID_KEYSTORE }}
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+        run: |
+          if [ -z "$ANDROID_KEYSTORE" ] || [ -z "$ANDROID_KEYSTORE_PASSWORD" ]; then
+            echo "::error::The signing key is not set up (android/README.md, 'One-time setup'). Nothing was published."
+            exit 1
+          fi
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Install Qt for Android
+        uses: jurplel/install-qt-action@v4
+        with:
+          version: ${{ env.QT_VERSION }}
+          host: all_os          # Qt 6.7 and newer keep Android under all_os
+          target: android
+          arch: android_arm64_v8a
+          cache: true
+
+      - name: Build
+        shell: bash
+        run: |
+          # GitHub's machines come with the Android SDK and NDK. Qt 6.8 is made with NDK r26b; use it where it is there.
+          ndk="$ANDROID_SDK_ROOT/ndk/26.1.10909125"
+          if [ ! -d "$ndk" ]; then
+            # yes stops with a broken pipe once sdkmanager has its answers, which is not an error.
+            (yes || true) | "$ANDROID_SDK_ROOT/cmdline-tools/latest/bin/sdkmanager" "ndk;26.1.10909125" > /dev/null
+            test -d "$ndk" || { echo "NDK r26b could not be installed."; exit 1; }
+          fi
+          "$QT_ROOT_DIR/bin/qt-cmake" -S android -B build -G Ninja -DCMAKE_BUILD_TYPE=Release \
+            -DANDROID_SDK_ROOT="$ANDROID_SDK_ROOT" -DANDROID_NDK_ROOT="$ndk"
+          cmake --build build --target apk
+          find build -name '*.apk'
+
+      - name: Sign
+        shell: bash
+        env:
+          ANDROID_KEYSTORE: ${{ secrets.ANDROID_KEYSTORE }}
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          TAG: ${{ steps.version.outputs.tag }}
+        run: |
+          tools="$(ls -d "$ANDROID_SDK_ROOT"/build-tools/* | sort -V | tail -1)"
+          unsigned="$(find build -name '*release*.apk' | head -1)"
+          if [ -z "$unsigned" ]; then echo "No release .apk was built."; exit 1; fi
+          if [ -n "$TAG" ]; then
+            echo "$ANDROID_KEYSTORE" | base64 -d > "$RUNNER_TEMP/release.jks"
+            pass="$ANDROID_KEYSTORE_PASSWORD"
+          else
+            # A throwaway key for checking the build. Its .apk can't update a copy installed from a release.
+            pass="throwaway-$RANDOM$RANDOM"
+            keytool -genkeypair -keystore "$RUNNER_TEMP/release.jks" -storetype PKCS12 -alias musicbrew -keyalg RSA -keysize 2048 \
+              -validity 1 -dname "CN=MusicBrew check build" -storepass "$pass" -keypass "$pass" > /dev/null
+          fi
+          export MB_KS_PASS="$pass"     # apksigner reads it from here, so it never shows on a command line
+          name="musicbrew_${{ steps.version.outputs.version }}_android-arm64.apk"
+          "$tools/zipalign" -f -p 4 "$unsigned" "$RUNNER_TEMP/aligned.apk"
+          "$tools/apksigner" sign --ks "$RUNNER_TEMP/release.jks" --ks-key-alias musicbrew --ks-pass env:MB_KS_PASS \
+            --out "$name" "$RUNNER_TEMP/aligned.apk"
+          "$tools/apksigner" verify --print-certs "$name"
+          # The app's identity and number, which must never change by accident: Android treats another name as another app.
+          badging="$("$tools/aapt2" dump badging "$name" | head -1)"; echo "$badging"
+          echo "$badging" | grep -q "name='org.musicbrew.app'" || { echo "::error::The app is not named org.musicbrew.app."; exit 1; }
+          IFS=. read -r a b c <<< "${{ steps.version.outputs.version }}"
+          echo "$badging" | grep -q "versionCode='$((a * 1000000 + b * 10000 + c * 100))'" || { echo "::error::Android's version number is not the one android/VERSION gives."; exit 1; }
+          rm -f "$RUNNER_TEMP/release.jks"
+          echo "APK=$name" >> "$GITHUB_ENV"
+
+      - name: Publish the test release
+        if: steps.version.outputs.tag != ''
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ steps.version.outputs.tag }}
+        run: |
+          cp "$APK" musicbrew_android-arm64.apk
+          gh release create "$TAG" --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --prerelease --latest=false \
+            --title "MusicBrew for Android ${{ steps.version.outputs.version }} (test build)" \
+            --notes "A test build for Android tablets. It checks that updates arrive; the studio itself comes in later builds. Pop!_OS users: this is not for you." \
+            "$APK" musicbrew_android-arm64.apk
+
+  # The updater is shared with the Pop!_OS app: check it still builds there too.
+  desktop-updater:
+    name: Updater still builds for Pop!_OS
+    if: github.event_name != 'push'
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - name: Compile src/app/Updater.cpp for the desktop
+        run: |
+          sudo apt-get update && sudo apt-get install -y qt6-base-dev g++
+          g++ -std=c++20 -fPIC -fsyntax-only -Wall $(pkg-config --cflags Qt6Core Qt6Network) src/app/Updater.cpp
