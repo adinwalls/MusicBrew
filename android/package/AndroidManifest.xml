@@ -1,7 +1,6 @@
 <?xml version="1.0"?>
 <!-- MusicBrew for Android. Qt fills in the parts marked %%INSERT...%% when it builds the .apk. -->
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
-    package="org.musicbrew.app"
     android:installLocation="auto"
     android:versionCode="-- %%INSERT_VERSION_CODE%% --"
     android:versionName="-- %%INSERT_VERSION_NAME%% --">

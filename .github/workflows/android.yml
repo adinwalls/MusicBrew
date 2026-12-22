@@ -68,7 +68,6 @@ jobs:
           host: all_os          # Qt 6.7 and newer keep Android under all_os
           target: android
           arch: android_arm64_v8a
-          autodesktop: true     # the desktop Qt that builds for Android
           cache: true
 
       - name: Build
@@ -111,6 +110,11 @@ jobs:
           "$tools/apksigner" sign --ks "$RUNNER_TEMP/release.jks" --ks-key-alias musicbrew --ks-pass env:MB_KS_PASS \
             --out "$name" "$RUNNER_TEMP/aligned.apk"
           "$tools/apksigner" verify --print-certs "$name"
+          # The app's identity and number, which must never change by accident: Android treats another name as another app.
+          badging="$("$tools/aapt2" dump badging "$name" | head -1)"; echo "$badging"
+          echo "$badging" | grep -q "name='org.musicbrew.app'" || { echo "::error::The app is not named org.musicbrew.app."; exit 1; }
+          IFS=. read -r a b c <<< "${{ steps.version.outputs.version }}"
+          echo "$badging" | grep -q "versionCode='$((a * 1000000 + b * 10000 + c * 100))'" || { echo "::error::Android's version number is not the one android/VERSION gives."; exit 1; }
           rm -f "$RUNNER_TEMP/release.jks"
           echo "APK=$name" >> "$GITHUB_ENV"
 
