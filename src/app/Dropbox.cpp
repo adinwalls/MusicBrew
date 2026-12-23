@@ -256,7 +256,7 @@ void Dropbox::run(std::function<void(Client&)> job)
     { std::lock_guard<std::mutex> lock(guard); key = appKey(); refresh = refreshToken; access = accessToken; }
     worker = std::thread([this, job, key, refresh, access] {
         {
-            Client c { *this, {}, key, refresh, access, {} };
+            Client c { *this, QNetworkAccessManager(), key, refresh, access, {} };
             job(c);
             const QString got = c.access;
             QMetaObject::invokeMethod(this, [this, got] { std::lock_guard<std::mutex> lock(guard); if (!got.isEmpty()) accessToken = got; }, Qt::QueuedConnection);

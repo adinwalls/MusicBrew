@@ -95,7 +95,8 @@ int main(int argc, char* argv[])
     else controller.recover();
     // .github/scripts/launch_check.sh asks the app itself to open, play and export the demo song on a simulated tablet.
 #if defined(Q_OS_ANDROID)
-    const bool check = QNativeInterface::QAndroidApplication::context().callObjectMethod("getIntent", "()Landroid/content/Intent;")
+    const QJniObject here = QNativeInterface::QAndroidApplication::context();
+    const bool check = here.callObjectMethod("getIntent", "()Landroid/content/Intent;")
                            .callMethod<jboolean>("getBooleanExtra", "(Ljava/lang/String;Z)Z", QJniObject::fromString("check").object<jstring>(), false);
 #else
     const bool check = qEnvironmentVariableIsSet("MB_CHECK");
