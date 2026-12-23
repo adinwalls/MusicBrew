@@ -221,6 +221,7 @@ struct Dropbox::Client
                 QNetworkRequest request(QUrl(contentBase() + QStringLiteral("/2/files/download")));
                 request.setRawHeader("Authorization", "Bearer " + access.toUtf8());
                 request.setRawHeader("Dropbox-API-Arg", headerJson(QJsonObject { { "path", remotePath } }));
+                request.setHeader(QNetworkRequest::ContentTypeHeader, QStringLiteral("application/octet-stream"));   // as for the other content calls
                 return sendOnce(request, QByteArray(), &out);
             });
             if (a.ok()) { if (out.commit()) return true; lastError = QStringLiteral("Could not write %1.").arg(localPath); return false; }
