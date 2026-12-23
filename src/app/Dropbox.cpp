@@ -1,3 +1,4 @@
+#include <utility>
 // MusicBrew - Dropbox sync (see Dropbox.hpp).
 #include "Dropbox.hpp"
 
@@ -249,7 +250,7 @@ void Dropbox::say(const QString& text, bool error)
 // Runs one piece of network work on the worker thread. Only one runs at a time.
 void Dropbox::run(std::function<void(Client&)> job)
 {
-    if (working.exchange(true)) return;
+    if (working.exchange(true)) { waiting = std::move(job); return; }      // its turn comes when this one ends; only the latest waits
     if (worker.joinable()) worker.join();
     emit changed();
     QString key, refresh, access;
@@ -264,6 +265,7 @@ void Dropbox::run(std::function<void(Client&)> job)
         QMetaObject::invokeMethod(this, [this] {
             working.store(false);
             emit changed();
+            if (auto next = std::exchange(waiting, nullptr)) { run(std::move(next)); return; }      // a sync that is due follows it
             if (again.exchange(false)) syncNow();
         }, Qt::QueuedConnection);
     });
@@ -331,7 +333,7 @@ void Dropbox::finishSignIn(const QString& codeIn)
 
 void Dropbox::signOut()
 {
-    if (working.load()) return;
+    if (working.load()) { statusText = QStringLiteral("Dropbox is busy. Try again in a moment."); emit changed(); return; }
     { std::lock_guard<std::mutex> lock(guard); refreshToken.clear(); accessToken.clear(); }
     accountName.clear(); hasFolder = false; remoteFolder.clear(); onlyInDropbox.clear(); isBrowsing = false;
     saveLogin();
@@ -346,7 +348,7 @@ void Dropbox::browse(const QString& pathIn)
 {
     if (!signedIn()) return;
     const QString path = pathIn == QLatin1String("/") ? QString() : pathIn;
-    isBrowsing = true; lookingAt = path; emit browsed();
+    isBrowsing = true; lookingAt = path; lookingAtFolders.clear(); emit browsed();
     run([this, path](Client& c) {
         std::map<QString, RemoteFile> files; QStringList folders;
         if (!c.list(path.isEmpty() ? QStringLiteral("/") : path, false, files, &folders)) { say(c.lastError, true); return; }

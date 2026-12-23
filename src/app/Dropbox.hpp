@@ -76,6 +76,7 @@ signals:
 private:
     struct Client;
     void run(std::function<void(Client&)> job);
+    std::function<void(Client&)> waiting;       // interface thread only
     void say(const QString& text, bool error = false);
     void syncPass(Client& c);
     void saveLogin() const;

@@ -15,7 +15,9 @@ song() {   # song <computer> <name> <text>: a song folder with a project file an
 mkdir -p "$T/A" "$T/B"
 
 out=$(A signin wrong-code);  check "a wrong code is refused, with a plain message" '[[ "$out" == *PROBLEM*"did not accept that code"* ]]'
+mkdir -p "$T/dropbox/Music" "$T/dropbox/Photos"
 out=$(A signin the-code);    check "sign-in with the code works and names the account" '[[ "$out" == *"APPROVAL-PAGE 200"* && "$out" == *"signedIn=1 account=Test Singer"* ]]'
+check "the folders already in Dropbox are listed straight after signing in" '[[ "$out" == *"FOLDERS Music,Photos"* ]]'
 check "the sign-in is kept in a file only this user can read" '[[ $(stat -c %a "$T/cfgA/MusicBrew/MusicBrew/dropbox-login.json" 2>/dev/null || stat -c %a "$T"/cfgA/*/dropbox-login.json) == 600 ]]'
 out=$(A choose "/Music/My Sóngs"); check "a folder is made and chosen (with an accent in its name)" '[[ "$out" == *"folder=/Music/My Sóngs"* && -d "$T/dropbox/Music/My Sóngs" ]]'
 

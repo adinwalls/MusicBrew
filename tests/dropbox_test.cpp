@@ -27,6 +27,7 @@ int main(int argc, char** argv)
         QObject::connect(r, &QNetworkReply::finished, &loop, &QEventLoop::quit); loop.exec();
         out << "APPROVAL-PAGE " << r->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt() << "\n";
         box.finishSignIn(a.value(3)); box.waitUntilIdle(); box.waitUntilIdle();
+        out << "FOLDERS " << box.browseFolders().join(",") << "\n";      // what the person sees without pressing anything more
     }
     else if (cmd == "choose")
     {

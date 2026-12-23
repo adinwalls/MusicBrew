@@ -187,7 +187,7 @@ Item {
                                     MouseArea { id: rowArea; anchors.fill: parent; hoverEnabled: true; onClicked: root.box.browse(root.box.browsePath + "/" + modelData) }
                                 }
                             }
-                            Text { visible: root.box.browseFolders.length === 0; x: 8; width: parent.width - 16; wrapMode: Text.WordWrap; text: root.box.busy ? "Looking…" : root.box.browsePath.length > 0 ? "No folders in here" : "No folders in here. If your Dropbox does have folders, this app key was made with “App folder” access, which hides them. Make a new key with “Full Dropbox” access, sign out here, then choose “Use a different app key”."; color: Theme.subText; font.family: Theme.uiFont; font.pixelSize: 11 }
+                            Text { visible: root.box.browseFolders.length === 0; x: 8; width: parent.width - 16; wrapMode: Text.WordWrap; text: root.box.busy ? "Looking…" : root.box.problem ? "The folders could not be read: see below." : root.box.browsePath.length > 0 ? "No folders in here" : "No folders in here. If your Dropbox does have folders, this app key was made with “App folder” access, which hides them. Make a new key with “Full Dropbox” access, sign out here, then choose “Use a different app key”."; color: Theme.subText; font.family: Theme.uiFont; font.pixelSize: 11 }
                             Row {
                                 width: parent.width; spacing: 8
                                 Field { id: folderField; width: parent.width - folderMake.width - 8; hint: "New folder name"; onAccepted: { root.box.makeFolder(text); text = "" } }

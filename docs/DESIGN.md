@@ -396,6 +396,7 @@ Notes made while reviewing the preview are design decisions for the real app. Th
 
 | Date | Decision | Section |
 |---|---|---|
+| 2026-12-23 | Straight after signing in to Dropbox the folders were never listed, whatever the key (Adin: "It still asks me to make a folder with no access to my files"): the request came while the sign-in was still finishing and was dropped. It now waits its turn; the test signs in the way a person does. | 4 |
 | 2026-12-23 | If Android remakes the app's window while MusicBrew is still starting, MusicBrew begins again in a fresh process (`MainActivity.java`). It used to freeze: seen once in nine simulated starts. The Android check now forces it at several moments. | 4 |
 | 2026-12-23 | Dropbox setup recommends **Full Dropbox** access, not App folder (Adin: "I want to sync to an existing folder on my Dropbox"): with App folder none of the person's own folders can be seen. An empty top level now explains this. | 4 |
 | 2026-12-23 | The settings cog is off-white (Adin: "The settings cog's colour isn't working. How about an off-white?"). It was blue on the tablet because Android swaps some characters for its own coloured emoji. The cog is drawn now, and the arrows use characters that have no emoji. No emoji-capable characters in the interface from here on. | 4 |
