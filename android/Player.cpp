@@ -37,7 +37,8 @@ Player::Player(const QString& from, const QString& to, bool sounding, QObject* p
     if (!known(first)) first = known(QStringLiteral("felt")) ? QStringLiteral("felt") : list.isEmpty() ? QString() : list.first().toMap().value("id").toString();
     if (first.isEmpty()) wrong = QStringLiteral("The sounds are missing from this copy of MusicBrew."); else chooseSound(first);
 
-    connect(&watch, &QTimer::timeout, this, [this] { out.look(); sweep(); emit measured(); });
+    connect(&watch, &QTimer::timeout, this, [this] { out.look(); sweep(); emit measured();
+        if (!said && blocks.load() > 0) { said = true; qInfo("MusicBrew: audio running, %.0f ms delay, %d%% busy, %d dropouts", delayMs(), busy(), dropouts()); } });
     if (withOutput) { out.start(); watch.start(500); }
 }
 
@@ -123,6 +124,8 @@ void Player::chooseSound(const QString& id)
         QMetaObject::invokeMethod(this, [this, mine, patch, error] {
             if (mine != ticket) return;
             waiting = false; wrong = error;
+            // .github/scripts/launch_check.sh looks for these lines on a simulated tablet.
+            if (*patch) qInfo("MusicBrew: sound ready: %s", qPrintable(chosen)); else qWarning("MusicBrew: sound failed: %s", qPrintable(error));
             if (*patch) adopt(std::move(*patch));
             emit soundChanged();
         }, Qt::QueuedConnection);

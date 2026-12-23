@@ -18,4 +18,8 @@ if [ -z "$pid" ]; then echo "::error::MusicBrew was not running 20 seconds after
 if grep -E "contains no type named|could not be loaded|ReferenceError|TypeError|module .* is not installed|Fatal signal .*musicbrew" logcat.txt | grep -i -E "musicbrew|default +:" ; then
   echo "::error::MusicBrew reported an error or closed while opening."; exit 1
 fi
+# Running is still not playing: the first sound must have been unpacked and loaded, and Android must be asking for audio.
+sed -n 's/.*MusicBrew: \(sound\|audio\) /\1 /p' logcat.txt | sort -u | while read -r line; do echo "::notice::$line"; done
+grep -q "MusicBrew: sound ready" logcat.txt || { echo "::error::The first sound did not load."; exit 1; }
+grep -q "MusicBrew: audio running" logcat.txt || { echo "::error::Android never asked MusicBrew for sound."; exit 1; }
 echo "MusicBrew is running (process $pid)."

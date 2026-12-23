@@ -85,6 +85,7 @@ private:
     QString chosen, wrong;
     bool waiting = false, holding = false, front = true;
 
+    bool said = false;                           // the log has been told that sound is running
     int ticket = 0;                              // the latest choice; an older one that finishes loading later is dropped
     int pattern = 0, speed = 2, octaves = 1, bpm = 100;
     std::array<int, 128> fingers {};             // on each key
