@@ -117,9 +117,13 @@ void AmpInsert::process(float* l, float* r, int n) noexcept
         drive += k * (driveTo - drive); gA += k * (gATo - gA); gB += k * (gBTo - gB); wide += k * (wideTo - wide); out += k * (outTo - out);
         wait += kWait * (waitTo - wait);
         // Drive: 10 dB (barely breaking up on a hard-played chord) to 64 dB (flat out), shared between the two valves.
-        const double pre = std::pow(10.0, (14.0 + 34.0 * drive) / 20.0), power = std::pow(10.0, (-4.0 + 20.0 * drive) / 20.0);
-        const double pos = drive * 10.0; const int seg = std::min(9, (int) pos);
-        const double match = std::pow(10.0, -(kMatch[seg] + (kMatch[seg + 1] - kMatch[seg]) * (pos - seg)) / 20.0);
+        if (drive != driveOf)                    // only while the knob moves
+        {
+            driveOf = drive;
+            pre = std::pow(10.0, (14.0 + 34.0 * drive) / 20.0); power = std::pow(10.0, (-4.0 + 20.0 * drive) / 20.0);
+            const double pos = drive * 10.0; const int seg = std::min(9, (int) pos);
+            match = std::pow(10.0, -(kMatch[seg] + (kMatch[seg + 1] - kMatch[seg]) * (pos - seg)) / 20.0);
+        }
         const double x = 0.5 * ((double) l[i] + (double) r[i]);
         double ya = 0.0, yb = 0.0;
         for (int o = 0; o < kOver; ++o)

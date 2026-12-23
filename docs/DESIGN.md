@@ -396,6 +396,7 @@ Notes made while reviewing the preview are design decisions for the real app. Th
 
 | Date | Decision | Section |
 |---|---|---|
+| 2026-12-23 | Songs on the tablet (Adin: "a loaded project struggles to play though, lots of crackle and delay"): the console, tape and reverb code used "long double", which ARM works out in software for every sample; the Android build now makes copies with ordinary doubles (`android/Airwindows.cmake`), same sound to the last bit. Tracks are made side by side on up to four cores (`Crew.hpp`), a song is made 100 ms ahead (50 ms while recording, about 10 ms when the keys or the microphone sound through it), and silent tracks and instruments rest. | 4 |
 | 2026-12-23 | Straight after signing in to Dropbox the folders were never listed, whatever the key (Adin: "It still asks me to make a folder with no access to my files"): the request came while the sign-in was still finishing and was dropped. It now waits its turn; the test signs in the way a person does. | 4 |
 | 2026-12-23 | If Android remakes the app's window while MusicBrew is still starting, MusicBrew begins again in a fresh process (`MusicBrewApplication.java`). It used to freeze: seen once in nine simulated starts. The Android check now forces it at several moments. | 4 |
 | 2026-12-23 | Dropbox setup recommends **Full Dropbox** access, not App folder (Adin: "I want to sync to an existing folder on my Dropbox"): with App folder none of the person's own folders can be seen. An empty top level now explains this. | 4 |

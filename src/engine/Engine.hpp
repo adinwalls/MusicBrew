@@ -36,6 +36,11 @@ struct TrackShared
     std::unique_ptr<ChannelStrip> strip;   // the analog channel; without one the track is mixed clean
     float smoothed = 0.0f;                 // audio thread only
     float panL = 1.0f, panR = 1.0f;        // audio thread only (smoothed pan gains)
+    // Audio thread only: the block this track is making (left, right), and what of it goes to the Space reverb (left, right).
+    static constexpr int kMaxBlock = 8192;
+    std::unique_ptr<float[]> made = std::make_unique<float[]>(4 * kMaxBlock);
+    bool sounding = false, sending = false;     // whether there is anything in them
+    int64_t quietFor = 0;                       // samples since anything went into its effects or came out
 
     float takePeak() noexcept { return peak.exchange(0.0f, std::memory_order_relaxed); }
     // Fader law: 0.8 -> 0 dB, 1.0 -> about +6 dB, 0 -> silence.
@@ -135,11 +140,19 @@ struct Snapshot
     std::shared_ptr<Insert> masterPlugins[TrackRT::kPlugins];   // on the whole mix, after the console and tape and before the master fader
 };
 
+// Threads that share the making of one block. share() calls job(who, 0 .. count - 1), each once, on any of them and on the
+// calling thread, and returns when all of it is done.
+struct Helpers
+{
+    virtual ~Helpers() = default;
+    virtual void share(int count, void (*job)(void* who, int index), void* who) noexcept = 0;
+};
+
 class Engine
 {
 public:
     static constexpr double kMinBeats = 64.0;    // a song is at least 16 bars of 4/4; it grows with what is on its tracks
-    static constexpr int kMaxBlock = 8192;
+    static constexpr int kMaxBlock = TrackShared::kMaxBlock;
 
     Engine() { current = new Snapshot; }
     ~Engine()
@@ -153,6 +166,9 @@ public:
 
     void prepare(double sampleRate) noexcept { sr = sampleRate; clickAge = -1; }
     double sampleRate() const noexcept { return sr; }
+    // Without helpers the tracks are made one after the other; with them, side by side. The sound is the same to the last bit.
+    // Set while nothing is processing. (Not for instrument plugins: those share one list of MIDI events.)
+    void setHelpers(Helpers* h) noexcept { helpers = h; }
 
     // ---- UI thread ----
     void setPlaying(bool p) noexcept { playing.store(p, std::memory_order_relaxed); }
@@ -357,7 +373,13 @@ public:
             if (preset != m.presetSet) { m.space.selectPreset(preset); m.presetSet = preset; }
             std::copy(sendL, sendL + frames, scratchL); std::copy(sendR, sendR + frames, scratchR);
             float* io[2] = { scratchL, scratchR };
-            m.space.process(io, frames);                                 // adds the reverb to its input
+            const bool fed = loudest(sendL, sendR, frames) > 0.0f;
+            if (fed) spaceQuiet = 0;
+            if (spaceQuiet < rest())
+            {
+                m.space.process(io, frames);                             // adds the reverb to its input
+                if (!fed) spaceQuiet = loudest(scratchL, scratchR, frames) > kNothing ? 0 : spaceQuiet + frames;
+            }
             const float ret = TrackShared::faderToGain(spaceReturn.load(std::memory_order_relaxed));
             for (int i = 0; i < frames; ++i) { scratchL[i] = (scratchL[i] - sendL[i]) * ret; scratchR[i] = (scratchR[i] - sendR[i]) * ret; }
             float* bus[2] = { busL, busR };
@@ -409,6 +431,14 @@ public:
     }
 
 private:
+    static constexpr float kNothing = 1e-6f;                                       // -120 dB
+    int64_t rest() const noexcept { return (int64_t) (8.0 * sr); }                 // longer than any echo leaves between two repeats
+    static float loudest(const float* l, const float* r, int n) noexcept
+    {
+        float m = 0.0f;
+        for (int i = 0; i < n; ++i) m = std::fmax(m, std::fmax(std::fabs(l[i]), std::fabs(r[i])));
+        return m;
+    }
     static float clip(float x) noexcept { return x > 1.0f ? 1.0f : (x < -1.0f ? -1.0f : x); }
     static void raise(std::atomic<float>& a, float v) noexcept
     {
@@ -435,9 +465,29 @@ private:
     // each `offset` samples into the block.
     void mixTracks(const Snapshot& s, bool anySolo, int offset, int n, bool running) noexcept
     {
+        struct Work { Engine* e; const Snapshot* s; bool anySolo; int offset, n; bool running; } w { this, &s, anySolo, offset, n, running };
+        const auto job = [](void* who, int i) { Work& k = *static_cast<Work*>(who); k.e->makeTrack(k.s->tracks[(size_t) i], k.anySolo, k.offset, k.n, k.running); };
+        const int count = (int) s.tracks.size();
+        if (helpers != nullptr && count > 1) helpers->share(count, job, &w); else for (int i = 0; i < count; ++i) job(&w, i);
+        // Added up in the order of the tracks, whoever was done first.
         for (const auto& t : s.tracks)
         {
+            const TrackShared& sh = *t.shared;
+            if (!sh.sounding) continue;
+            const float* m = sh.made.get(); const float* l = m; const float* r = m + kMaxBlock; const float* sl = r + kMaxBlock; const float* sr2 = sl + kMaxBlock;
+            const bool strip = analogNow && sh.strip;
+            float* outL = (strip ? busL : cleanL) + offset; float* outR = (strip ? busR : cleanR) + offset;
+            for (int i = 0; i < n; ++i) { outL[i] += l[i]; outR[i] += r[i]; }
+            if (sh.sending) for (int i = 0; i < n; ++i) { sendL[offset + i] += sl[i]; sendR[offset + i] += sr2[i]; }
+        }
+    }
+
+    // One track's block, into its own buffers. Touches nothing that belongs to another track.
+    void makeTrack(const TrackRT& t, bool anySolo, int offset, int n, bool running) noexcept
+    {
             TrackShared& sh = *t.shared;
+            float* const madeL = sh.made.get(); float* const madeR = madeL + kMaxBlock;
+            sh.sounding = sh.sending = false;
             // Automation: each automated control is put where its line is at the playhead, once a block
             // (the controls glide by themselves). Playing or stopped, so a control always shows its line.
             for (const auto& a : t.automation)
@@ -452,14 +502,14 @@ private:
             for (const auto& f : t.chain) if (f && f->enabled.load(std::memory_order_relaxed)) { fxs[fxCount++] = f.get(); fxLatency += f->latency(); }
             const bool fx = fxCount > 0;
             const bool live = monitorNow && sh.monitor.load(std::memory_order_relaxed);
-            if (!running && !t.drums && !t.synth && !fx && !live) { sh.smoothed = 0.0f; continue; }   // audio tracks fade in again on the next play
+            if (!running && !t.drums && !t.synth && !fx && !live) { sh.smoothed = 0.0f; return; }   // audio tracks fade in again on the next play
             const bool audible = !sh.mute.load(std::memory_order_relaxed) && (!anySolo || sh.solo.load(std::memory_order_relaxed));
             const float target = audible ? TrackShared::faderToGain(sh.gain.load(std::memory_order_relaxed)) : 0.0f;
             float g = sh.smoothed, pk = 0.0f;
-            if (target == 0.0f && g < 1e-5f) { sh.smoothed = 0.0f; if (t.drums) t.drums->silence(); if (t.synth) t.synth->silence(); continue; }
-            for (int i = 0; i < n; ++i) scratchL[i] = scratchR[i] = 0.0f;
-            if (t.drums) renderDrums(t, n, running);
-            if (t.synth && t.instrument) renderInstrument(t, n, running);
+            if (target == 0.0f && g < 1e-5f) { sh.smoothed = 0.0f; if (t.drums) t.drums->silence(); if (t.synth) t.synth->silence(); return; }
+            for (int i = 0; i < n; ++i) madeL[i] = madeR[i] = 0.0f;
+            if (t.drums) renderDrums(t, madeL, madeR, n, running);
+            if (t.synth && t.instrument) renderInstrument(t, madeL, madeR, n, running);
             // An effect with latency gets its audio that much early, so what comes out is on time.
             const int64_t from = pos + fxLatency;
             if (running) for (const auto& r : t.regions)
@@ -468,7 +518,7 @@ private:
                 if (b <= a) continue;
                 const float* cl = r.clip->left.data() + r.offset + (a - r.start);
                 const float* cr = r.clip->right.data() + r.offset + (a - r.start);
-                float* dl = scratchL + (a - from); float* dr = scratchR + (a - from);
+                float* dl = madeL + (a - from); float* dr = madeR + (a - from);
                 const int64_t at = a - r.start;       // where in the region this block starts
                 if (at >= r.fadeIn && at + (b - a) <= r.length - r.fadeOut)
                     for (int64_t i = 0; i < b - a; ++i) { dl[i] += cl[i]; dr[i] += cr[i]; }
@@ -481,14 +531,18 @@ private:
                     dl[i] += cl[i] * g; dr[i] += cr[i] * g;
                 }
             }
-            if (live) for (int i = 0; i < n; ++i) { scratchL[i] += monInL[offset + i]; scratchR[i] += monInR[offset + i]; }
+            if (live) for (int i = 0; i < n; ++i) { madeL[i] += monInL[offset + i]; madeR[i] += monInR[offset + i]; }
+            // Nothing went in and nothing has come out for a while: its effects, console and tape can rest.
+            const bool fed = loudest(madeL, madeR, n) > 0.0f;
+            if (fed) sh.quietFor = 0;
+            if (sh.quietFor >= rest()) { sh.smoothed = target; return; }
             int64_t fxAt = from;                       // each effect is told where its block sits in the song
-            for (int f = 0; f < fxCount; ++f) { fxs[f]->locate(fxAt, running); fxs[f]->process(scratchL, scratchR, n); fxAt -= fxs[f]->latency(); }
+            for (int f = 0; f < fxCount; ++f) { fxs[f]->locate(fxAt, running); fxs[f]->process(madeL, madeR, n); fxAt -= fxs[f]->latency(); }
             // Drive sits before the fader, so the fader does not change how hard the saturator is pushed.
             if (analogNow && sh.strip)
             {
                 const float drive = sh.drive.load(std::memory_order_relaxed);
-                if (drive > 0.001f) sh.strip->drive->process(scratchL, scratchR, n, drive, sr);
+                if (drive > 0.001f) sh.strip->drive->process(madeL, madeR, n, drive, sr);
             }
             const float angle = (std::clamp(sh.pan.load(std::memory_order_relaxed), -1.0f, 1.0f) + 1.0f) * 0.25f * (float) M_PI;
             const float panLt = std::cos(angle) * (float) M_SQRT2, panRt = std::sin(angle) * (float) M_SQRT2;   // equal power, unity in the centre
@@ -498,19 +552,19 @@ private:
             {
                 g += 0.002f * (target - g);            // click-free fader, mute and solo
                 pl += 0.002f * (panLt - pl); pr += 0.002f * (panRt - pr);
-                const float l = scratchL[i] * g * pl, r = scratchR[i] * g * pr;
-                scratchL[i] = l; scratchR[i] = r;
+                const float l = madeL[i] * g * pl, r = madeR[i] * g * pr;
+                madeL[i] = l; madeR[i] = r;
                 pk = std::fmax(pk, std::fmax(std::fabs(l), std::fabs(r)));
             }
             sh.smoothed = g; sh.panL = pl; sh.panR = pr;
             raise(sh.peak, pk);
-            if (send > 0.0f)
-                for (int i = 0; i < n; ++i) { sendL[offset + i] += scratchL[i] * send; sendR[offset + i] += scratchR[i] * send; }
-            float* outL = cleanL + offset; float* outR = cleanR + offset;
+            sh.sounding = true; sh.sending = send > 0.0f;
+            float* const sentL = madeR + kMaxBlock; float* const sentR = sentL + kMaxBlock;
+            if (sh.sending) for (int i = 0; i < n; ++i) { sentL[i] = madeL[i] * send; sentR[i] = madeR[i] * send; }
             if (analogNow && sh.strip)                  // console channel in, tape, console channel out
             {
                 ChannelStrip& st = *sh.strip;
-                float* io[2] = { scratchL, scratchR };
+                float* io[2] = { madeL, madeR };
                 st.in->process(io, io, n);
                 const float tape = sh.tape.load(std::memory_order_relaxed);
                 if (tape > 0.001f)
@@ -519,29 +573,26 @@ private:
                     st.tape->process(io, io, n);
                 }
                 st.out->process(io, io, n);
-                outL = busL + offset; outR = busR + offset;
             }
-            for (int i = 0; i < n; ++i) { outL[i] += scratchL[i]; outR[i] += scratchR[i]; }
-        }
+            if (!fed) sh.quietFor = loudest(madeL, madeR, n) > kNothing ? 0 : sh.quietFor + n;
     }
 
     // Starts the written notes that fall inside [pos, pos + n), takes what the keyboard sent, and adds every sounding voice.
-    void renderInstrument(const TrackRT& t, int n, bool running) noexcept
+    void renderInstrument(const TrackRT& t, float* left, float* right, int n, bool running) noexcept
     {
         InstrumentShared& d = *t.synth;
         if (t.player)            // a plugin: it is handed the notes as MIDI and adds its own sound
         {
             const int count = d.midiFor(t.notes, pos, n, running, midiEvents, kMidiEvents);
-            t.player->play(midiEvents, count, scratchL, scratchR, n);
+            t.player->play(midiEvents, count, left, right, n);
             return;
         }
         d.playNotes(*t.instrument, t.notes, t.arp, pos, n, running, current->samplesPerBeat, current->gridOffset);
-        d.render(*t.instrument, scratchL, scratchR, n, sr);
-        d.finish.process(t.instrument->finish, t.instrument->id, scratchL, scratchR, n, sr);
+        d.sound(*t.instrument, left, right, n, sr);
     }
 
     // Starts the hits that fall inside [pos, pos + n) and adds every sounding voice to the scratch buffers.
-    void renderDrums(const TrackRT& t, int n, bool running) noexcept
+    void renderDrums(const TrackRT& t, float* left, float* right, int n, bool running) noexcept
     {
         DrumShared& d = *t.drums;
         const uint64_t kitId = t.kit ? t.kit->id : 0;
@@ -601,7 +652,7 @@ private:
                     if (--v.fade <= 0) { v.clip = nullptr; break; }
                 }
                 const float x = src[v.at++] * (g0[b] + step[b] * (float) i) * a;
-                scratchL[i] += x * v.gl; scratchR[i] += x * v.gr;
+                left[i] += x * v.gl; right[i] += x * v.gr;
                 peakV = std::fmax(peakV, std::fabs(x));
             }
             pk[b] = std::fmax(pk[b], peakV);
@@ -644,6 +695,8 @@ private:
     std::atomic<float> limited { 0.0f };
     float scratchL[kMaxBlock], scratchR[kMaxBlock];
     static constexpr int kMidiEvents = 1024;          // the most MIDI messages one block hands a plugin instrument
+    Helpers* helpers = nullptr;
+    int64_t spaceQuiet = 0;
     PluginInstrument::Event midiEvents[kMidiEvents];
     float busL[kMaxBlock], busR[kMaxBlock], cleanL[kMaxBlock], cleanR[kMaxBlock], sendL[kMaxBlock], sendR[kMaxBlock];
     std::unique_ptr<MasterStrip> masterStrip;

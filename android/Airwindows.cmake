@@ -1,0 +1,27 @@
+# The console, tape and reverb code, made fit for a tablet's processor. Its last step adds a very faint noise to every
+# sample, worked out in "long double" and with pow(). A PC does the first in hardware; ARM has to do it in software, many
+# times over for every sample of every track. Copies with that one line in ordinary doubles go into the build folder;
+# the originals stay as they came. The noise is the same.
+function(mb_airwindows_for_arm to)
+    foreach(part src/engine/analog vendor/airwindows engines/space-brew/src engines/space-brew/vendor)
+        file(GLOB_RECURSE files RELATIVE ${MB_ROOT} CONFIGURE_DEPENDS ${MB_ROOT}/${part}/*.cpp ${MB_ROOT}/${part}/*.h ${MB_ROOT}/${part}/*.hpp)
+        foreach(f ${files})
+            set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS ${MB_ROOT}/${f})
+            file(READ ${MB_ROOT}/${f} text)
+            if(f MATCHES "Proc\\.cpp$")
+                string(REPLACE "* 5.5e-36l * pow(2,expon+62)" "* 5.5e-36 * mbTwoTo(expon+62)" text "${text}")
+                if(text MATCHES "5\\.5e-36l")
+                    message(FATAL_ERROR "${f}: the noise line is written another way here; see android/Airwindows.cmake")
+                endif()
+            endif()
+            set(was "")
+            if(EXISTS ${to}/${f})
+                file(READ ${to}/${f} was)
+            endif()
+            if(NOT was STREQUAL text)
+                file(WRITE ${to}/${f} "${text}")
+            endif()
+        endforeach()
+    endforeach()
+    file(WRITE ${to}/two.hpp "#pragma once\n#ifdef __cplusplus\n#include <cstdint>\n#include <cstring>\n// Two to a whole power, exactly.\nstatic inline double mbTwoTo(int e) noexcept { if (e < -1022) return 0.0; if (e > 1023) e = 1023; const uint64_t b = (uint64_t) (e + 1023) << 52; double d; std::memcpy(&d, &b, 8); return d; }\n#endif\n")
+endfunction()

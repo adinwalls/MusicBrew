@@ -198,7 +198,7 @@ public:
     void setTempo(double bpm);
     double volume() const { return engine.getVolume(); }
     void setVolume(double v);
-    double positionBeats() const { return engine.positionBeats(); }
+    double positionBeats() const { return output.heardBeats(); }
     QString positionText() const;
     double levelLeft() const { return level[0]; }
     double levelRight() const { return level[1]; }

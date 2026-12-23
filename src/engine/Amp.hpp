@@ -66,6 +66,7 @@ private:
     Voice a, b;
     float toneSet = -1.0f;
     double drive = 0.0, gA = 1.0, gB = 1.0, wide = 1.0, out = 1.0, wait = 0.0;      // smoothed
+    double driveOf = -1.0, pre = 1.0, power = 1.0, match = 1.0;      // what follows from `drive`
     std::vector<float> line;
     size_t at = 0;
 };

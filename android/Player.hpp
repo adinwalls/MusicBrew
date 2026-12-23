@@ -46,7 +46,7 @@ public:
     void setHold(bool on);
     QVariantList heldNotes() const;
     double delayMs() const { return TabletAudio::out() ? TabletAudio::out()->delayMs() : 0.0; }
-    int dropouts() const { return TabletAudio::out() ? TabletAudio::out()->dropouts() : 0; }
+    int dropouts() const { return TabletAudio::dropouts(); }
     int busy() const { return TabletAudio::busy(); }
     bool audible() const { return TabletAudio::out() && TabletAudio::out()->running(); }
 
@@ -58,7 +58,7 @@ public:
     Q_INVOKABLE void letGo();                    // every key, also those kept by Hold
 
     // While its notes are recorded, the keys play the song's track instead: what is heard is what the song will play.
-    void setToSong(bool on) { if (on == toSong) return; letGo(); toSong = on; }
+    void setToSong(bool on) { if (on == toSong) return; letGo(); toSong = on; TabletAudio::setKeysInSong(on); }
 
     void render(float* interleaved, int frames) noexcept;       // the audio thread
 
@@ -99,6 +99,7 @@ private:
     Patch* playing = nullptr;
     musicbrew::InstrumentShared voice;
     float gain = 0.0f;
+    int64_t quietFor = 0;                // audio thread only: samples since the sound's room was heard
     const std::vector<musicbrew::NoteRT> none;
 
     QTimer watch;

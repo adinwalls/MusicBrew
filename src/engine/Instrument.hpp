@@ -120,6 +120,25 @@ struct InstrumentShared
     // Adds every sounding voice to the buffers.
     void render(const Instrument& inst, float* left, float* right, int n, double sampleRate) noexcept;
 
+    // render(), and the finishing that belongs to the sound. Once it has died away completely the finishing rests.
+    // False: there was nothing to hear.
+    bool sound(const Instrument& inst, float* left, float* right, int n, double sampleRate) noexcept
+    {
+        bool any = false;
+        for (const auto& v : voices) any = any || v.on;
+        render(inst, left, right, n, sampleRate);
+        if (any || inst.id != quietId) { quietFor = 0; quietId = inst.id; }
+        if (quietFor > (int64_t) sampleRate) return false;
+        finish.process(inst.finish, inst.id, left, right, n, sampleRate);
+        if (!any)
+        {
+            float m = 0.0f;
+            for (int i = 0; i < n; ++i) m = std::fmax(m, std::fmax(std::fabs(left[i]), std::fabs(right[i])));
+            quietFor = m > 1e-6f ? 0 : quietFor + n;
+        }
+        return true;
+    }
+
     // For a plugin instrument: this block's MIDI, from [pos, pos + n) of the song. What the keyboard sent comes first;
     // then the written notes that start and end in the block, a note's end before a new note on the same frame.
     // Stopping, a jump (the cycle starting again, a click on the ruler) or silence() lets go of the written notes still held.
@@ -143,6 +162,7 @@ private:
     Held held[kHeld];
     int heldCount = 0;
     int64_t expect = -1;          // where the next block should start if the song plays straight on
+    int64_t quietFor = 0; uint64_t quietId = 0;      // sound(): samples since anything was heard, and of which instrument
     bool letGoAll = false;        // silence() was called: the plugin is told to stop every note
     static constexpr uint32_t kQueue = 256;
     uint16_t queue[kQueue] = {};

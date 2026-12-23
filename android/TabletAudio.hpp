@@ -7,6 +7,8 @@ namespace TabletAudio
 {
 AudioOut* out();                                         // null until AppController has started it
 void look();                                             // call twice a second: takes care of headphones coming and going
+void setKeysInSong(bool on);                              // the keys sound through a track of the song: keep its delay short
+int dropouts();                                          // how many gaps there have been in the sound
 int busy();                                              // percent of the time there is that making the sound takes
 uint32_t blocks();                                       // how many times Android has asked for sound
 using Extra = void (*)(void* who, float* interleaved, int frames);     // fills the buffer; called on the audio thread

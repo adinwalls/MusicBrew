@@ -35,6 +35,8 @@ public:
     double roundTripLatency() const;
     double outputLatency() const;        // seconds from the engine making a sound to it being heard
 
+    double heardBeats() const;           // the song's position at what is sent out now, for the playhead (a tablet makes the song a little ahead)
+
     bool running() const { return isRunning.load(); }
     int sampleRate() const { return rate; }
     int bufferFrames() const { return lastFrames.load(); }   // what PipeWire actually asks for

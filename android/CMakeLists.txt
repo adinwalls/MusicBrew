@@ -35,8 +35,12 @@ foreach(part instruments kits drummer)
 endforeach()
 
 # The sound engine, the same files the Pop!_OS app is made from.
-file(GLOB MB_SPACE_SOURCES ${MB_ROOT}/engines/space-brew/src/spaces/*.cpp)
-file(GLOB MB_ANALOG_SOURCES ${MB_ROOT}/src/engine/analog/*.cpp)
+include(Airwindows.cmake)
+set(MB_ARM ${CMAKE_CURRENT_BINARY_DIR}/airwindows)
+mb_airwindows_for_arm(${MB_ARM})
+file(GLOB MB_SPACE_SOURCES ${MB_ARM}/engines/space-brew/src/spaces/*.cpp)
+file(GLOB MB_ANALOG_SOURCES ${MB_ARM}/src/engine/analog/*.cpp)
+set_source_files_properties(${MB_SPACE_SOURCES} ${MB_ANALOG_SOURCES} PROPERTIES COMPILE_OPTIONS "-include;${MB_ARM}/two.hpp")
 file(GLOB MB_VOX_SOURCES ${MB_ROOT}/engines/vox-brew/src/dsp/*.cpp)
 add_library(mbdsp STATIC ${MB_SPACE_SOURCES} ${MB_ANALOG_SOURCES} ${MB_VOX_SOURCES}
     ${MB_ROOT}/vendor/stb/stb_vorbis.c ${MB_ROOT}/vendor/dr/readers.c ${MB_ROOT}/vendor/miniz/miniz.c

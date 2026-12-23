@@ -204,9 +204,15 @@ void Player::render(float* io, int frames) noexcept
         if (playing)
         {
             voice.playNotes(*playing->instrument, none, arp, 0, n, false, beat, 0.0);
-            voice.render(*playing->instrument, l, r, n, AudioOut::kRate);
-            voice.finish.process(playing->instrument->finish, playing->instrument->id, l, r, n, AudioOut::kRate);
-            if (playing->space) playing->space->process(l, r, n);
+            // An instrument nobody is playing takes nothing from the song: once its room has died away, it rests.
+            if (voice.sound(*playing->instrument, l, r, n, AudioOut::kRate)) quietFor = 0;
+            if (playing->space && quietFor < (int64_t) (8.0 * AudioOut::kRate))
+            {
+                playing->space->process(l, r, n);
+                float m = 0.0f;
+                for (int i = 0; i < n; ++i) m = std::max(m, std::max(std::fabs(l[i]), std::fabs(r[i])));
+                quietFor = m > 1e-6f ? 0 : quietFor + n;
+            }
         }
         const float to = playing && playing == want ? 1.0f : 0.0f;
         for (int i = 0; i < n; ++i)

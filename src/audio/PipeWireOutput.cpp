@@ -238,6 +238,8 @@ double PipeWireOutput::roundTripLatency() const
     return std::clamp(total, 0.0, 0.5);
 }
 
+double PipeWireOutput::heardBeats() const { return engine.positionBeats(); }
+
 double PipeWireOutput::outputLatency() const
 {
     if (impl == nullptr || impl->stream == nullptr) return 0.0;
