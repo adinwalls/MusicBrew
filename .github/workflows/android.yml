@@ -14,7 +14,7 @@ on:
     branches: [main]
     paths: [android/VERSION]
   pull_request:
-    paths: [android/**, src/**, vendor/**, resources/**, .github/workflows/android.yml, .github/scripts/**]
+    paths: [android/**, src/**, vendor/**, resources/**, tests/dropbox_test.*, tests/mock_dropbox.py, .github/workflows/android.yml, .github/scripts/**]
   workflow_dispatch:
 
 permissions:
@@ -255,3 +255,9 @@ jobs:
           set -e
           if [ "$code" -ne 124 ]; then echo "::error::The app stopped by itself (exit code $code) instead of showing its screen."; exit 1; fi
           if grep -E "ReferenceError|TypeError|SyntaxError|is not defined|Cannot assign|Unable to assign|is not installed|module .* not found" run.log; then echo "::error::The screen reported errors."; exit 1; fi
+      - name: Dropbox sync against the stand-in server
+        shell: bash
+        run: |
+          cmake -S .github/scripts/dropbox-test -B build-dropbox -G Ninja
+          cmake --build build-dropbox
+          tests/dropbox_test.sh build-dropbox
