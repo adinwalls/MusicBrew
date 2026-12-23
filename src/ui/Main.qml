@@ -46,7 +46,7 @@ Window {
     Connections { target: App; function onTick() { if (App.playing) win.showPlayhead() } }
     readonly property int barStep: Math.max(1, Math.pow(2, Math.ceil(Math.log(30 / barWidth) / Math.LN2)))   // number every bar, or every 2nd, 4th, 8th…
     property bool mixer: false            // the console instead of the timeline
-    function show(what) { if (what === "songs") songMenu.open(); else if (what === "settings") settingsMenu.open(); else if (what === "about") aboutScreen.open() }      // for screenshots
+    function show(what) { if (what === "songs") songMenu.open(); else if (what === "settings") settingsMenu.open(); else if (what === "about") aboutScreen.open(); else drumList = what }      // for screenshots
     property bool playOpen: false         // tablet: the instrument to play lies over the song
 
     // The transport keys rest while the song menu is open, so they can be typed into the name.
@@ -128,6 +128,25 @@ Window {
         shown: win.soundsOpen && App.instrumentShown && editor.visible && !win.rollOpen
         onClosed: win.soundsOpen = false
     }
+    // The lists a Drummer is chosen from, over the song: its moods, the kits, and everything it can play.
+    property string drumList: ""       // "moods", "kits", "grooves", or "" when none is open
+    PickList {
+        id: drumPicker
+        x: 0; y: 0; width: win.width; height: parent.height - status.height - editor.height
+        readonly property var from: shown ? (win.drumList === "moods" ? App.moodList : win.drumList === "kits" ? App.kitList : App.grooves) : []
+        shown: win.drumList !== "" && App.drummerShown && editor.visible && !win.rollOpen
+        title: win.drumList === "kits" ? "DRUM KIT" : (App.drummer >= 0 ? App.drummers[App.drummer].name.toUpperCase() : "") + (win.drumList === "moods" ? " · MOODS" : " · " + (App.moodFilter || "All moods").toUpperCase())
+        items: {
+            const out = [];
+            for (let i = 0; i < from.length; ++i) { const e = from[i]; out.push(win.drumList === "moods" ? { name: e.name || "All moods", mood: e.name, about: e.count + (e.count === 1 ? " groove" : " grooves") } : e) }
+            return out;
+        }
+        current: win.drumList === "kits" ? App.drumKit : win.drumList === "grooves" ? App.grooveNumber - 1 : items.findIndex((m) => m.mood === App.moodFilter)
+        columnWidth: win.drumList === "moods" ? 200 : win.drumList === "kits" ? 340 : 230
+        onClosed: win.drumList = ""
+        onPicked: (i) => { if (win.drumList === "kits") App.drumKit = i; else if (win.drumList === "grooves") App.pickGroove(items[i].index); else { App.moodFilter = items[i].mood; win.drumList = "" } }
+    }
+    Shortcut { sequence: "Escape"; enabled: drumPicker.shown; onActivated: win.drumList = "" }
     property bool arpOpen: false       // the arpeggiator, above the keyboard
     ArpMenu {
         x: 0; y: 0; width: win.width; height: parent.height - status.height - editor.height
@@ -525,7 +544,7 @@ Window {
             readonly property int keysHeight: App.instrumentShown ? Math.round(104 * Theme.unit) : 0
             height: App.drummerShown ? Math.round(250 * Theme.unit) : App.effectsShown ? Math.round(210 * Theme.unit) + keysHeight : 0
             visible: height > 0 && !win.mixer
-            DrummerEditor { anchors.fill: parent; visible: App.drummerShown; section: win.drumSectionTrack === App.selectedTrack ? win.drumSection : -1 }
+            DrummerEditor { anchors.fill: parent; visible: App.drummerShown; listOpen: drumPicker.shown ? win.drumList : ""; onListAsked: (which) => win.drumList = win.drumList === which ? "" : which; section: win.drumSectionTrack === App.selectedTrack ? win.drumSection : -1 }
             InstrumentPanel { anchors { left: parent.left; right: parent.right; top: parent.top } height: editor.keysHeight; visible: App.instrumentShown && !win.rollOpen; onDrawAsked: win.drawNotes(); onSoundsAsked: { win.arpOpen = false; win.soundsOpen = !win.soundsOpen } onArpAsked: { win.soundsOpen = false; win.arpOpen = !win.arpOpen } }
             EffectRack { anchors { fill: parent; topMargin: editor.keysHeight } visible: App.effectsShown && !App.drummerShown && !win.rollOpen }
             PianoRoll { id: pianoRoll; anchors.fill: parent; visible: win.rollOpen; trackIndex: win.rollTrack; clipIndex: win.rollClip; onDone: { win.rollTrack = -1; win.rollClip = -1 } }

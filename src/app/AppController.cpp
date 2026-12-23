@@ -1471,7 +1471,14 @@ bool AppController::exportToUsualPlaces(bool stems)
 {
     lastExport.clear();
     if (!(stems ? exportStemsNow(QString()) : exportNow(QString()))) return false;
-    const QString said = message(), copy = copyExportToDropbox(lastExport);
+    const QString said = message();
+    if (exportsToDropbox() && cloud->signedIn() && cloud->folderChosen())      // MusicBrew's own sync: it goes up on its own, now or when there is a connection
+    {
+        cloud->sendExport(lastExport);
+        say(said + (said.endsWith(QLatin1Char('.')) ? QString() : QStringLiteral(".")) + QStringLiteral(" A copy is going to Exports in your Dropbox folder."));
+        return true;
+    }
+    const QString copy = copyExportToDropbox(lastExport);
     if (!copy.isEmpty()) say(said + (said.endsWith(QLatin1Char('.')) ? QString() : QStringLiteral(".")) + QStringLiteral(" A copy is in %1.").arg(shownPath(copy)));
     return true;
 }
@@ -2764,6 +2771,10 @@ void AppController::addDrummer(int drummerIndex)
 static const char* const kKitIds[] = { "big-rusty", "virtuosity", "swirly", "unruly", "muldjord", "drs", "808" };
 static const char* const kKitNames[] = { "Big Rusty", "Virtuosity", "Swirly", "Unruly", "Muldjord", "DRS", "808" };
 static constexpr int kKitCount = 7;
+static const char* const kKitAbout[] = {
+    "Oversized 1980s rock kit, played with sticks", "Clean, natural jazz kit, played with sticks", "Small kit played with brushes, soft and close", "Lo-fi, rough and full of character",
+    "Studio kit for heavy rock and metal. Asks for a credit: DrumGizmo.org", "Studio rock kit. Asks for a credit: DrumGizmo.org", "Electronic drums for hip-hop and pop" };
+QVariantList AppController::kitList() const { QVariantList out; for (int i = 0; i < kKitCount; ++i) out.append(QVariantMap { { "name", QLatin1String(kKitNames[i]) }, { "about", QLatin1String(kKitAbout[i]) } }); return out; }
 QStringList AppController::kitNames() const { QStringList out; for (const char* n : kKitNames) out << QLatin1String(n); return out; }
 
 void AppController::withKits(QStringList ids, std::function<void()> then)
@@ -2838,7 +2849,7 @@ void AppController::randomDrummer()
     auto* t = drummerTrack();
     if (!t || !library || loading) return;
     std::vector<int> pool;
-    const std::string want = mood.toStdString();
+    const std::string want = moodFilter().toStdString();
     for (size_t g = 0; g < library->grooves.size(); ++g) if ((int) g != t->groove && (want.empty() || library->grooves[g].mood == want)) pool.push_back((int) g);
     if (pool.empty()) return;
     // The player first, then one of their grooves, so a player with few grooves comes up as often as one with many.
@@ -3926,6 +3937,8 @@ void AppController::removeSection()
 
 int AppController::drummer() const { auto* t = drummerTrack(); return t ? library->grooves[(size_t) t->groove].drummer : -1; }
 
+static QString styleName(const std::string& s) { return s == "hiphop" ? QStringLiteral("Hip-hop") : s == "pop" ? QStringLiteral("Pop") : QStringLiteral("Rock"); }
+
 QVariantList AppController::drummers() const
 {
     QVariantList out;
@@ -3933,16 +3946,8 @@ QVariantList AppController::drummers() const
     for (size_t i = 0; i < library->drummers.size(); ++i)
     {
         const auto& d = library->drummers[i];
-        out.append(QVariantMap { { "name", QString::fromStdString(d.name) }, { "about", QString::fromStdString(d.about) },
-                                 { "count", (int) library->groovesOf((int) i, mood.toStdString()).size() } });
+        out.append(QVariantMap { { "name", QString::fromStdString(d.name) }, { "about", QString::fromStdString(d.about) } });
     }
-    return out;
-}
-
-QStringList AppController::moods() const
-{
-    QStringList out;
-    if (library) for (const auto& m : library->moods) out.append(QString::fromStdString(m));
     return out;
 }
 
@@ -3953,14 +3958,24 @@ QVariantList AppController::moodList() const
     const int d = drummer();
     auto count = [&](const std::string& m) { return d < 0 ? 0 : (int) library->groovesOf(d, m).size(); };
     out.append(QVariantMap { { "name", QString() }, { "count", count({}) } });
-    for (const auto& m : library->moods) out.append(QVariantMap { { "name", QString::fromStdString(m) }, { "count", count(m) } });
+    for (const auto& m : library->moods) if (const int n = count(m)) out.append(QVariantMap { { "name", QString::fromStdString(m) }, { "count", n } });
     return out;
 }
 
+// The mood only counts while the selected track's drummer has it.
+QString AppController::moodFilter() const
+{
+    const int d = drummer();
+    return d >= 0 && !mood.isEmpty() && !library->groovesOf(d, mood.toStdString()).empty() ? mood : QString();
+}
+
+// Choosing a mood plays it: the first groove this drummer has in it, unless they are already on one.
 void AppController::setMoodFilter(const QString& m)
 {
-    if (m == mood) return;
+    if (m == moodFilter()) return;
     mood = m;
+    const QVariantList list = grooves();
+    if (!list.isEmpty() && grooveNumber() == 0) pickGroove(list.first().toMap()["index"].toInt());
     emit drummerChanged();
 }
 
@@ -3970,16 +3985,18 @@ QVariantList AppController::grooves() const
     const int d = drummer();
     if (d < 0) return out;
     // Grooves are named after Adin's moods; repeats of a name are numbered.
+    const QString only = moodFilter();
     std::map<std::string, int> seen, total;
     for (int g : library->groovesOf(d, {})) ++total[library->grooves[(size_t) g].mood];
     for (int g : library->groovesOf(d, {}))
     {
         const auto& gr = library->grooves[(size_t) g];
         const int n = ++seen[gr.mood];
-        if (!mood.isEmpty() && QString::fromStdString(gr.mood) != mood) continue;
+        if (!only.isEmpty() && QString::fromStdString(gr.mood) != only) continue;
         QString title = gr.mood.empty() ? QStringLiteral("Groove") : QString::fromStdString(gr.mood);
         if (total[gr.mood] > 1) title += QStringLiteral(" %1").arg(n);
-        out.append(QVariantMap { { "index", g }, { "title", title }, { "bpm", std::round(gr.bpm) } });
+        out.append(QVariantMap { { "index", g }, { "title", title }, { "bpm", std::round(gr.bpm) }, { "name", title },
+                                 { "about", QStringLiteral("%1, played at %2 BPM").arg(styleName(gr.style)).arg(std::round(gr.bpm)) } });
     }
     return out;
 }
@@ -3991,7 +4008,7 @@ void AppController::pickDrummer(int index)
     auto* t = drummerTrack();
     if (!t || index < 0 || index >= (int) library->drummers.size()) return;
     auto list = library->groovesOf(index, mood.toStdString());
-    if (list.empty()) list = library->groovesOf(index, {});
+    if (list.empty()) { mood.clear(); list = library->groovesOf(index, {}); }      // this drummer does not have that mood
     if (list.empty()) return;
     // Keep the same mood if this drummer has it.
     const std::string current = library->grooves[(size_t) t->groove].mood;
@@ -4012,7 +4029,7 @@ void AppController::pickGroove(int index)
     t->groove = index;
     perform(*t);
     emit drummerChanged();
-    if (intoHipHop && t->kitId != "808") say(QStringLiteral("A hip-hop groove. These were chosen for the 808 kit: step the kit chooser beside Kit pieces to 808."));
+    if (intoHipHop && t->kitId != "808") say(QStringLiteral("A hip-hop groove. These were chosen for the 808 kit: tap the kit's name beside Kit pieces to change to it."));
 }
 
 void AppController::setDrumPad(double loudness, double complexity)

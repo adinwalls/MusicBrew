@@ -34,6 +34,16 @@ QString contentBase() { const QByteArray v = qgetenv("MB_DROPBOX_CONTENT"); retu
 QString webBase() { const QByteArray v = qgetenv("MB_DROPBOX_WEB"); return v.isEmpty() ? QStringLiteral("https://www.dropbox.com") : QString::fromUtf8(v); }
 
 QString loginFile() { return QDir(QStandardPaths::writableLocation(QStandardPaths::AppConfigLocation)).filePath(QStringLiteral("dropbox-login.json")); }
+// Exports still to be sent: {path here: path under Exports}. Kept in a file, so one made without Wi-Fi goes up later.
+QString exportsFile() { return QDir(QStandardPaths::writableLocation(QStandardPaths::AppConfigLocation)).filePath(QStringLiteral("dropbox-exports.json")); }
+QJsonObject exportsDue() { QFile f(exportsFile()); return f.open(QIODevice::ReadOnly) ? QJsonDocument::fromJson(f.readAll()).object() : QJsonObject(); }
+void keepExportsDue(const QJsonObject& o)
+{
+    if (o.isEmpty()) { QFile::remove(exportsFile()); return; }
+    QDir().mkpath(QFileInfo(exportsFile()).absolutePath());
+    QSaveFile f(exportsFile());
+    if (f.open(QIODevice::WriteOnly)) { f.write(QJsonDocument(o).toJson(QJsonDocument::Compact)); f.commit(); }
+}
 QString stateFile() { return QDir(QStandardPaths::writableLocation(QStandardPaths::AppConfigLocation)).filePath(QStringLiteral("dropbox-sync.json")); }
 
 // Dropbox's own fingerprint of a file: SHA-256 of each 4 MB block, then SHA-256 of those joined together.
@@ -192,7 +202,7 @@ struct Dropbox::Client
         if (!f.open(QIODevice::ReadOnly)) { lastError = QStringLiteral("Could not read %1.").arg(localPath); return false; }
         const QJsonObject commit { { "path", remotePath }, { "mode", "overwrite" }, { "mute", true } };
         const qint64 chunk = 32ll * 1024 * 1024;
-        if (f.size() <= 4 * chunk) return content(QStringLiteral("/2/files/upload"), commit, f.readAll()).ok();
+        if (f.size() <= chunk) return content(QStringLiteral("/2/files/upload"), commit, f.readAll()).ok();
         // A large file goes up in pieces.
         Answer a = content(QStringLiteral("/2/files/upload_session/start"), QJsonObject { { "close", false } }, f.read(chunk));
         if (!a.ok()) return false;
@@ -406,7 +416,7 @@ void Dropbox::signOut()
     { std::lock_guard<std::mutex> lock(guard); refreshToken.clear(); accessToken.clear(); }
     accountName.clear(); hasFolder = false; remoteFolder.clear(); onlyInDropbox.clear(); isBrowsing = false;
     saveLogin();
-    QFile::remove(stateFile());
+    QFile::remove(stateFile()); QFile::remove(exportsFile());
     statusText = QStringLiteral("Signed out. Your songs stay on this computer and in Dropbox."); isProblem = false;
     emit changed(); emit browsed(); emit songsChanged();
 }
@@ -489,6 +499,39 @@ QStringList filesUnder(const QString& dir)
 }
 } // namespace
 
+void Dropbox::sendExport(const QString& path)
+{
+    const QFileInfo info(path);
+    if (!signedIn() || !hasFolder || !info.exists()) return;
+    {
+        std::lock_guard<std::mutex> lock(guard);
+        QJsonObject due = exportsDue();
+        if (info.isDir()) for (const QString& rel : filesUnder(path)) due[QDir(path).filePath(rel)] = info.fileName() + QLatin1Char('/') + rel;
+        else due[info.filePath()] = info.fileName();
+        keepExportsDue(due);
+    }
+    syncNow();
+}
+
+bool Dropbox::sendExports(Client& c, const QString& base, int& sent)
+{
+    QJsonObject due;
+    { std::lock_guard<std::mutex> lock(guard); due = exportsDue(); }
+    bool ok = true;
+    for (auto it = due.begin(); it != due.end(); ++it)
+    {
+        if (QFile::exists(it.key()))
+        {
+            say(QStringLiteral("Uploading export · %1").arg(QFileInfo(it.key()).fileName()));
+            if (!c.upload(it.key(), base + QStringLiteral("/Exports/") + it.value().toString())) { ok = false; continue; }
+            ++sent;
+        }
+        std::lock_guard<std::mutex> lock(guard);       // sent, or deleted here before it could be
+        QJsonObject left = exportsDue(); left.remove(it.key()); keepExportsDue(left);
+    }
+    return ok;
+}
+
 void Dropbox::syncPass(Client& c)
 {
     QString folder, open; bool openChanged;
@@ -520,6 +563,8 @@ void Dropbox::syncPass(Client& c)
 
     int sent = 0, fetched = 0, kept = 0;
     bool failed = false;
+    const bool exportsSent = sendExports(c, base, sent);
+    const QString exportsError = c.lastError;
     auto remotePath = [&](const QString& song, const QString& rel) { return base + QLatin1Char('/') + song + QLatin1Char('/') + rel; };
     // Sends every file of a local song that Dropbox does not already hold.
     auto push = [&](const QString& song) {
@@ -590,7 +635,7 @@ void Dropbox::syncPass(Client& c)
     saveState();
     cloudOnly.sort(Qt::CaseInsensitive);
     QMetaObject::invokeMethod(this, [this, cloudOnly] { onlyInDropbox = cloudOnly; emit songsChanged(); }, Qt::QueuedConnection);
-    if (failed) { say(c.lastError, true); return; }
+    if (failed || !exportsSent) { say(failed ? c.lastError : QStringLiteral("An export could not be sent yet: %1").arg(exportsError), true); return; }
     QString text = QStringLiteral("In step with Dropbox · %1").arg(QDateTime::currentDateTime().toString(QStringLiteral("HH:mm")));
     if (sent) text += QStringLiteral(" · %1 file%2 uploaded").arg(sent).arg(sent == 1 ? "" : "s");
     if (fetched) text += QStringLiteral(" · %1 downloaded").arg(fetched);

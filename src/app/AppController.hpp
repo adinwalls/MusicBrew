@@ -124,8 +124,7 @@ class AppController : public QObject
     // The Drummer editor, for the selected track when it is a Drummer track.
     Q_PROPERTY(bool drummerShown READ drummerShown NOTIFY drummerChanged)
     Q_PROPERTY(QVariantList drummers READ drummers NOTIFY drummerChanged)
-    Q_PROPERTY(QStringList moods READ moods CONSTANT)
-    Q_PROPERTY(QVariantList moodList READ moodList NOTIFY drummerChanged)   // [{name, count}]: count = the chosen drummer's grooves in it
+    Q_PROPERTY(QVariantList moodList READ moodList NOTIFY drummerChanged)   // [{name, count}]: the moods the chosen drummer has, and how many grooves in each; first "", all of them
     Q_PROPERTY(QString moodFilter READ moodFilter WRITE setMoodFilter NOTIFY drummerChanged)
     Q_PROPERTY(int drummer READ drummer NOTIFY drummerChanged)
     Q_PROPERTY(QVariantList grooves READ grooves NOTIFY drummerChanged)
@@ -139,6 +138,7 @@ class AppController : public QObject
     Q_PROPERTY(QString grooveTitle READ grooveTitle NOTIFY drummerChanged)
     Q_PROPERTY(QString grooveStyle READ grooveStyle NOTIFY drummerChanged)   // "rock", "hip-hop" or "pop"
     Q_PROPERTY(QStringList kitNames READ kitNames CONSTANT)                 // the kits a Drummer can play
+    Q_PROPERTY(QVariantList kitList READ kitList CONSTANT)                  // the same with a line about each: [{name, about}]
     Q_PROPERTY(int drumKit READ drumKit WRITE setDrumKit NOTIFY drummerChanged)
     Q_PROPERTY(double drumFills READ drumFills WRITE setDrumFills NOTIFY feelChanged)
     Q_PROPERTY(double drumSwing READ drumSwing WRITE setDrumSwing NOTIFY feelChanged)
@@ -270,9 +270,8 @@ public:
 
     bool drummerShown() const { return drummerTrack() != nullptr; }
     QVariantList drummers() const;
-    QStringList moods() const;
     QVariantList moodList() const;
-    QString moodFilter() const { return mood; }
+    QString moodFilter() const;
     void setMoodFilter(const QString& m);
     int drummer() const;
     QVariantList grooves() const;
@@ -291,6 +290,7 @@ public:
     QString grooveTitle() const;
     QString grooveStyle() const;
     QStringList kitNames() const;
+    QVariantList kitList() const;
     int drumKit() const;
     void setDrumKit(int index);
     Q_INVOKABLE void randomDrummer();      // a player, a groove and a kit picked at random (one step to undo)

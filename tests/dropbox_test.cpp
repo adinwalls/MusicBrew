@@ -37,6 +37,7 @@ int main(int argc, char** argv)
         box.chooseFolder(); box.waitUntilIdle(); box.waitUntilIdle();
     }
     else if (cmd == "sync") { if (a.size() > 3) box.setOpenSong(a[3], a.value(4) == "modified"); box.syncNow(); box.waitUntilIdle(); box.waitUntilIdle(); }
+    else if (cmd == "export") { box.sendExport(a.value(3)); box.waitUntilIdle(); box.waitUntilIdle(); }
     else if (cmd == "fetch") { box.fetchSong(a.value(3)); box.waitUntilIdle(); }
     else if (cmd == "cloud") { box.syncNow(); box.waitUntilIdle(); box.waitUntilIdle(); out << "CLOUD " << box.cloudSongs().join(",") << "\n"; }
     out << (box.problem() ? "PROBLEM " : "STATUS ") << box.status() << " | signedIn=" << box.signedIn() << " account=" << box.account() << " folder=" << box.folder() << "\n";

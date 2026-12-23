@@ -61,6 +61,14 @@ int main(int argc, char** argv)
         check(moved == 1 && a.laneStamps()[drums] != before[drums] && a.lane(drums) != lane, "the drummer plays it, and the other tracks are left alone");
         a.undoTake();
         check(std::fabs(a.drumLoudness() - was) < 1e-9 && a.lane(drums) == lane, "undo brings the old playing back");
+        // The drummer first, then only the moods they have, then only what that leaves.
+        bool fits = true;
+        for (int d = 0; d < a.drummers().size(); ++d)
+        {
+            a.pickDrummer(d);
+            for (const QVariant& m : a.moodList()) { a.setMoodFilter(m.toMap()["name"].toString()); fits = fits && a.moodFilter() == m.toMap()["name"].toString() && a.grooves().size() == m.toMap()["count"].toInt() && a.grooves().size() > 0 && a.grooveNumber() > 0; }
+        }
+        check(fits && a.kitList().size() == a.kitNames().size(), "every mood offered has grooves, and one of them plays");
         a.saveSong();
         a.setDrumPad(0.7, 0.7); a.setTempo(a.tempo() + 1); a.saveSong();
         t.start(); while (t.elapsed() < 500) QCoreApplication::processEvents(QEventLoop::AllEvents, 10);

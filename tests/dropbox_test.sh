@@ -71,8 +71,16 @@ song B "Dropped" '{"d":1}'; B sync > /dev/null
 touch "$T/dropbox/.drop-next"
 out=$(A fetch "Dropped"); check "a download cut off part of the way is asked for again and arrives whole" '[ ! -e "$T/dropbox/.drop-next" ] && cmp -s "$T/B/Dropped.musicbrew/Audio/take.wav" "$T/A/Dropped.musicbrew/Audio/take.wav" && cmp -s "$T/B/Dropped.musicbrew/project.json" "$T/A/Dropped.musicbrew/project.json"'
 
+# Exports: a copy of the mix, or of a folder of tracks, goes to Exports beside the songs, and does not count as a song.
+mkdir -p "$T/out/Mine tracks"; head -c 5000 /dev/urandom > "$T/out/Mine 2026.wav"; for n in 1 2; do head -c 3000 /dev/urandom > "$T/out/Mine tracks/0$n Tráck.wav"; done
+out=$(A export "$T/out/Mine 2026.wav"); check "an exported mix is copied to Exports in the synced folder" '[[ "$out" == *"1 file uploaded"* ]] && cmp -s "$T/out/Mine 2026.wav" "$T/dropbox/Music/My Sóngs/Exports/Mine 2026.wav"'
+out=$(A export "$T/out/Mine tracks"); check "exported tracks go there in a folder of their own" '[[ "$out" == *"2 files uploaded"* ]] && diff -r "$T/out/Mine tracks" "$T/dropbox/Music/My Sóngs/Exports/Mine tracks"'
+out=$(A sync); check "an export is sent once" '[[ "$out" == *"In step"* && "$out" != *uploaded* ]]'
+
 kill $MOCK; sleep 0.3
 song A "Offline" '{"x":1}'
 out=$(A sync); check "with Dropbox unreachable it says so and leaves everything alone" '[[ "$out" == *PROBLEM*"Could not reach Dropbox"* ]] && [ -f "$T/A/Offline.musicbrew/project.json" ]'
+head -c 4000 /dev/urandom > "$T/out/Later.wav"; A export "$T/out/Later.wav" > /dev/null
+check "an export made without a connection waits to be sent" 'grep -rq "Later.wav" "$T"/cfgA/ --include=dropbox-exports.json'
 [ $FAILS -eq 0 ] && echo "all passed" || echo "$FAILS FAILED"
 exit $FAILS

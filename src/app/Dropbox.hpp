@@ -60,6 +60,7 @@ public:
     Q_INVOKABLE void makeFolder(const QString& name);    // inside the folder being looked at
     Q_INVOKABLE void chooseFolder();                     // sync with the folder being looked at
     Q_INVOKABLE void syncNow();
+    void sendExport(const QString& path);                // a copy of an exported file, or folder of files, goes to Exports in the synced folder
     void fetchSong(const QString& name);                 // download a song that is only in Dropbox
     void setOpenSong(const QString& name, bool modified) { std::lock_guard<std::mutex> lock(guard); openSong = name; openModified = modified; }
     QString authorizeUrl();                              // (public for the tests)
@@ -79,6 +80,7 @@ private:
     std::function<void(Client&)> waiting;       // interface thread only
     void say(const QString& text, bool error = false);
     void syncPass(Client& c);
+    bool sendExports(Client& c, const QString& base, int& sent);
     void saveLogin() const;
     QString songsDir;
     QString verifier, refreshToken, accessToken, accountName, remoteFolder, statusText, lookingAt, openSong;

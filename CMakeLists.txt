@@ -56,7 +56,7 @@ qt_add_executable(musicbrew
     src/engine/Engine.hpp src/engine/Session.hpp)
 
 set(MB_QML Main.qml Theme.qml Song.qml SideStrip.qml RoundButton.qml RecordButton.qml Knob.qml LevelMeter.qml Segment.qml
-    TrackHeader.qml UpdateBar.qml AutoLine.qml AutoMenu.qml SoundMenu.qml ArpMenu.qml SmallToggle.qml RegionItem.qml InstrumentPanel.qml PianoRoll.qml PillButton.qml DrummerEditor.qml SongMenu.qml SettingsMenu.qml AboutScreen.qml MixerView.qml Fader.qml VuMeter.qml TapeReels.qml MiniKnob.qml DriveTube.qml EffectRack.qml PluginStrip.qml PluginSheet.qml SunoCard.qml)
+    TrackHeader.qml UpdateBar.qml AutoLine.qml AutoMenu.qml SoundMenu.qml ArpMenu.qml SmallToggle.qml RegionItem.qml InstrumentPanel.qml PianoRoll.qml PillButton.qml DrummerEditor.qml SongMenu.qml PickList.qml SettingsMenu.qml AboutScreen.qml MixerView.qml Fader.qml VuMeter.qml TapeReels.qml MiniKnob.qml DriveTube.qml EffectRack.qml PluginStrip.qml PluginSheet.qml SunoCard.qml)
 set(MB_QML_FILES "")
 foreach(f ${MB_QML})
     set_source_files_properties(src/ui/${f} PROPERTIES QT_RESOURCE_ALIAS ${f})
