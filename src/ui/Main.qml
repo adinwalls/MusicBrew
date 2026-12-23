@@ -155,7 +155,7 @@ Window {
     // A song with nothing in it, or nothing changed, just closes.
     property bool leaving: false       // "Don't save" was chosen: let the window go
     onClosing: (close) => {
-        if (App.modified && App.tracks.length > 0 && !leaving) {
+        if (App.modified && Song.tracks.length > 0 && !leaving) {
             close.accepted = false
             settingsMenu.close(); aboutScreen.close()
             songMenu.open(); songMenu.closing = true
@@ -327,12 +327,12 @@ Window {
             Column {
                 y: 30 - lanes.contentY; width: parent.width - 1
                 Repeater {
-                    model: App.tracks.length      // not the list itself: a header must survive its own fader being dragged
-                    TrackHeader { width: parent.width; index: model.index; track: App.tracks[model.index] || ({}); level: App.trackLevels[model.index] || 0; onAutoAsked: win.autoMenuTrack = (win.autoMenuTrack === index ? -1 : index); onRenaming: (on) => { if (on) win.renameBox = editor; else if (win.renameBox === editor) win.renameBox = null } }
+                    model: Song.tracks.length      // not the list itself: a header must survive its own fader being dragged
+                    TrackHeader { width: parent.width; index: model.index; track: Song.tracks[model.index] || ({}); level: App.trackLevels[model.index] || 0; onAutoAsked: win.autoMenuTrack = (win.autoMenuTrack === index ? -1 : index); onRenaming: (on) => { if (on) win.renameBox = editor; else if (win.renameBox === editor) win.renameBox = null } }
                 }
             }
             Column {   // empty state and the two ways to get audio in
-                visible: App.tracks.length === 0
+                visible: Song.tracks.length === 0
                 x: 12; y: 46; width: parent.width - 24; spacing: 12
                 Text {
                     width: parent.width; wrapMode: Text.WordWrap
@@ -352,7 +352,7 @@ Window {
             Flickable {
                 id: lanes
                 anchors { fill: parent; topMargin: 30 }
-                contentWidth: Math.max(width, win.zoom > 1 ? win.songBars * win.barWidth + 40 : width); contentHeight: Math.max(height, App.tracks.length * Theme.trackHeight)
+                contentWidth: Math.max(width, win.zoom > 1 ? win.songBars * win.barWidth + 40 : width); contentHeight: Math.max(height, Song.tracks.length * Theme.trackHeight)
                 boundsBehavior: Flickable.StopAtBounds; clip: true
                 DragHandler {   // the middle mouse button drags the whole view, also over a clip, and lets it glide on
                     id: panDrag
@@ -391,11 +391,11 @@ Window {
                 Column {
                     width: lanes.contentWidth
                     Repeater {
-                        model: App.tracks.length      // not the list itself: a lane (and its waveforms) must survive a fader being dragged
+                        model: Song.tracks.length      // not the list itself: a lane (and its waveforms) must survive a fader being dragged
                         Item {
                             id: lane
                             width: lanes.contentWidth; height: Theme.trackHeight
-                            readonly property var track: App.tracks[index] || ({})
+                            readonly property var track: Song.tracks[index] || ({})
                             readonly property string kind: track.kind || "audio"
                             readonly property int trackIndex: index
                             z: laneRegions.count > 0 && win.selRegionTrack === index ? 2 : 0   // a region dragged to another track stays on top
@@ -403,7 +403,8 @@ Window {
                             Rectangle { anchors.bottom: parent.bottom; width: parent.width; height: 1; color: Theme.border }
                             Repeater {
                                 id: laneRegions
-                                model: App.lanes[lane.trackIndex] || []
+                                readonly property int stamp: App.laneStamps[lane.trackIndex] || 0      // the clips are only made anew when they are others
+                                model: { stamp; return App.lane(lane.trackIndex) }
                                 RegionItem {
                                     region: modelData; kind: lane.kind; barWidth: win.barWidth
                                     trackIndex: lane.trackIndex; regionIndex: index

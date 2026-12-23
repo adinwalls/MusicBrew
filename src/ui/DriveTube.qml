@@ -36,7 +36,7 @@ Item {
         Canvas {   // the valve
             anchors.fill: parent
             property color glow: root.glow
-            property real k: root.strength
+            property real k: Math.round(root.strength * 24) / 24      // in steps too small to see, so it is not drawn again for nothing
             onGlowChanged: requestPaint(); onKChanged: requestPaint()
             onPaint: {
                 var c = getContext("2d"), w = width, h = height, cx = w / 2;

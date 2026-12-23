@@ -13,7 +13,7 @@ Rectangle {
     readonly property var clip: (App.lanes[trackIndex] || [])[clipIndex] || null
     readonly property bool there: !!clip && !!clip.midi
     readonly property real len: there ? clip.lengthBeats : 4
-    readonly property bool bass: (App.tracks[trackIndex] || {}).bass === true
+    readonly property bool bass: (Song.tracks[trackIndex] || {}).bass === true
     readonly property int lowest: bass ? 24 : 36
     readonly property int highest: bass ? 72 : 96
     readonly property int rows: highest - lowest + 1
@@ -169,7 +169,7 @@ Rectangle {
                 property real dl: 0
                 x: (note.beat + dx) * root.beatW; y: (root.highest - note.pitch - dp) * root.rowH + 1
                 width: Math.max(5, (note.length + dl) * root.beatW - 1); height: root.rowH - 2; radius: 3
-                color: Qt.lighter(Theme.trackColor(App.tracks, root.trackIndex), 0.85 + 0.6 * note.velocity)
+                color: Qt.lighter(Theme.trackColor(Song.tracks, root.trackIndex), 0.85 + 0.6 * note.velocity)
                 border.width: picked ? 2 : 1; border.color: picked ? (Theme.dark ? "#ffffff" : "#202020") : "#60000000"
                 z: picked ? 2 : 1
                 MouseArea {     // the body: move in time and up or down

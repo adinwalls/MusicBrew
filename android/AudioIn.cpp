@@ -1,5 +1,6 @@
 #include "AudioIn.hpp"
 #include "AudioOut.hpp"
+#include <cstdlib>
 #include <algorithm>
 #include <atomic>
 #include <chrono>
@@ -94,11 +95,13 @@ bool AudioIn::start()
     impl->began = AudioOut::clock();
     impl->thread = std::thread([this] {
         float x[96];
+        const char* u = std::getenv("MB_TEST_UNSEEN_MS");         // a delay that the device does not own up to
+        const double unseen = u ? std::atof(u) * 0.001 : 0.0;
         for (int64_t frame = 0; impl->on; frame += 96)
         {
             const double caught = impl->began + (double) frame / AudioOut::kRate;
             std::this_thread::sleep_for(std::chrono::duration<double>(std::max(0.0, caught + 0.012 - AudioOut::clock())));      // 12 ms from the air to here
-            for (int i = 0; i < 96; ++i) x[i] = AudioOut::inTheAir(caught + i / AudioOut::kRate);
+            for (int i = 0; i < 96; ++i) x[i] = AudioOut::inTheAir(caught - unseen + i / AudioOut::kRate);
             impl->take(x, x, 96, frame);
         }
     });

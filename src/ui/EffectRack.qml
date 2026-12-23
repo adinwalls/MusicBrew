@@ -12,11 +12,17 @@ Rectangle {
     readonly property real u: Theme.unit
     readonly property var fx: App.effect
     readonly property bool has: fx.type !== undefined
-    readonly property var specs: App.effectSpecs
-    readonly property var track: App.selectedTrack >= 0 && App.selectedTrack < App.tracks.length ? App.tracks[App.selectedTrack] : null
-    function val(i) { return has ? fx.values[i] : 0 }
+    // Each of these is unpacked once here, not again by every knob that reads it.
+    readonly property var specs: unpacked(App.effectSpecs)
+    readonly property var values: has ? unpacked(fx.values) : []
+    function unpacked(list) { const out = []; for (let i = 0; i < list.length; ++i) out.push(list[i]); return out }
+    readonly property var track: App.selectedTrack >= 0 && App.selectedTrack < Song.tracks.length ? Song.tracks[App.selectedTrack] : null
+    function val(i) { return has ? values[i] : 0 }
     // The rack: which effects the track has, and which one's controls are showing.
-    readonly property var rackList: App.rack
+    readonly property var rackList: { const out = unpacked(App.rack); for (const e of out) e.knobs = unpacked(e.knobs); return out }
+    readonly property var curve: { const c = App.levelCurve; return { seconds: c.seconds || 0, level: unpacked(c.level || []), ride: unpacked(c.ride || []) } }
+    readonly property var rackValues: { const from = App.rackValues, out = {}; for (const type in from) out[type] = unpacked(from[type]); return out }
+    function now(type, knob, otherwise) { const v = rackValues[type]; return v !== undefined && knob < v.length ? v[knob] : otherwise }
     property string picked: "voxbrew"
     function slot(type) { for (var i = 0; i < rackList.length; ++i) if (rackList[i].type === type) return rackList[i]; return ({ present: false, enabled: false, knobs: [] }) }
     readonly property string open: {
@@ -57,11 +63,12 @@ Rectangle {
     component K: MiniKnob {
         property string fxType: ""
         property int k: 0
-        readonly property var s: root.slot(fxType).knobs[k] || ({ name: "", min: 0, max: 1, def: 0, unit: "", value: 0 })
+        readonly property var s: root.slot(fxType).knobs[k] || ({ name: "", min: 0, max: 1, def: 0, unit: "" })
+        readonly property real now: root.now(fxType, k, s.def)
         width: Math.round(58 * Math.min(root.u, 1.15)); labelSize: 10
         label: s.name; defaultValue: (s.def - s.min) / (s.max - s.min)
-        value: (s.value - s.min) / (s.max - s.min)
-        valueText: s.unit === "Hz" && s.value <= s.min + 1 ? "Off" : (s.unit === "dB" && s.value > 0 ? "+" : "") + (s.unit === "s" ? s.value.toFixed(2) : s.unit === "dB" ? s.value.toFixed(1) : Math.round(s.value)) + " " + s.unit
+        value: (now - s.min) / (s.max - s.min)
+        valueText: s.unit === "Hz" && now <= s.min + 1 ? "Off" : (s.unit === "dB" && now > 0 ? "+" : "") + (s.unit === "s" ? now.toFixed(2) : s.unit === "dB" ? now.toFixed(1) : Math.round(now)) + " " + s.unit
         onMoved: (n) => App.setRackKnob(fxType, k, s.min + n * (s.max - s.min))
     }
     component Lamp: Rectangle {   // a small lit push button
@@ -89,7 +96,7 @@ Rectangle {
     Item {
         id: header
         x: 16; width: parent.width - 32; height: Math.round(40 * root.u)
-        Rectangle { id: dot; anchors.verticalCenter: parent.verticalCenter; width: 8; height: 8; radius: 4; color: Theme.trackColor(App.tracks, App.selectedTrack) }
+        Rectangle { id: dot; anchors.verticalCenter: parent.verticalCenter; width: 8; height: 8; radius: 4; color: Theme.trackColor(Song.tracks, App.selectedTrack) }
         Text { id: title; anchors { left: dot.right; leftMargin: 10; verticalCenter: parent.verticalCenter } text: "EFFECTS"; color: Theme.text; font.family: Theme.uiFont; font.pixelSize: 13; font.bold: true; font.letterSpacing: 2 }
         Text { id: trackName; anchors { left: title.right; leftMargin: 14; verticalCenter: parent.verticalCenter } text: root.track ? root.track.name : ""; color: Theme.subText; font.family: Theme.uiFont; font.pixelSize: 12 }
         // Doubles: a vocal gets a button that adds a second take under it; a double shows how tightly it follows its lead.
@@ -226,7 +233,7 @@ Rectangle {
                     Canvas {
                         id: rideView
                         anchors { fill: parent; margins: 3 }
-                        property var c: App.levelCurve
+                        property var c: root.curve
                         onCChanged: requestPaint()
                         onWidthChanged: requestPaint()
                         onHeightChanged: requestPaint()
@@ -244,10 +251,10 @@ Rectangle {
                         }
                     }
                     Rectangle {   // playhead
-                        visible: (App.levelCurve.seconds || 0) > 0
+                        visible: (root.curve.seconds || 0) > 0
                         x: 3 + (parent.width - 6) * Math.min(1, App.positionBeats / Math.max(1, App.songBeats)); width: 1; height: parent.height; color: "#ffffff"; opacity: 0.8
                     }
-                    Text { visible: (App.levelCurve.level || []).length === 0; anchors.centerIn: parent; text: "Record or drop a take on this track"; color: Theme.lcdText; opacity: 0.7; font.family: Theme.lcdFont; font.pixelSize: 12 }
+                    Text { visible: (root.curve.level || []).length === 0; anchors.centerIn: parent; text: "Record or drop a take on this track"; color: Theme.lcdText; opacity: 0.7; font.family: Theme.lcdFont; font.pixelSize: 12 }
                 }
             }
             Module {
@@ -264,18 +271,18 @@ Rectangle {
         // ---------------- TuneBrew's panel ----------------
         Row {
             id: tunePanel
-            readonly property bool robot: (root.slot("tunebrew").knobs[6] || { value: 1 }).value < 0.5     // TuneBrew's Classic mode
+            readonly property bool robot: root.now("tunebrew", 6, 1) < 0.5     // TuneBrew's Classic mode
             visible: root.open === "tunebrew"
             width: cols.width - rack.width - cols.spacing; height: parent.height; spacing: 6
             opacity: root.slot("tunebrew").enabled ? 1 : 0.45
             Module {   // the one knob: it turns all the others, gentle to hard
                 id: tuneBig
                 title: "TUNE"; width: Math.round(96 * root.u)
-                readonly property var s: root.slot("tunebrew").knobs[10] || ({ value: 50 })
+                readonly property real now: root.now("tunebrew", 10, 50)
                 Knob {
                     anchors.centerIn: parent; anchors.verticalCenterOffset: -4
-                    size: Math.round(46 * root.u); label: ""; from: 0; to: 100; value: tuneBig.s.value; defaultValue: 50
-                    valueText: tuneBig.s.value < 20 ? "Gentle" : tuneBig.s.value < 62 ? "Natural" : tuneBig.s.value < 88 ? "Firm" : "Hard"
+                    size: Math.round(46 * root.u); label: ""; from: 0; to: 100; value: tuneBig.now; defaultValue: 50
+                    valueText: tuneBig.now < 20 ? "Gentle" : tuneBig.now < 62 ? "Natural" : tuneBig.now < 88 ? "Firm" : "Hard"
                     Accessible.name: "Tune: how strongly the voice is tuned"
                     onMoved: (v) => App.setRackKnob("tunebrew", 10, v)
                 }
@@ -310,8 +317,7 @@ Rectangle {
             visible: root.open === "spacebrew"
             width: cols.width - rack.width - cols.spacing; height: parent.height; spacing: 6
             opacity: root.slot("spacebrew").enabled ? 1 : 0.45
-            readonly property var k: root.slot("spacebrew").knobs
-            function v(i) { return k[i] ? k[i].value : 0 }
+            function v(i) { return root.now("spacebrew", i, 0) }
             readonly property int preset: Math.max(0, Math.min(App.spacePresets.length - 1, Math.round(v(0))))
             Module {
                 title: "SPACE"; width: Math.round(330 * Math.min(root.u, 1.1))
@@ -441,9 +447,8 @@ Rectangle {
             // and it glows with the playing.
             Row {
                 id: cabs
-                readonly property var kn: root.slot("amp").knobs
-                readonly property real drive: kn.length > 0 ? kn[0].value / 100 : 0
-                readonly property real blend: kn.length > 1 ? kn[1].value / 100 : 0.5
+                readonly property real drive: root.now("amp", 0, 0) / 100
+                readonly property real blend: root.now("amp", 1, 50) / 100
                 function burn(d) {      // ember, orange, yellow, white hot
                     const stops = [[0, 0.48, 0.13, 0.07], [0.35, 0.86, 0.27, 0.08], [0.65, 1.0, 0.55, 0.10], [0.85, 1.0, 0.82, 0.30], [1, 1.0, 0.96, 0.84]];
                     for (let i = 1; i < stops.length; ++i) if (d <= stops[i][0]) {

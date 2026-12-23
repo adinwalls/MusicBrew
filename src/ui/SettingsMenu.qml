@@ -103,6 +103,8 @@ Item {
                 }
                 Note { visible: App.tablet; text: "Sing or play: the bar should move, and stay out of the red. A USB interface or headset is used as soon as it is plugged in. Headphones keep the song out of your recording." }
                 PillButton { visible: App.tablet && !App.inputOpen; text: "Allow the microphone"; onClicked: App.allowMicrophone() }
+                PillButton { visible: App.tablet && App.inputOpen; text: App.liningUp ? "Listening…" : "Line up recordings"; enabled: !App.liningUp; opacity: enabled ? 1 : 0.6; onClicked: App.lineUp() }
+                Note { visible: App.tablet && App.inputOpen; text: App.lineUpText !== "" ? App.lineUpText : "If a recording plays back a little late or early: unplug headphones, turn the volume up, and tap this. It plays clicks for five seconds, listens to them, and moves every recording after that to the beat. Once is enough." }
                 Note { visible: !App.tablet; text: App.audioStatus.indexOf("off") >= 0 ? "The audio is off, so there is no input to show." : "Sing or play: the bar should move, and stay out of the red. Set the input's own gain on your interface or in the system's sound settings." }
                 Rectangle { width: parent.width; height: 1; color: Theme.border }
 

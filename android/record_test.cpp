@@ -11,6 +11,7 @@
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QJsonObject>
+#include <QSettings>
 #include <QStandardPaths>
 #include <QTemporaryDir>
 #include <QThread>
@@ -29,6 +30,7 @@ int main(int argc, char** argv)
     QCoreApplication::setOrganizationName("MusicBrewTest"); QCoreApplication::setApplicationName("RecordTest");
     QTemporaryDir unpacked;
     Shelf::setUp(QStringLiteral(MB_LIBRARY), unpacked.path());
+    QSettings().remove("record/lineUp");
     QDir(QStandardPaths::writableLocation(QStandardPaths::AppDataLocation)).removeRecursively();      // the test's own, from last time
     AppController a(true);
     auto song = [&] { a.saveSong("Take"); QFile in(a.songsFolder() + "/Take.musicbrew/project.json"); in.open(QIODevice::ReadOnly); return QJsonDocument::fromJson(in.readAll()).object(); };
@@ -83,6 +85,18 @@ int main(int argc, char** argv)
     check(t.value("instrument")["sound"] == "felt" && t.value("instrument")["arp"]["octaves"] == 2, "with the sound and the arpeggiator they were played with");
     a.seek(8.0); a.recordInstrument("felt", 1, 2, 2); run(2.4); a.playNote(67, 0.8); run(0.3); a.record(); run(0.2);
     check(a.tracks().size() == 4 && song()["tracks"][3]["instrument"]["clips"].toArray().size() == 2, "again with the same sound: the same track");
+
+    // A tablet whose sound arrives later than it says, and the button that finds out.
+    a.newSong();
+    qputenv("MB_TEST_UNSEEN_MS", "11"); a.awake(false); a.awake(true); run(0.2);
+    a.setTempo(97); a.seek(4.0); a.setMetronome(true); a.addAudioTrack(); a.record(); run(6.0); a.setPlaying(false); run(0.2);
+    off = offBeat(0, clicks); check(clicks >= 3 && off > 10.0 && off < 12.0, QStringLiteral("before: %1 ms off").arg(off, 0, 'f', 2));
+    a.setMetronome(false); a.seek(4.0); run(0.1);
+    a.lineUp(); run(0.5); check(a.liningUp(), a.lineUpText()); run(5.6);
+    check(!a.liningUp() && a.recordState() == 0 && a.lineUpText().contains("11 ms late"), a.lineUpText());
+    check(a.tracks().size() == 1 && !a.metronome() && std::fabs(a.positionBeats() - 4.0) < 0.01, "the song is as it was");
+    a.newSong(); a.setTempo(97); a.seek(4.0); a.setMetronome(true); a.addAudioTrack(); a.record(); run(6.0); a.setPlaying(false); run(0.2);
+    off = offBeat(0, clicks); check(clicks >= 3 && off < 1.0, QStringLiteral("after: %1 ms off").arg(off, 0, 'f', 2));
     std::printf(failed ? "%d FAILED\n" : "all passed\n", failed);
     return failed != 0;
 }

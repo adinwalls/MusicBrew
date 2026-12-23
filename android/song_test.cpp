@@ -3,6 +3,7 @@
 #include "../vendor/miniz/miniz.h"
 #include "Shelf.hpp"
 #include <QDir>
+#include <QElapsedTimer>
 #include <QFile>
 #include <QGuiApplication>
 #include <QJsonArray>
@@ -47,6 +48,24 @@ int main(int argc, char** argv)
     check(a.tracks().size() == 4 && a.songName() == "Demo" && !a.modified(), "it opens again: " + a.message());
     a.saveSong();
     check(read(project("Demo")).value("tracks") == first.value("tracks"), "saving it again changes nothing in it");
+    {   // The Feel pad: it moves at once, the drums follow, and only their part of the timeline is drawn again.
+        int drums = 0; while (drums < 4 && !a.tracks()[drums].toMap().value("drummer").toBool()) ++drums;
+        a.setSelectedTrack(drums);
+        const QVariantList before = a.laneStamps(); const QVariant lane = a.lane(drums); const double was = a.drumLoudness();
+        QElapsedTimer t; t.start();
+        for (int i = 0; i < 100; ++i) a.setDrumPad(0.95 - 0.001 * i, 0.9);
+        const double each = t.nsecsElapsed() / 1e8;
+        check(std::fabs(a.drumLoudness() - 0.851) < 1e-9 && each < 1.0, QStringLiteral("the Feel pad moves at once (%1 ms a step)").arg(each, 0, 'f', 3));
+        t.start(); while (t.elapsed() < 600) QCoreApplication::processEvents(QEventLoop::AllEvents, 10);
+        int moved = 0; for (int i = 0; i < 4; ++i) moved += a.laneStamps()[i] != before[i];
+        check(moved == 1 && a.laneStamps()[drums] != before[drums] && a.lane(drums) != lane, "the drummer plays it, and the other tracks are left alone");
+        a.undoTake();
+        check(std::fabs(a.drumLoudness() - was) < 1e-9 && a.lane(drums) == lane, "undo brings the old playing back");
+        a.saveSong();
+        a.setDrumPad(0.7, 0.7); a.setTempo(a.tempo() + 1); a.saveSong();
+        t.start(); while (t.elapsed() < 500) QCoreApplication::processEvents(QEventLoop::AllEvents, 10);
+        check(!a.modified(), "a song saved straight after a change stays saved");
+    }
     const QString mix = place.filePath("mix.wav");
     check(a.exportNow(mix) && QFileInfo(mix).size() > 3000000, "it exports: " + a.message());
     { const QString again = place.filePath("again.wav"); a.setPlaying(true); const bool ok = a.exportNow(again); const double off = (double) (QFileInfo(again).size() - QFileInfo(mix).size()) / 6.0 / 48000.0;

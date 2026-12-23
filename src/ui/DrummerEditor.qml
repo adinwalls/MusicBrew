@@ -11,7 +11,7 @@ Rectangle {
     color: Theme.panel
     clip: true
     readonly property real u: Theme.unit
-    readonly property var track: App.selectedTrack >= 0 && App.selectedTrack < App.tracks.length ? App.tracks[App.selectedTrack] : null
+    readonly property var track: App.selectedTrack >= 0 && App.selectedTrack < Song.tracks.length ? Song.tracks[App.selectedTrack] : null
     readonly property var kit: track && track.kit ? track.kit : []
     // The section picked on the timeline: the kit pieces switch on and off there only (-1: in the whole track).
     property int section: -1

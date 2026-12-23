@@ -1,6 +1,7 @@
 // Two tape reels that turn while the song plays. The more tape drive, the warmer the glow.
 import QtQuick
 import MusicBrew
+import MusicBrew.Backend
 
 Item {
     id: root
@@ -8,7 +9,8 @@ Item {
     property real amount: 0.3
     width: 170; height: 86
     property real angle: 0
-    NumberAnimation on angle { from: 0; to: 360; duration: 2600; loops: Animation.Infinite; running: root.running && root.visible }
+    NumberAnimation on angle { from: 0; to: 360; duration: 2600; loops: Animation.Infinite; running: root.running && root.visible && !App.tablet }
+    Connections { target: App; enabled: App.tablet && root.running && root.visible; function onTick() { root.angle = (root.angle + 4.57) % 7200 } }     // with everything else that moves there, 30 times a second
 
     Rectangle {
         anchors.fill: parent; radius: 8

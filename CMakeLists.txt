@@ -55,14 +55,14 @@ qt_add_executable(musicbrew
     src/engine/Instrument.cpp src/engine/Instrument.hpp
     src/engine/Engine.hpp src/engine/Session.hpp)
 
-set(MB_QML Main.qml Theme.qml SideStrip.qml RoundButton.qml RecordButton.qml Knob.qml LevelMeter.qml Segment.qml
+set(MB_QML Main.qml Theme.qml Song.qml SideStrip.qml RoundButton.qml RecordButton.qml Knob.qml LevelMeter.qml Segment.qml
     TrackHeader.qml UpdateBar.qml AutoLine.qml AutoMenu.qml SoundMenu.qml ArpMenu.qml SmallToggle.qml RegionItem.qml InstrumentPanel.qml PianoRoll.qml PillButton.qml DrummerEditor.qml SongMenu.qml SettingsMenu.qml AboutScreen.qml MixerView.qml Fader.qml VuMeter.qml TapeReels.qml MiniKnob.qml DriveTube.qml EffectRack.qml PluginStrip.qml PluginSheet.qml SunoCard.qml)
 set(MB_QML_FILES "")
 foreach(f ${MB_QML})
     set_source_files_properties(src/ui/${f} PROPERTIES QT_RESOURCE_ALIAS ${f})
     list(APPEND MB_QML_FILES src/ui/${f})
 endforeach()
-set_source_files_properties(src/ui/Theme.qml PROPERTIES QT_QML_SINGLETON_TYPE TRUE)
+set_source_files_properties(src/ui/Theme.qml src/ui/Song.qml PROPERTIES QT_QML_SINGLETON_TYPE TRUE)
 
 set(MB_FONTS RedHatDisplay-Regular.ttf RedHatDisplay-Bold.ttf ShareTechMono-Regular.ttf)
 set(MB_FONT_FILES "")

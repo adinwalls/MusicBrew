@@ -28,7 +28,7 @@ Rectangle {
     readonly property bool busy: mover.active || leftCut.active || rightCut.active || fadeInDrag.active || fadeOutDrag.active
     z: busy ? 5 : 0
     opacity: mover.active ? 0.8 : 1
-    readonly property color base: kind === "drums" ? Theme.drumRegion : Theme.trackColor(App.tracks, trackIndex)
+    readonly property color base: kind === "drums" ? Theme.drumRegion : Theme.trackColor(Song.tracks, trackIndex)
     x: start * beatW + 1 + moveX + cutL
     width: Math.max(4, len * beatW - 2 - cutL + cutR)
     y: 4 + moveY; height: Theme.trackHeight - 8
@@ -46,7 +46,13 @@ Rectangle {
         id: wave
         // While an edge is being dragged the picture keeps its place and scale, and the region's edge crops it:
         // you see exactly what the trim keeps. (Audio brought back by dragging outwards is drawn on letting go.)
-        x: -root.cutL; y: 17; width: Math.max(4, root.len * root.beatW - 2); height: parent.height - 19
+        x: -root.cutL; y: 17; width: 4; height: parent.height - 19
+        // While the timeline is being zoomed the picture is stretched to fit; it is drawn again when that comes to rest.
+        readonly property real fit: Math.max(4, root.len * root.beatW - 2)
+        transform: Scale { xScale: wave.fit / wave.width }
+        onFitChanged: zoomed.restart()
+        Component.onCompleted: { width = fit; zoomed.stop() }
+        Timer { id: zoomed; interval: 120; onTriggered: wave.width = wave.fit }
         property var peaks: root.region.peaks || []
         property var hits: root.region.hits || []
         property var notes: root.region.notes || []

@@ -2,6 +2,7 @@
 // `level` is a linear peak (0..1); 0 VU sits at about -10 dBFS.
 import QtQuick
 import MusicBrew
+import MusicBrew.Backend
 
 Item {
     id: root
@@ -13,7 +14,11 @@ Item {
     readonly property real target: Math.max(0, Math.min(1, (vu + 20) / 23))
     property real needle: 0
     // The needle chases the level: quick up, slower back, like the real ballistics.
-    Timer { interval: 16; running: root.visible; repeat: true; onTriggered: root.needle += (root.target - root.needle) * (root.target > root.needle ? 0.28 : 0.09) }
+    // It rests when it has arrived. A tablet moves it 30 times a second, a computer 60.
+    Timer {
+        interval: App.tablet ? 33 : 16; repeat: true; running: root.visible && Math.abs(root.target - root.needle) > 0.001
+        onTriggered: { const up = root.target > root.needle; root.needle += (root.target - root.needle) * (App.tablet ? (up ? 0.48 : 0.17) : (up ? 0.28 : 0.09)) }
+    }
 
     Rectangle {   // bezel
         anchors.fill: parent; radius: 8
@@ -23,11 +28,9 @@ Item {
         }
         border.width: 1; border.color: "#000000"
     }
-    Canvas {
+    Canvas {      // the dial is drawn once; only the needle over it moves
         id: face
         anchors { fill: parent; margins: 5 }
-        property real n: root.needle
-        onNChanged: requestPaint()
         onWidthChanged: requestPaint()
         onPaint: {
             var c = getContext("2d"), w = width, h = height, cx = w / 2, cy = h * 1.24, r = h * 0.80;
@@ -53,16 +56,19 @@ Item {
             c.fillStyle = "#2a2118"; c.font = "bold " + Math.round(h * 0.15) + "px '" + Theme.uiFont + "'";
             c.fillText("VU", cx, h * 0.80);
             c.font = Math.round(h * 0.1) + "px '" + Theme.uiFont + "'"; c.fillText(root.label, w - h * 0.12, h * 0.92);
-            // needle, with its shadow
-            var na = ang(n);
-            c.strokeStyle = "rgba(0,0,0,0.25)"; c.lineWidth = 2.5;
-            c.beginPath(); c.moveTo(cx + 3, cy + 2); c.lineTo(cx + 3 + Math.cos(na) * (r + h * 0.06), cy + 2 + Math.sin(na) * (r + h * 0.06)); c.stroke();
-            c.strokeStyle = "#1a1410"; c.lineWidth = 1.6;
-            c.beginPath(); c.moveTo(cx, cy); c.lineTo(cx + Math.cos(na) * (r + h * 0.06), cy + Math.sin(na) * (r + h * 0.06)); c.stroke();
-            // glass highlight
-            var gl = c.createLinearGradient(0, 0, 0, h * 0.5);
-            gl.addColorStop(0, "rgba(255,255,255,0.35)"); gl.addColorStop(1, "rgba(255,255,255,0)");
-            c.fillStyle = gl; c.fillRect(0, 0, w, h * 0.5);
+        }
+        Item {
+            anchors.fill: parent; clip: true
+            component Needle: Rectangle {
+                height: face.height * 0.86; y: face.height * 1.24 - height; antialiasing: true
+                transformOrigin: Item.Bottom; rotation: (root.needle * 2 - 1) * 0.86 * 180 / Math.PI
+            }
+            Needle { x: face.width / 2 - width / 2 + 3; width: 2.5; color: "#40000000" }
+            Needle { x: face.width / 2 - width / 2; width: 1.6; color: "#1a1410" }
+        }
+        Rectangle {   // glass highlight
+            width: parent.width; height: parent.height / 2
+            gradient: Gradient { GradientStop { position: 0; color: "#59ffffff" } GradientStop { position: 1; color: "#00ffffff" } }
         }
     }
     Rectangle {   // the lamp glows as the level rises

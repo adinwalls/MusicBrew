@@ -7,6 +7,12 @@ import MusicBrew.Backend
 
 Rectangle {
     id: root
+    // While the mixer is out of sight it does not follow the song: the strips stay as they were and catch up when it opens.
+    property var tracks: []
+    function follow() { if (visible) tracks = Song.tracks }
+    onVisibleChanged: follow()
+    Component.onCompleted: follow()
+    Connections { target: Song; function onTracksChanged() { root.follow() } }
     readonly property real u: Theme.unit
     readonly property real stripW: Math.round(92 * Math.min(u, 1.12))
     readonly property color face: Theme.dark ? "#1b2b25" : "#DEDBD2"
@@ -50,12 +56,12 @@ Rectangle {
             Repeater {
                 // The model is only how many tracks there are, so a strip is not rebuilt (and a drag not cut
                 // short) every time one of its values changes; each strip reads its own track.
-                model: App.tracks.length
+                model: root.tracks.length
                 Rectangle {
                     id: strip
-                    readonly property var t: App.tracks[index] || ({ name: "", kind: "audio", effect: "", volume: 0.8, pan: 0, send: 0, tape: 0, drive: 0 })
+                    readonly property var t: root.tracks[index] || ({ name: "", kind: "audio", effect: "", volume: 0.8, pan: 0, send: 0, tape: 0, drive: 0 })
                     readonly property bool selected: App.selectedTrack === index
-                    readonly property color tint: Theme.trackColor(App.tracks, index)
+                    readonly property color tint: Theme.trackColor(root.tracks, index)
                     width: root.stripW; height: row.height
                     color: index % 2 ? root.faceAlt : root.face
                     Rectangle { anchors.right: parent.right; width: 1; height: parent.height; color: "#000000"; opacity: 0.35 }
@@ -86,7 +92,7 @@ Rectangle {
                                 valueText: strip.t.drive < 0.005 ? "Off" : Math.round(strip.t.drive * 100) + "%"
                                 onMoved: (v) => App.setTrackDrive(index, v)
                                 Rectangle {   // green, yellow, orange, red
-                                    readonly property real heat: App.trackHeats[index] || 0
+                                    readonly property real heat: root.visible ? App.trackHeats[index] || 0 : 0
                                     readonly property bool lit: strip.t.drive > 0.005 && App.analog
                                     anchors { right: parent.right; rightMargin: -3; top: parent.top; topMargin: 1 }
                                     width: 7; height: 7; radius: 3.5
@@ -114,7 +120,7 @@ Rectangle {
                         anchors { horizontalCenter: parent.horizontalCenter; top: buttons.bottom; topMargin: 12; bottom: label.top; bottomMargin: 10 }
                         spacing: 8
                         Fader { height: parent.height; value: strip.t.volume; name: strip.t.name + " level"; capColor: strip.tint; onMoved: (v) => App.setTrackVolume(index, v) }
-                        Ladder { height: parent.height - Math.round(30 * Theme.unit); y: Math.round(15 * Theme.unit); level: App.trackLevels[index] || 0 }
+                        Ladder { height: parent.height - Math.round(30 * Theme.unit); y: Math.round(15 * Theme.unit); level: root.visible ? App.trackLevels[index] || 0 : 0 }
                     }
                     Rectangle {   // an effect on this track shows as a small lit tag above the name
                         visible: (strip.t.effects || "").length > 0
@@ -139,7 +145,7 @@ Rectangle {
             }
         }
         Column {   // nothing to mix yet
-            visible: App.tracks.length === 0
+            visible: Song.tracks.length === 0
             anchors.centerIn: parent; spacing: 12
             Text { anchors.horizontalCenter: parent.horizontalCenter; text: "The console is empty."; color: Theme.subText; font.family: Theme.uiFont; font.pixelSize: 14 }
             PillButton { anchors.horizontalCenter: parent.horizontalCenter; text: App.busy ? "Loading…" : "Add a Drummer"; enabled: !App.busy; onClicked: App.addDrummer(-1) }
@@ -164,8 +170,8 @@ Rectangle {
             x: 18; y: 16; width: parent.width - 36 - 76; spacing: 7
             Row {
                 spacing: 8
-                VuMeter { width: (masterCol.width - 8) / 2; level: App.levelLeft; label: "L" }
-                VuMeter { width: (masterCol.width - 8) / 2; level: App.levelRight; label: "R" }
+                VuMeter { width: (masterCol.width - 8) / 2; level: root.visible ? App.levelLeft : 0; label: "L" }
+                VuMeter { width: (masterCol.width - 8) / 2; level: root.visible ? App.levelRight : 0; label: "R" }
             }
             // The analog switch: the whole console and tape path, in or out, for comparing.
             Row {
@@ -193,7 +199,7 @@ Rectangle {
             // Drive on the whole mix: the valve glows by how hard the saturator is pushed.
             Row {
                 spacing: 10; opacity: App.analog ? 1 : 0.4
-                DriveTube { id: driveTube; width: Math.round(74 * Math.min(root.u, 1.1)); height: width; heat: App.masterHeat; on: App.masterDrive > 0.005 && App.analog }
+                DriveTube { id: driveTube; width: Math.round(74 * Math.min(root.u, 1.1)); height: width; heat: root.visible ? App.masterHeat : 0; on: App.masterDrive > 0.005 && App.analog }
                 Knob {
                     anchors.verticalCenter: parent.verticalCenter
                     size: Math.round(34 * root.u); label: "Drive"; from: 0; to: 1; value: App.masterDrive; defaultValue: 0
@@ -278,7 +284,7 @@ Rectangle {
                 anchors { horizontalCenter: parent.horizontalCenter; top: loudKnob.bottom; topMargin: 8; bottom: masterTape.top; bottomMargin: 10 }
                 spacing: 6
                 Fader { height: parent.height; value: App.volume; name: "Master level"; capColor: "#FF5A4D"; onMoved: (v) => App.volume = v }
-                Ladder { height: parent.height - Math.round(30 * Theme.unit); y: Math.round(15 * Theme.unit); level: Math.max(App.levelLeft, App.levelRight) }
+                Ladder { height: parent.height - Math.round(30 * Theme.unit); y: Math.round(15 * Theme.unit); level: root.visible ? Math.max(App.levelLeft, App.levelRight) : 0 }
             }
             Rectangle {
                 id: masterTape

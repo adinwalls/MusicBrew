@@ -198,12 +198,17 @@ AppController::AppController(bool startAudio, QObject* parent) : QObject(parent)
                 { m["volume"] = g; m["pan"] = pn; m["send"] = sd; trackList[i] = m; moved = true; }
             }
             if (moved) emit tracksChanged();
-            if (knobs && engine.isPlaying()) emit effectChanged();
+            if (knobs && engine.isPlaying()) emit rackValuesChanged();
         }
         idlePlugins();
         emit tick();
     });
     timer.start(33);
+    connect(this, &AppController::drummerChanged, this, &AppController::feelChanged);
+    connect(this, &AppController::effectChanged, this, &AppController::rackValuesChanged);
+    drumTimer.setSingleShot(true); drumDrawTimer.setSingleShot(true);
+    connect(&drumTimer, &QTimer::timeout, this, [this] { performNow(); engine.publish(session.makeSnapshot(engine.sampleRate())); });
+    connect(&drumDrawTimer, &QTimer::timeout, this, [this] { sessionChanged(); });
     connect(this, &AppController::selectedTrackChanged, this, [this] {
         if (!sheet.isEmpty() && sheet.value("target").toInt() == 0) sheet.clear();     // the sheet was about the track that was selected
         emit pluginsChanged(); emit pluginValuesChanged();
@@ -320,6 +325,82 @@ void AppController::allowMicrophone()
 #endif
 }
 
+void AppController::lineUp()
+{
+#if defined(MB_TABLET)
+    if (taking || exporting || loading) return;
+    if (!Microphone::allowed()) { Microphone::ask(this, [this](bool yes) { if (yes) lineUp(); else say(kNoMicrophone); }); return; }
+    if (engine.isPlaying()) setPlaying(false);
+    if (!output.running() || !output.startInput()) { lineUpSaid = QStringLiteral("Could not open the microphone."); emit inputsChanged(); return; }
+    catchUp();
+    // An empty song at 120 for the clicks to play in; the real one comes back in finishLineUp().
+    returnBeat = engine.positionBeats();
+    auto* quiet = new musicbrew::Snapshot;
+    quiet->samplesPerBeat = 0.5 * engine.sampleRate(); quiet->loopLength = (int64_t) (60.0 * engine.sampleRate());
+    engine.publish(quiet);
+    clickBefore = engine.getMetronome(); volumeBefore = engine.getVolume();
+    engine.setMetronome(true); engine.setVolume(0.8f);
+    engine.punchFrom.store(-1); engine.punchTo.store(-1);
+    engine.seek(0.0);
+    takeL.clear(); takeR.clear();
+    taking = lining = true;
+    engine.startRecording(0);
+    wasPlaying = true; emit playingChanged();
+    lineUpSaid = QStringLiteral("Listening to the clicks…"); emit inputsChanged();
+    QTimer::singleShot(5500, this, [this] { if (lining) setPlaying(false); });
+#endif
+}
+
+// takeL starts where Android says the first beat was heard. Finds each click, and how far from its beat it really is.
+void AppController::finishLineUp()
+{
+    lining = false;
+    engine.setMetronome(clickBefore); engine.setVolume(volumeBefore);
+    engine.publish(session.makeSnapshot(engine.sampleRate()));
+    if (returnBeat >= 0.0) engine.seek(returnBeat);
+    const double sr = engine.sampleRate();
+    const int span = (int) (0.06 * sr), from = (int) (-0.05 * sr), to = (int) (0.2 * sr);
+    std::vector<double> off;
+    for (int beat = 1; ; ++beat)
+    {
+        const int64_t at = (int64_t) (beat * 0.5 * sr);
+        if (at + to + span > (int64_t) takeL.size()) break;
+        // The click itself (Engine::renderClick) is slid along the recording; its phase does not matter, so both of its waves are tried.
+        const double hz = beat % 4 == 0 ? 1760.0 : 880.0;
+        std::vector<double> c((size_t) span), s((size_t) span), fit((size_t) (to - from));
+        for (int i = 0; i < span; ++i) { const double e = std::exp(-i / sr / 0.012), w = 2.0 * M_PI * hz * i / sr; c[(size_t) i] = e * std::cos(w); s[(size_t) i] = e * std::sin(w); }
+        for (int d = from; d < to; ++d)
+        {
+            double a = 0.0, b = 0.0; const float* x = takeL.data() + at + d;
+            for (int i = 0; i < span; i += 2) { a += x[i] * c[(size_t) i]; b += x[i] * s[(size_t) i]; }
+            fit[(size_t) (d - from)] = std::hypot(a, b);
+        }
+        const auto best = std::max_element(fit.begin(), fit.end());
+        const double peak = *best, where = (double) (best - fit.begin() + from) / sr;
+        std::nth_element(fit.begin(), fit.begin() + (long) (fit.size() / 2), fit.end());
+        if (peak > 0.01 && peak > 5.0 * fit[fit.size() / 2]) off.push_back(where);
+    }
+    takeL.clear(); takeR.clear();
+    double middle = 0.0; int agree = 0;
+    if (!off.empty())
+    {
+        std::nth_element(off.begin(), off.begin() + (long) (off.size() / 2), off.end());
+        middle = off[off.size() / 2];
+        for (const double o : off) agree += std::fabs(o - middle) < 0.002;
+    }
+    if (agree >= 5 && agree * 3 >= (int) off.size() * 2)
+    {
+        QSettings().setValue("record/lineUp", middle);
+        const double ms = std::fabs(middle) * 1000.0;
+        lineUpSaid = ms < 1.0 ? QStringLiteral("Recordings already land on the beat.")
+                              : QStringLiteral("Done. Recordings landed %1 ms %2, and are now moved to the beat.").arg(ms, 0, 'f', 0).arg(middle > 0.0 ? QStringLiteral("late") : QStringLiteral("early"));
+    }
+    else lineUpSaid = QStringLiteral("The microphone did not hear the clicks well enough. Unplug headphones, turn the volume up, keep the room quiet, and try again.");
+    say(lineUpSaid);
+    updateInput();
+    emit inputsChanged();
+}
+
 void AppController::finishTake()
 {
     taking = false;
@@ -335,8 +416,10 @@ void AppController::finishTake()
     // drop that much from the front so the take lines up with what was heard.
     // On top of the delays PipeWire reports, the input always arrives one buffer behind the output
     // (measured by feeding the click back into the input: 256 samples at a 256-sample buffer).
-    const size_t shift = std::min(takeL.size(), (size_t) std::llround(latency * engine.sampleRate()) + (size_t) (tablet() ? 0 : std::max(0, output.bufferFrames())));      // Android's figure is already exact
+    const double measured = tablet() && !lining ? QSettings().value("record/lineUp", 0.0).toDouble() : 0.0;      // lineUp()
+    const size_t shift = std::min(takeL.size(), (size_t) std::llround(std::max(0.0, latency + measured) * engine.sampleRate()) + (size_t) (tablet() ? 0 : std::max(0, output.bufferFrames())));      // Android's figure is already exact
     takeL.erase(takeL.begin(), takeL.begin() + (long) shift); takeR.erase(takeR.begin(), takeR.begin() + (long) shift);
+    if (lining) { finishLineUp(); return; }
     if (start >= 0 && punchFrom >= 0 && punchTo > punchFrom)      // a punched take is cut to its range exactly
     {
         const size_t front = std::min(takeL.size(), (size_t) std::max<int64_t>(0, punchFrom - start));
@@ -673,6 +756,7 @@ void AppController::remember(const QString& tag)
     const bool same = !tag.isEmpty() && tag == lastUndoTag && now - lastUndoAt < 1500;     // one drag of a knob is one step
     lastUndoTag = tag; lastUndoAt = now;
     if (same) return;
+    performNow();
     undoStack.push_back(capture());
     if (undoStack.size() > 100) undoStack.erase(undoStack.begin());
     redoStack.clear();
@@ -1283,6 +1367,7 @@ static QString musicFolder()
 
 bool AppController::exportStemsNow(const QString& toFolder)
 {
+    catchUp();
     QString folder = toFolder;
     if (folder.isEmpty())
         folder = musicFolder() + QStringLiteral("/MusicBrew/Exports/%1 tracks %2")
@@ -1319,6 +1404,7 @@ bool AppController::exportStemsNow(const QString& toFolder)
 
 bool AppController::exportNow(const QString& toFile)
 {
+    catchUp();
     QString file = toFile;
     if (file.isEmpty())
     {
@@ -1610,7 +1696,24 @@ void AppController::setRackKnob(const QString& type, int knob, double value)
     remember(QStringLiteral("knob %1 %2 %3").arg(selected).arg(type).arg(knob));
     auto* slot = t ? slotOf(*t, type) : nullptr;
     if (!slot || !*slot || type == QLatin1String("voxbrew")) return;
-    (*slot)->setParam(knob, (float) value); markChanged(); emit effectChanged();
+    (*slot)->setParam(knob, (float) value); markChanged();
+    if (type == QLatin1String("levelbrew")) emit effectChanged(); else emit rackValuesChanged();        // LevelBrew's picture follows its knobs
+}
+
+QVariantMap AppController::rackValues() const
+{
+    QVariantMap out;
+    const auto* t = effectTrack();
+    if (!t) return out;
+    const std::pair<const char*, const musicbrew::Insert*> all[] = { { "levelbrew", t->level.get() }, { "tunebrew", t->tune.get() }, { "amp", t->amp.get() }, { "eq", t->eq.get() }, { "compressor", t->comp.get() }, { "spacebrew", t->space.get() } };
+    for (const auto& [type, fx] : all)
+    {
+        if (!fx) continue;
+        QVariantList v;
+        for (int i = 0; i < fx->numParams(); ++i) v.append((double) fx->param(i));
+        out.insert(QString::fromLatin1(type), v);
+    }
+    return out;
 }
 
 QVariantList AppController::rack() const
@@ -2100,7 +2203,9 @@ void AppController::setTempo(double bpm)
     session.gridOffset = std::fmod(session.gridOffset * k, 4.0);
     session.tempo = bpm;
     QSettings().setValue("transport/tempo", bpm);
-    sessionChanged();
+    engine.publish(session.makeSnapshot(engine.sampleRate()));      // heard at once; the timeline follows ten times a second while the tempo is dragged
+    markChanged();
+    if (!drumDrawTimer.isActive()) drumDrawTimer.start(100);
     emit tempoChanged();
 }
 
@@ -2204,6 +2309,7 @@ void AppController::say(const QString& text)
 
 void AppController::sessionChanged()
 {
+    performNow(); drumDrawTimer.stop();
     markChanged();
     for (auto& t : session.tracks)       // every track gets its analog channel (made here, off the audio thread)
         if (!t.shared->strip) t.shared->strip = musicbrew::makeChannelStrip(engine.sampleRate());
@@ -2216,7 +2322,7 @@ void AppController::sessionChanged()
     const double spb = engine.sampleRate() * 60.0 / session.tempo;
     songLength = session.lengthBeats(engine.sampleRate());
     trackList.clear();
-    laneList.clear();
+    const QVariantList lanesBefore = std::exchange(laneList, {});
     int colour = -1;        // audio tracks take the colours in turn; a double wears its lead's; the stems of one song share one
     int tint = 0;
     std::map<std::string, int> groupColour;
@@ -2310,6 +2416,9 @@ void AppController::sessionChanged()
     updateLive();
     emit effectChanged();
     emit tracksChanged();
+    QVariantList stamps;
+    for (int i = 0; i < laneList.size(); ++i) stamps.append(i < lanesBefore.size() && i < stampList.size() && lanesBefore[i] == laneList[i] ? stampList[i] : QVariant(++laneStamp));
+    if (stamps != stampList) { stampList = stamps; emit laneStampsChanged(); }
     emit lanesChanged();
     emit pluginsChanged();
 }
@@ -2941,6 +3050,7 @@ bool AppController::recover()
 
 bool AppController::saveTo(const QString& folder, bool recovery)
 {
+    catchUp();
     QDir dir(folder);
     if (!dir.mkpath(QStringLiteral("Audio"))) { say(QStringLiteral("Could not create %1").arg(folder)); return false; }
     const QString audioDir = dir.filePath(QStringLiteral("Audio"));
@@ -3627,6 +3737,26 @@ musicbrew::Track* AppController::drummerTrack()
 }
 const musicbrew::Track* AppController::drummerTrack() const { return const_cast<AppController*>(this)->drummerTrack(); }
 
+void AppController::performSoon(musicbrew::Track& t)
+{
+    if (const auto due = drumsDue.lock(); due && due != t.shared) performNow();
+    drumsDue = t.shared;
+    markChanged();
+    emit feelChanged();
+    if (!drumTimer.isActive()) drumTimer.start(100);
+    drumDrawTimer.start(300);
+}
+
+void AppController::catchUp() { if (!drumsDue.expired() || drumDrawTimer.isActive()) sessionChanged(); }
+
+void AppController::performNow()
+{
+    drumTimer.stop();
+    const auto due = drumsDue.lock();
+    drumsDue.reset();
+    if (due) for (auto& t : session.tracks) if (t.shared == due) performInto(t);
+}
+
 void AppController::perform(musicbrew::Track& t)
 {
     if (!library || t.groove < 0) return;
@@ -3902,8 +4032,7 @@ void AppController::setDrumPad(double loudness, double complexity)
         if (loudness == t->loudness && complexity == t->complexity) return;
         t->loudness = loudness; t->complexity = complexity;
     }
-    perform(*t);
-    emit drummerChanged();
+    performSoon(*t);
 }
 
 void AppController::setDrumPercussion(bool on)
@@ -3934,7 +4063,7 @@ void AppController::setDrumFills(double v)
     auto* t = drummerTrack();
     v = std::clamp(v, 0.0, 1.0);
     if (!t || v == t->style.fills) return;
-    t->style.fills = v; perform(*t); emit drummerChanged();
+    t->style.fills = v; performSoon(*t);
 }
 
 void AppController::setDrumSwing(double v)
@@ -3943,7 +4072,7 @@ void AppController::setDrumSwing(double v)
     auto* t = drummerTrack();
     v = std::clamp(v, 0.0, 1.0);
     if (!t || v == t->style.swing) return;
-    t->style.swing = v; perform(*t); emit drummerChanged();
+    t->style.swing = v; performSoon(*t);
 }
 
 void AppController::setDrumTime(int v)

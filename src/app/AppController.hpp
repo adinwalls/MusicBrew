@@ -44,6 +44,7 @@ class AppController : public QObject
     // The rack: every effect a track can have, in the order the sound passes through them:
     // [{type, name, role, about, present, enabled, knobs: [{name, min, max, def, unit, value}]}]
     Q_PROPERTY(QVariantList rack READ rack NOTIFY effectChanged)
+    Q_PROPERTY(QVariantMap rackValues READ rackValues NOTIFY rackValuesChanged)   // {type: [value of each knob]}: all that changes while one is turned
     // Other people's plugins (LV2): up to four on each track and four on the master. A "target" is 0 for the
     // selected track and 1 for the master; 2 is the instrument plugin that plays the selected instrument track
     // (its one slot is 0), and 3 is the list of MIDI files to import (that sheet only chooses).
@@ -82,6 +83,7 @@ class AppController : public QObject
     // which only changes when the song itself does.
     Q_PROPERTY(QVariantList tracks READ tracks NOTIFY tracksChanged)
     Q_PROPERTY(QVariantList lanes READ lanes NOTIFY lanesChanged)               // per track, its clips
+    Q_PROPERTY(QVariantList laneStamps READ laneStamps NOTIFY laneStampsChanged)
     Q_PROPERTY(double songBeats READ songBeats NOTIFY lanesChanged)
     Q_PROPERTY(double punchStart READ punchStart NOTIFY punchChanged)   // beats; -1: no punch range
     Q_PROPERTY(double punchEnd READ punchEnd NOTIFY punchChanged)
@@ -104,6 +106,8 @@ class AppController : public QObject
     Q_PROPERTY(QStringList inputNames READ inputNames NOTIFY inputsChanged)
     Q_PROPERTY(int inputIndex READ inputIndex WRITE setInputIndex NOTIFY inputsChanged)
     Q_PROPERTY(bool inputOpen READ inputOpen NOTIFY inputsChanged)
+    Q_PROPERTY(bool liningUp READ liningUp NOTIFY inputsChanged)
+    Q_PROPERTY(QString lineUpText READ lineUpText NOTIFY inputsChanged)
     Q_PROPERTY(bool inputListening READ inputListening WRITE setInputListening NOTIFY inputsChanged)   // keep the input open to show its level
     Q_PROPERTY(int buffer READ buffer WRITE setBuffer NOTIFY bufferChanged)   // audio buffer in frames: 256, 512, 1024 or 2048
     Q_PROPERTY(QObject* updates READ updates CONSTANT)                    // looking for a newer MusicBrew and installing it
@@ -128,16 +132,16 @@ class AppController : public QObject
     Q_PROPERTY(int groove READ groove NOTIFY drummerChanged)
     Q_PROPERTY(QVariantList sections READ sections NOTIFY lanesChanged)
     Q_PROPERTY(int sectionIndex READ sectionIndex NOTIFY drummerChanged)
-    Q_PROPERTY(double drumLoudness READ drumLoudness NOTIFY drummerChanged)
-    Q_PROPERTY(double drumComplexity READ drumComplexity NOTIFY drummerChanged)
+    Q_PROPERTY(double drumLoudness READ drumLoudness NOTIFY feelChanged)
+    Q_PROPERTY(double drumComplexity READ drumComplexity NOTIFY feelChanged)
     Q_PROPERTY(bool drumPercussion READ drumPercussion WRITE setDrumPercussion NOTIFY drummerChanged)
     Q_PROPERTY(QString percussionName READ percussionName NOTIFY drummerChanged)
     Q_PROPERTY(QString grooveTitle READ grooveTitle NOTIFY drummerChanged)
     Q_PROPERTY(QString grooveStyle READ grooveStyle NOTIFY drummerChanged)   // "rock", "hip-hop" or "pop"
     Q_PROPERTY(QStringList kitNames READ kitNames CONSTANT)                 // the kits a Drummer can play
     Q_PROPERTY(int drumKit READ drumKit WRITE setDrumKit NOTIFY drummerChanged)
-    Q_PROPERTY(double drumFills READ drumFills WRITE setDrumFills NOTIFY drummerChanged)
-    Q_PROPERTY(double drumSwing READ drumSwing WRITE setDrumSwing NOTIFY drummerChanged)
+    Q_PROPERTY(double drumFills READ drumFills WRITE setDrumFills NOTIFY feelChanged)
+    Q_PROPERTY(double drumSwing READ drumSwing WRITE setDrumSwing NOTIFY feelChanged)
     Q_PROPERTY(int drumTime READ drumTime WRITE setDrumTime NOTIFY drummerChanged)   // -1 half, 0 normal, 1 double
     Q_PROPERTY(QVariantList drumTimes READ drumTimes NOTIFY drummerChanged)          // the same, for each section
     Q_PROPERTY(int grooveNumber READ grooveNumber NOTIFY drummerChanged)   // 1-based place in the filtered list (0: not in it)
@@ -167,6 +171,7 @@ public:
     QStringList effectPresets() const;
     QString effectReadout() const;
     QVariantList rack() const;
+    QVariantMap rackValues() const;
     QVariantMap levelCurve() const;
     QString tuneReadout() const;
     double rideDb() const { return rideNow; }
@@ -217,6 +222,9 @@ public:
     QVariantMap pluginSheet() const { return sheet; }
     QVariantList pluginValues() const;
     QVariantList lanes() const { return laneList; }
+    // One track's clips, and a number for each track that changes only when they do: a waveform is only drawn again when it is another one.
+    Q_INVOKABLE QVariant lane(int track) const { return track >= 0 && track < laneList.size() ? laneList[track] : QVariant(QVariantList()); }
+    QVariantList laneStamps() const { return stampList; }
     QVariantList trackLevels() const { return levels; }
     QString message() const { return msg; }
     int selectedTrack() const { return selected; }
@@ -238,6 +246,11 @@ public:
     // or a new one. While recording: stops.
     Q_INVOKABLE void recordInstrument(const QString& sound, int arpPattern, int arpSpeed, int arpOctaves);
     Q_INVOKABLE void allowMicrophone();
+    // Tablet: plays a few clicks through the speaker, hears them with the microphone, and remembers how late they arrive on
+    // top of what Android says, for every take after it.
+    Q_INVOKABLE void lineUp();
+    bool liningUp() const { return lining; }
+    QString lineUpText() const { return lineUpSaid; }
     Q_INVOKABLE void awake(bool front);                      // tablet: the app came to the front, or left it
     Q_INVOKABLE void bringSong(const QUrl& from);     // tablet: a .zip or folder with a song in it joins the songs, and opens
     Q_INVOKABLE void tryDemo();
@@ -451,6 +464,7 @@ signals:
     void playingChanged();
     void mixerChanged();
     void effectChanged();
+    void rackValuesChanged();     // also comes with every effectChanged
     void bufferChanged();
     void pluginsChanged();
     void pluginValuesChanged();
@@ -459,6 +473,7 @@ signals:
     void metronomeChanged();
     void tracksChanged();
     void lanesChanged();
+    void laneStampsChanged();
     void snapChanged();
     void inputsChanged();
     void punchChanged();
@@ -469,6 +484,7 @@ signals:
     void songChanged();
     void songsChanged();
     void drummerChanged();
+    void feelChanged();         // the Feel pad, Swing or Fills moved: also comes with every drummerChanged
     void songsFolderChanged();
     void exportsToDropboxChanged();
     void midiChanged();
@@ -484,6 +500,15 @@ private:
 
     musicbrew::Engine engine;
     musicbrew::Session session;
+    // While a drummer's control moves, the control itself follows the finger at once; what the drummer plays follows about ten
+    // times a second, and the timeline when the finger rests.
+    void performSoon(musicbrew::Track& t);
+    void performNow();                                    // plays what is still waiting; harmless when nothing is
+    void catchUp();                                       // before saving, exporting or measuring: whatever still waits is done now
+    std::weak_ptr<musicbrew::TrackShared> drumsDue;
+    QTimer drumTimer, drumDrawTimer;
+    int laneStamp = 0;
+    QVariantList stampList;
     QVariantList trackList, laneList, levels, kitLevelList;
     double kitLevel[musicbrew::kBuses] = {};
     int selected = -1;
@@ -523,6 +548,10 @@ private:
     double returnBeat = -1.0;       // where the playhead goes back to when the song stops
     int takeTrack = -1, takeNumber = 0;
     std::vector<float> takeL, takeR;
+    void finishLineUp();
+    bool lining = false, clickBefore = false;
+    float volumeBefore = 0.8f;
+    QString lineUpSaid;
     double inLevel = 0.0, mHeat = 0.0, mLimited = 0.0;
     QVariantList heats;
     std::vector<double> trackHeat;
