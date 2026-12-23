@@ -1,6 +1,7 @@
 #include "AudioOut.hpp"
 #include <algorithm>
 #include <chrono>
+#include <cmath>
 #include <thread>
 #include <vector>
 
@@ -66,6 +67,16 @@ bool AudioOut::start()
 void AudioOut::stop() { impl->wanted = false; impl->close(); delay = 0.0; }
 bool AudioOut::running() const { return impl->stream != nullptr && !impl->lost; }
 
+int64_t AudioOut::written() const { return impl->stream ? AAudioStream_getFramesWritten(impl->stream) : 0; }
+bool AudioOut::lost() const { return impl->lost; }
+bool AudioOut::heardAt(int64_t frame, double& seconds) const
+{
+    int64_t at = 0, when = 0;
+    if (!running() || AAudioStream_getTimestamp(impl->stream, CLOCK_MONOTONIC, &at, &when) != AAUDIO_OK) return false;
+    seconds = (double) when * 1e-9 + (double) (frame - at) / kRate;
+    return true;
+}
+
 void AudioOut::look()
 {
     if (!impl->wanted) return;
@@ -98,14 +109,31 @@ struct AudioOut::Impl
     Render render;
     std::atomic<bool> on { false };
     std::thread thread;
+    double began = 0.0;
+    std::atomic<int64_t> count { 0 };
 };
+static constexpr double kToSpeaker = 0.030;
+static constexpr int kAir = 1 << 18;
+static std::vector<std::atomic<float>> air(kAir);
+static std::atomic<double> airFrom { 0.0 };
+static std::atomic<int64_t> airTo { 0 };
+double AudioOut::clock() { return std::chrono::duration<double>(std::chrono::steady_clock::now().time_since_epoch()).count(); }
+float AudioOut::inTheAir(double seconds)
+{
+    const int64_t f = (int64_t) std::llround((seconds - airFrom - kToSpeaker) * kRate), to = airTo;
+    return f >= 0 && f < to && f > to - kAir ? air[(size_t) (f % kAir)].load() : 0.0f;
+}
+int64_t AudioOut::written() const { return impl->count; }
+bool AudioOut::lost() const { return false; }
+bool AudioOut::heardAt(int64_t frame, double& seconds) const { seconds = impl->began + (double) frame / kRate + kToSpeaker; return running(); }
 bool AudioOut::start()
 {
     if (impl->on.exchange(true)) return true;
+    impl->began = clock(); impl->count = 0; airTo = 0; airFrom = impl->began;
     impl->thread = std::thread([this] {
         std::vector<float> buffer(2 * 240);
         auto next = std::chrono::steady_clock::now();
-        while (impl->on) { impl->render(buffer.data(), 240); next += std::chrono::milliseconds(5); std::this_thread::sleep_until(next); }
+        while (impl->on) { impl->render(buffer.data(), 240); for (int i = 0; i < 240; ++i) air[(size_t) ((impl->count + i) % kAir)] = buffer[(size_t) (2 * i)]; airTo = impl->count += 240; next += std::chrono::milliseconds(5); std::this_thread::sleep_until(next); }
     });
     return true;
 }

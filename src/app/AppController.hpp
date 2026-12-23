@@ -103,6 +103,7 @@ class AppController : public QObject
     // Where recording comes from: the inputs the system offers ("System default" first) and which is chosen.
     Q_PROPERTY(QStringList inputNames READ inputNames NOTIFY inputsChanged)
     Q_PROPERTY(int inputIndex READ inputIndex WRITE setInputIndex NOTIFY inputsChanged)
+    Q_PROPERTY(bool inputOpen READ inputOpen NOTIFY inputsChanged)
     Q_PROPERTY(bool inputListening READ inputListening WRITE setInputListening NOTIFY inputsChanged)   // keep the input open to show its level
     Q_PROPERTY(int buffer READ buffer WRITE setBuffer NOTIFY bufferChanged)   // audio buffer in frames: 256, 512, 1024 or 2048
     Q_PROPERTY(QObject* updates READ updates CONSTANT)                    // looking for a newer MusicBrew and installing it
@@ -232,6 +233,11 @@ public:
     }
     void checkUp();                              // opens, saves, plays and exports the demo, and says in the log how it went (the Android check)
     void finishLoading();                        // waits for a song or kit that is being loaded (command line and tests)
+    bool takingNotes() const { return taking && noteTaking; }
+    // Tablet: records what is played on the instrument (android/PlayScreen.qml), onto the selected track if it has that sound,
+    // or a new one. While recording: stops.
+    Q_INVOKABLE void recordInstrument(const QString& sound, int arpPattern, int arpSpeed, int arpOctaves);
+    Q_INVOKABLE void allowMicrophone();
     Q_INVOKABLE void awake(bool front);                      // tablet: the app came to the front, or left it
     Q_INVOKABLE void bringSong(const QUrl& from);     // tablet: a .zip or folder with a song in it joins the songs, and opens
     Q_INVOKABLE void tryDemo();
@@ -343,6 +349,7 @@ public:
     QStringList inputNames() const;
     int inputIndex() const;
     void setInputIndex(int index);
+    bool inputOpen() const { return output.inputRunning(); }
     bool inputListening() const { return listening; }
     void setInputListening(bool on);
     QString version() const { return QStringLiteral(MB_VERSION); }

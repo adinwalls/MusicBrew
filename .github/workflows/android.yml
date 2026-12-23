@@ -168,7 +168,7 @@ jobs:
           cp "$APK" musicbrew_android-arm64.apk
           gh release create "$TAG" --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --prerelease --latest=false \
             --title "MusicBrew for Android ${{ steps.version.outputs.version }} (test build)" \
-            --notes "A test build for Android tablets: open, play and mix the songs made on Pop!_OS, and play any of its sounds on the glass. No recording yet. Pop!_OS users: this is not for you." \
+            --notes "A test build for Android tablets: open, play and mix the songs made on Pop!_OS, and play any of its sounds on the glass. Record with the microphone, or record what you play on the glass. Pop!_OS users: this is not for you." \
             "$APK" musicbrew_android-arm64.apk
 
   # Opens the app on an Android emulator and fails if it is not still running 20 seconds later.
@@ -244,8 +244,10 @@ jobs:
           cmake --build build-desktop
           ./build-desktop/player-test > player.log & a=$!      # every sound, through the code the tablet plays them with
           ./build-desktop/song-test > song.log & b=$!          # songs: open, save, bring in, export
-          bad=0; wait $a || bad=1; wait $b || bad=1; cat player.log song.log
-          if [ $bad = 1 ]; then grep -h FAIL player.log song.log | head -20 | sed 's/^/::error::/'; exit 1; fi
+          bad=0; wait $a || bad=1; wait $b || bad=1
+          ./build-desktop/record-test > record.log || bad=1    # by itself: it keeps time
+          cat player.log song.log record.log
+          if [ $bad = 1 ]; then grep -h FAIL player.log song.log record.log | head -20 | sed 's/^/::error::/'; exit 1; fi
           # It should still be running when the timeout stops it (124). Stopping sooner means the screen did not load.
           set +e
           QT_QPA_PLATFORM=offscreen timeout 8 ./build-desktop/musicbrew 2>&1 | tee run.log

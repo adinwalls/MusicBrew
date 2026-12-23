@@ -63,7 +63,7 @@ Rectangle {
     Text {
         id: status
         anchors { left: keys.left; right: keys.right; top: parent.top; topMargin: 5 }
-        text: App.midiStatus + (App.tablet ? "   ·   double-tap a clip to change its notes" : "   ·   R records what you play   ·   double-click a clip to change its notes")
+        text: App.midiStatus + (App.tablet ? "   ·   the red button records what you play   ·   double-tap a clip to change its notes" : "   ·   R records what you play   ·   double-click a clip to change its notes")
         elide: Text.ElideRight; color: Theme.subText; font.family: Theme.uiFont; font.pixelSize: 11
     }
     Item {

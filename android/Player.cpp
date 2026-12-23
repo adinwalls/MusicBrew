@@ -36,7 +36,7 @@ Player::Player(bool sounding, QObject* parent) : QObject(parent), withOutput(sou
     if (!known(first)) first = known(QStringLiteral("felt")) ? QStringLiteral("felt") : list.isEmpty() ? QString() : list.first().toMap().value("id").toString();
     if (first.isEmpty()) wrong = QStringLiteral("The sounds are missing from this copy of MusicBrew."); else chooseSound(first);
 
-    connect(&watch, &QTimer::timeout, this, [this] { if (auto* out = TabletAudio::out()) out->look(); sweep(); emit measured();
+    connect(&watch, &QTimer::timeout, this, [this] { TabletAudio::look(); sweep(); emit measured();
         if (!said && TabletAudio::blocks() > 0) { said = true; qInfo("MusicBrew: audio running, %.0f ms delay, %d%% busy, %d dropouts", delayMs(), busy(), dropouts()); } });
     if (withOutput) { TabletAudio::setExtra([](void* me, float* io, int n) { static_cast<Player*>(me)->render(io, n); }, this); watch.start(500); }
 }
@@ -138,7 +138,11 @@ void Player::setTempo(int v)
 
 // ---------------- the keys ----------------
 
-void Player::send(int note, float velocity) { voice.push((uint8_t) note, velocity <= 0.0f ? 0 : (uint8_t) std::clamp((int) std::lround(velocity * 127.0f), 1, 127)); }
+void Player::send(int note, float velocity) 
+{
+    const int v = velocity <= 0.0f ? 0 : std::clamp((int) std::lround(velocity * 127.0f), 1, 127);
+    if (toSong) emit key(note, v); else voice.push((uint8_t) note, (uint8_t) v);
+}
 
 void Player::press(int note, double velocity)
 {

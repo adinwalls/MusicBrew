@@ -39,7 +39,7 @@ int main(int argc, char* argv[])
     QCoreApplication::setApplicationVersion(QStringLiteral(MB_VERSION));
     QCommandLineParser cli;
     cli.addPositionalArgument("song", "A song to open.");
-    cli.addOptions({ { "size", "", "size", "1280x800" }, { "no-audio", "" }, { "demo", "" }, { "play-screen", "" }, { "play", "" }, { "mixer", "" }, { "show", "songs, settings or about", "what" }, { "screenshot", "", "file" }, { "tracks-to", "Export every track to this folder before quitting.", "folder" }, { "mix-to", "Export the mix to this file before quitting.", "file" }, { "quit-after", "", "ms" } });
+    cli.addOptions({ { "size", "", "size", "1280x800" }, { "no-audio", "" }, { "demo", "" }, { "play-screen", "" }, { "play", "" }, { "mixer", "" }, { "take", "start recording" }, { "show", "songs, settings or about", "what" }, { "screenshot", "", "file" }, { "tracks-to", "Export every track to this folder before quitting.", "folder" }, { "mix-to", "Export the mix to this file before quitting.", "file" }, { "quit-after", "", "ms" } });
     cli.parse(app.arguments());
     for (const char* f : { "RedHatDisplay-Regular.ttf", "RedHatDisplay-Bold.ttf", "ShareTechMono-Regular.ttf" })
         QFontDatabase::addApplicationFont(QStringLiteral(":/MusicBrew/fonts/") + QLatin1String(f));
@@ -72,6 +72,8 @@ int main(int argc, char* argv[])
         Q_UNUSED(s)
 #endif
     });
+    QObject::connect(&player, &Player::key, &controller, [&](int note, int velocity) { controller.playNote(note, velocity / 127.0); });
+    QObject::connect(&controller, &AppController::tick, &player, [&] { player.setToSong(controller.takingNotes()); });
     qmlRegisterSingletonInstance("MusicBrew.Backend", 1, 0, "App", &controller);
     qmlRegisterSingletonInstance("MusicBrew.Backend", 1, 0, "Player", &player);
 
@@ -89,6 +91,7 @@ int main(int argc, char* argv[])
     if (window) { const QStringList wh = cli.value("size").split('x'); window->resize(wh.value(0).toInt(), wh.value(1).toInt()); }
 #endif
     if (window && cli.isSet("play-screen")) window->setProperty("playOpen", true);
+    if (cli.isSet("take")) QTimer::singleShot(800, &controller, [&] { if (cli.isSet("play-screen")) controller.recordInstrument("felt", 0, 2, 1); else { controller.addAudioTrack(); controller.record(); } });
     if (window && cli.isSet("mixer")) window->setProperty("mixer", true);
     if (!files.isEmpty()) { if (QFile::exists(files.first() + "/project.json")) controller.openSong(files.first()); else controller.bringSong(QUrl::fromLocalFile(files.first())); }
     else if (cli.isSet("demo")) controller.tryDemo();

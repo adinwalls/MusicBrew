@@ -188,6 +188,7 @@ public:
     {
         captureRead.store(captureWrite.load(std::memory_order_acquire), std::memory_order_release);   // drop anything stale
         recordStartPos.store(-1, std::memory_order_relaxed);
+        captureFirst.store(-1, std::memory_order_relaxed);
         recordArmed.store(true, std::memory_order_relaxed);
         countInRequest.store(countInBeats, std::memory_order_relaxed);
         playing.store(true, std::memory_order_relaxed);
@@ -202,7 +203,9 @@ public:
     int64_t recordStart() const noexcept { return recordStartPos.load(std::memory_order_relaxed); }   // samples; -1: not started
     double samplesPerBeat() const noexcept { return uiSamplesPerBeat.load(std::memory_order_relaxed); }
     float takeInputPeak() noexcept { return inputPeak.exchange(0.0f, std::memory_order_relaxed); }
-    void captureInput(const float* l, const float* r, int n) noexcept     // capture thread
+    // `first`, where the input numbers its samples: the number of l[0]. captureFirst is then where the take began.
+    std::atomic<int64_t> captureFirst { -1 };
+    void captureInput(const float* l, const float* r, int n, int64_t first = -1) noexcept     // capture thread
     {
         float pk = 0.0f;
         for (int i = 0; i < n; ++i) pk = std::fmax(pk, std::fmax(std::fabs(l[i]), std::fabs(r[i])));
@@ -214,6 +217,7 @@ public:
             monWrite.store(mw, std::memory_order_release);
         }
         if (!recordActive.load(std::memory_order_relaxed)) return;
+        if (captureFirst.load(std::memory_order_relaxed) < 0) captureFirst.store(first, std::memory_order_relaxed);
         size_t w = captureWrite.load(std::memory_order_relaxed);
         const size_t rd = captureRead.load(std::memory_order_acquire);
         for (int i = 0; i < n && w - rd < kCapture; ++i, ++w) { captureL[w % kCapture] = l[i]; captureR[w % kCapture] = r[i]; }

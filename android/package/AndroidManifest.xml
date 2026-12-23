@@ -7,6 +7,9 @@
     <!-- %%INSERT_PERMISSIONS -->
     <!-- %%INSERT_FEATURES -->
     <uses-permission android:name="android.permission.INTERNET"/>
+    <!-- Recording. Android asks the person the first time something is recorded. -->
+    <uses-permission android:name="android.permission.RECORD_AUDIO"/>
+    <uses-feature android:name="android.hardware.microphone" android:required="false"/>
     <!-- Lets MusicBrew hand its own updates to Android's installer. Android still asks the person each time. -->
     <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES"/>
     <supports-screens android:anyDensity="true" android:largeScreens="true" android:normalScreens="true" android:smallScreens="true"/>

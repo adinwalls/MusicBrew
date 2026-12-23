@@ -57,9 +57,13 @@ public:
     Q_INVOKABLE void release(int note);
     Q_INVOKABLE void letGo();                    // every key, also those kept by Hold
 
+    // While its notes are recorded, the keys play the song's track instead: what is heard is what the song will play.
+    void setToSong(bool on) { if (on == toSong) return; letGo(); toSong = on; }
+
     void render(float* interleaved, int frames) noexcept;       // the audio thread
 
 signals:
+    void key(int note, int velocity);            // only while the keys play the song's track; velocity 0 lets go
     void soundChanged();
     void arpChanged();
     void heldChanged();
@@ -75,7 +79,7 @@ private:
     const bool withOutput;
     QVariantList list;
     QString chosen, wrong;
-    bool waiting = false, holding = false;
+    bool waiting = false, holding = false, toSong = false;
 
     bool said = false;                           // the log has been told that sound is running
     int ticket = 0;                              // the latest choice; an older one that finishes loading later is dropped

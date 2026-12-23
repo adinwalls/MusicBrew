@@ -203,7 +203,7 @@ Window {
                         onClicked: App.togglePlay()
                     }
                     RoundButton { visible: App.tablet; name: "Undo"; icon: "M9 5L4 10l5 5v-3.4h5a3.2 3.2 0 0 1 0 6.4H8V20h6a5.2 5.2 0 0 0 0-10.4H9z"; onClicked: App.undoTake() }
-                    RecordButton { visible: !App.tablet; armed: App.recordState > 0; recording: App.recordState === 2; onClicked: App.record() }
+                    RecordButton { armed: App.recordState > 0; recording: App.recordState === 2; onClicked: App.record() }
                     RoundButton { name: App.metronome ? "Turn the metronome off" : "Turn the metronome on"; filled: false; lit: App.metronome; icon: "M8 21h8l-2.5-17h-3zM12 17L16 8"; onClicked: App.metronome = !App.metronome }
                     RoundButton { name: win.mixer ? "Back to the song" : "Show the mixer"; lit: win.mixer; icon: "M5 3h2v8H5zM4 12h4v3H4zM5 16h2v5H5zM11 3h2v3h-2zM10 7h4v3h-4zM11 11h2v10h-2zM17 3h2v10h-2zM16 14h4v3h-4zM17 18h2v3h-2z"; onClicked: win.mixer = !win.mixer }
                 }
@@ -307,7 +307,6 @@ Window {
                     Repeater {
                         model: [{ t: "+ Drums", n: "Add a Drummer track" }, { t: "+ Audio", n: "Add an audio track to record onto" }, { t: "+ Instruments", n: "Add an instrument track: pianos, keys, strings, basses and more, or an instrument plugin" }, { t: "+ MIDI", n: "Add a MIDI file as instrument tracks" }, { t: "+ Suno", n: "Add stems downloaded from Suno" }].slice(0, App.tablet ? 3 : 5)
                         Rectangle {
-                            visible: !(App.tablet && index === 1)      // no recording on a tablet yet
                             height: 20; width: addText.width + 10; radius: 5; color: "transparent"; border.width: 1; border.color: Theme.border
                             opacity: index === 0 && App.busy ? 0.5 : 1
                             Accessible.role: Accessible.Button; Accessible.name: modelData.n

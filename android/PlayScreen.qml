@@ -11,6 +11,10 @@ Rectangle {
     readonly property real u: Math.max(0.72, Math.min(1.25, Math.min(width / 1000, height / (tall ? 1000 : 620))))
     readonly property var current: { const all = Player.sounds; for (let i = 0; i < all.length; ++i) if (all[i].id === Player.sound) return all[i]; return null }
     property int shift: 0
+    readonly property bool taking: App.recordState > 0
+    property bool told: false             // what became of a take, for a few seconds after it
+    onTakingChanged: { told = !taking; if (!taking) tellFor.restart() }
+    Timer { id: tellFor; interval: 7000; onTriggered: win.told = false }
     property string group: ""             // whose sounds are on show
     readonly property var groups: { const out = [], all = Player.sounds; for (let i = 0; i < all.length; ++i) if (out.indexOf(all[i].group) < 0) out.push(all[i].group); return out }
     readonly property int octaves: Math.max(1, Math.min(5, Math.floor(keysFrame.width / (7 * 52 * Math.min(u, 1)))))
@@ -29,7 +33,7 @@ Rectangle {
         Column {
             anchors { left: parent.left; leftMargin: side.width + 14 * win.u; verticalCenter: parent.verticalCenter }
             Label { text: "MusicBrew"; font.pixelSize: 20 * win.u; font.bold: true }
-            Label { text: Player.problem !== "" ? Player.problem : Player.loading ? "Loading…" : win.current ? win.current.name : ""; font.pixelSize: 13 * win.u; color: Theme.subText }
+            Label { text: Player.problem !== "" ? Player.problem : win.told ? App.message : Player.loading ? "Loading…" : win.current ? win.current.name : ""; font.pixelSize: 13 * win.u; color: Theme.subText }
         }
         Row {
             anchors { right: parent.right; rightMargin: side.width + 14 * win.u; verticalCenter: parent.verticalCenter }
@@ -39,11 +43,20 @@ Rectangle {
                 visible: win.width > 560
                 Column {
                     anchors.centerIn: parent
-                    Lcd { text: !Player.audible ? "NO SOUND" : Player.delayMs > 0 ? "SOUND DELAY " + Math.round(Player.delayMs) + " MS" : "MEASURING"; font.pixelSize: 15 * win.u }
+                    Lcd { visible: win.taking; text: App.recordState === 1 ? "COUNT-IN" : "RECORDING " + App.positionText; font.pixelSize: 15 * win.u }
+                    Lcd { visible: !win.taking; text: !Player.audible ? "NO SOUND" : Player.delayMs > 0 ? "SOUND DELAY " + Math.round(Player.delayMs) + " MS" : "MEASURING"; font.pixelSize: 15 * win.u }
                     Lcd { text: "BUSY " + Player.busy + "%   DROPOUTS " + Player.dropouts; font.pixelSize: 12 * win.u; opacity: 0.75 }
                 }
             }
-            Pill { label: App.playing ? "❚❚  Stop song" : "▶  Play song"; visible: App.tracks.length > 0; lit: App.playing; onTapped: App.togglePlay() }
+            Pill {
+                label: win.taking ? "■  Stop" : "●  Record"; lit: win.taking; usable: !Player.loading && !App.busy
+                onTapped: {
+                    // One tempo for both: a new song takes the one set here, and one that is there already gives its own.
+                    if (!win.taking) { if (App.tracks.length === 0) App.tempo = Player.tempo; else Player.tempo = Math.round(App.tempo) }
+                    App.recordInstrument(Player.sound, Player.arpPattern, Player.arpSpeed, Player.arpOctaves)
+                }
+            }
+            Pill { label: App.playing ? "❚❚  Stop song" : "▶  Play song"; visible: App.tracks.length > 0 && !win.taking; lit: App.playing; onTapped: App.togglePlay() }
             Pill { label: "Songs"; onTapped: win.songsAsked() }
         }
     }
@@ -91,7 +104,7 @@ Rectangle {
                         Label { width: parent.width; elide: Text.ElideRight; fontSizeMode: Text.HorizontalFit; minimumPixelSize: 10; text: modelData.name; font.bold: true; font.pixelSize: 15 * win.u; color: parent.parent.on ? Theme.accentText : Theme.text }
                         Label { width: parent.width; elide: Text.ElideRight; fontSizeMode: Text.HorizontalFit; minimumPixelSize: 9; text: modelData.about; font.pixelSize: 11.5 * win.u; color: parent.parent.on ? Theme.accentText : Theme.label }
                     }
-                    TapHandler { id: touchIt; gesturePolicy: TapHandler.ReleaseWithinBounds; onTapped: Player.chooseSound(modelData.id) }
+                    TapHandler { id: touchIt; enabled: !win.taking; gesturePolicy: TapHandler.ReleaseWithinBounds; onTapped: Player.chooseSound(modelData.id) }
                     Accessible.role: Accessible.RadioButton; Accessible.name: modelData.name; Accessible.checked: on
                 }
             }

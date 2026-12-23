@@ -11,7 +11,7 @@ Item {
     readonly property var box: App.dropbox
     signal aboutAsked()
     property bool codeAsked: false         // the browser has been sent to Dropbox; waiting for the code
-    function open() { visible = true; App.inputListening = !App.tablet }
+    function open() { visible = true; App.inputListening = true }
     // The text boxes must let go of the keyboard, or Space, Delete and the other keys keep typing into a box nobody can see.
     function close() { App.inputListening = false; codeField.input.focus = false; keyField.input.focus = false; folderField.input.focus = false; sunoField.input.focus = false; visible = false; if (parent) parent.forceActiveFocus() }
     MouseArea { anchors.fill: parent; onClicked: root.close() }
@@ -79,10 +79,11 @@ Item {
                 }
                 Note { text: "If the sound crackles, choose a larger buffer. A larger one adds a little delay when you hear yourself through a track or play the keys: Small is 5 ms, Medium 11, Large 21, Largest 43." }
                 Rectangle { width: parent.width; height: 1; color: Theme.border }
-
-                Heading { text: "RECORD FROM" }
+                }
+                Heading { text: App.tablet ? "MICROPHONE" : "RECORD FROM" }
                 Rectangle {      // step through the inputs the system offers
                     id: inputBox
+                    visible: !App.tablet
                     readonly property var names: App.inputNames
                     width: parent.width; height: Math.round(32 * Theme.unit); radius: 6; color: Theme.lcd; border.width: 1; border.color: "#000000"
                     Accessible.role: Accessible.SpinBox; Accessible.name: "Record from: " + names[App.inputIndex]
@@ -100,9 +101,13 @@ Item {
                         color: App.inputLevel > 0.89 ? "#FF5A4D" : App.inputLevel > 0.5 ? "#E0A72E" : "#58D68D"
                     }
                 }
-                Note { text: App.audioStatus.indexOf("off") >= 0 ? "The audio is off, so there is no input to show." : "Sing or play: the bar should move, and stay out of the red. Set the input's own gain on your interface or in the system's sound settings." }
+                Note { visible: App.tablet; text: "Sing or play: the bar should move, and stay out of the red. A USB interface or headset is used as soon as it is plugged in. Headphones keep the song out of your recording." }
+                PillButton { visible: App.tablet && !App.inputOpen; text: "Allow the microphone"; onClicked: App.allowMicrophone() }
+                Note { visible: !App.tablet; text: App.audioStatus.indexOf("off") >= 0 ? "The audio is off, so there is no input to show." : "Sing or play: the bar should move, and stay out of the red. Set the input's own gain on your interface or in the system's sound settings." }
                 Rectangle { width: parent.width; height: 1; color: Theme.border }
 
+                Column {      // not on a tablet
+                visible: !App.tablet; width: parent.width; spacing: 8
                 Heading { text: "SUNO" }
                 Row2 { label: "Offer Suno downloads as they arrive"; Segment { labels: ["Off", "On"]; current: App.suno.watching ? 1 : 0; onPicked: (i) => App.suno.watching = (i === 1) } }
                 Row {

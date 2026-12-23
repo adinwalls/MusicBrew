@@ -2,6 +2,7 @@
 // that keeps time without making a sound, so the app can be opened and tested on a computer.
 #pragma once
 #include <atomic>
+#include <cstdint>
 #include <functional>
 #include <memory>
 
@@ -19,6 +20,13 @@ public:
     void look();
     bool running() const;
     double delayMs() const { return delay; }                // from the app to the speaker; 0: not known yet
+    int64_t written() const;                                 // samples handed over so far; in render(): the number of the first one asked for
+    bool heardAt(int64_t frame, double& seconds) const;      // when that sample leaves the speaker
+    bool lost() const;                                       // the headphones came out: look() opens the sound again
+#if !defined(__ANDROID__)
+    static double clock();
+    static float inTheAir(double seconds);                   // what the stand-in's speaker plays at that moment
+#endif
     int dropouts() const { return missed; }                 // times the sound ran dry since the app opened
 private:
     struct Impl;

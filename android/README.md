@@ -4,14 +4,15 @@ Where the Android version of MusicBrew is built. The plan is in the build plan d
 
 **Now:** the studio of the Pop!_OS app, from the same files, in its touch layout: open, play, mix, change, save and export
 songs. **Play an instrument** opens a keyboard for ten fingers with every sound, the arpeggiator and **Hold**, and plays along
-with the song. Not yet: recording, MIDI keyboards, plugins, Suno.
+with the song. The red button records the microphone or a USB interface; **Record** on the instrument screen records its
+notes. Not yet: MIDI keyboards, plugins, Suno.
 
 Songs get onto the tablet by signing in to Dropbox (⚙), or with **Songs** > **Bring in a .zip** or **Bring in a folder**.
 Exports go to the tablet's Music folder.
 
 What is here is only what Android does differently:
 - `main.cpp`, `PlayScreen.qml`, `Keyboard.qml`, `SongPicker.qml`: starting up, the instrument, the file chooser
-- `AudioOut`, `TabletAudio`: sound output (AAudio), in place of PipeWire. `Player`: the instrument
+- `AudioOut`, `AudioIn`, `TabletAudio`: sound out and in (AAudio), in place of PipeWire. `Microphone`: asking for it. `Player`: the instrument
 - `Shelf`: sounds, kits and the demo, unpacked from the .apk when first wanted
 - `ReadAudio`, `compat/sndfile.h`: reading and writing audio files, in place of libsndfile
 - `BringSong`: a .zip or folder into the songs folder. `NoPlugins`: stands in for LV2
@@ -19,7 +20,8 @@ What is here is only what Android does differently:
 Everything else is `src/`, compiled with `MB_TABLET`.
 
 To try it on a computer (without sound): `cmake -S android -B build-tablet && cmake --build build-tablet`, then
-`build-tablet/musicbrew --demo`. `player-test` plays every sound; `song-test` opens, saves, brings in and exports songs.
+`build-tablet/musicbrew --demo`. `player-test` plays every sound; `song-test` opens, saves, brings in and exports songs;
+`record-test` records what the stand-in speaker plays and checks the timing.
 
 ## How updates work
 

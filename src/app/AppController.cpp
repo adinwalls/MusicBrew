@@ -35,6 +35,13 @@
 #include <thread>
 
 static std::shared_ptr<const musicbrew::Instrument> loadSound(const QString& id, double rate, std::string& error);
+#if defined(MB_TABLET)
+#include "Microphone.hpp"
+static const QString kNoMicrophone = QStringLiteral("Android does not let MusicBrew use the microphone. Allow it in Android's settings: Apps, MusicBrew, Permissions.");
+static bool hearsItself() { return !Microphone::headphones(); }
+#else
+static bool hearsItself() { return false; }
+#endif
 
 // Where the kits, grooves and demo live: beside an installed program (/usr/bin/musicbrew finds /usr/share/musicbrew),
 // or in the source folder when run straight from a build.
@@ -260,6 +267,9 @@ void AppController::record()
         say(QStringLiteral("Count-in… then play “%1”. Press Space or the record button to stop.").arg(QString::fromStdString(session.tracks[(size_t) takeTrack].name)));
         return;
     }
+#if defined(MB_TABLET)
+    if (!Microphone::allowed()) { Microphone::ask(this, [this](bool yes) { if (yes) record(); else say(kNoMicrophone); }); return; }
+#endif
     // Record onto the selected track if it is an audio track, otherwise onto a new one.
     if (selected < 0 || selected >= (int) session.tracks.size() || session.tracks[(size_t) selected].groove >= 0 || session.tracks[(size_t) selected].kit)
         addAudioTrack();
@@ -282,7 +292,32 @@ void AppController::record()
     returnBeat = engine.positionBeats();
     engine.startRecording(4);                                 // one bar of clicks, then the song and the take start together
     wasPlaying = true; emit playingChanged();
-    say(QStringLiteral("Count-in… recording onto “%1”. Press Space or the record button to stop.").arg(onto));
+    say(QStringLiteral("Count-in… recording onto “%1”. Press Space or the record button to stop.").arg(onto)
+        + (hearsItself() ? QStringLiteral(" With headphones the song would stay out of the recording.") : QString()));
+}
+
+void AppController::recordInstrument(const QString& sound, int pattern, int speed, int octaves)
+{
+    if (taking) { record(); return; }
+    if (exporting || loading) return;
+    const auto* t = instrumentTrack();
+    const bool same = t && !t->player && t->keptInstrument.empty() && instrumentSound() == sound
+                      && (t->noteRegions.empty() || (t->arp.pattern == pattern && (pattern == 0 || (t->arp.speed == speed && t->arp.octaves == octaves))));
+    if (!same)
+    {
+        const size_t before = session.tracks.size();
+        addInstrument(sound);
+        if (session.tracks.size() == before) { if (before >= 32) say(QStringLiteral("A song has room for 32 tracks, and this one is full.")); return; }
+    }
+    setArp(pattern, speed, octaves);
+    record();
+}
+
+void AppController::allowMicrophone()
+{
+#if defined(MB_TABLET)
+    Microphone::ask(this, [this](bool yes) { if (yes) { updateInput(); emit inputsChanged(); } else say(kNoMicrophone); });
+#endif
 }
 
 void AppController::finishTake()
@@ -300,7 +335,7 @@ void AppController::finishTake()
     // drop that much from the front so the take lines up with what was heard.
     // On top of the delays PipeWire reports, the input always arrives one buffer behind the output
     // (measured by feeding the click back into the input: 256 samples at a 256-sample buffer).
-    const size_t shift = std::min(takeL.size(), (size_t) std::llround(latency * engine.sampleRate()) + (size_t) std::max(0, output.bufferFrames()));
+    const size_t shift = std::min(takeL.size(), (size_t) std::llround(latency * engine.sampleRate()) + (size_t) (tablet() ? 0 : std::max(0, output.bufferFrames())));      // Android's figure is already exact
     takeL.erase(takeL.begin(), takeL.begin() + (long) shift); takeR.erase(takeR.begin(), takeR.begin() + (long) shift);
     if (start >= 0 && punchFrom >= 0 && punchTo > punchFrom)      // a punched take is cut to its range exactly
     {
@@ -710,6 +745,10 @@ void AppController::nextTrackSound(int index)
 void AppController::setTrackMonitor(int index, bool on)
 {
     if (index < 0 || index >= (int) session.tracks.size()) return;
+#if defined(MB_TABLET)
+    if (on && hearsItself()) { say(QStringLiteral("Plug in headphones first: through the speaker, the microphone would hear itself and howl.")); return; }
+    if (on && !Microphone::allowed()) { Microphone::ask(this, [this, index](bool yes) { if (yes) setTrackMonitor(index, true); else say(kNoMicrophone); }); return; }
+#endif
     for (size_t i = 0; i < session.tracks.size(); ++i) session.tracks[i].shared->monitor.store(on && (int) i == index);
     updateInput();
     for (int i = 0; i < trackList.size(); ++i) { QVariantMap m = trackList[i].toMap(); m["monitor"] = session.tracks[(size_t) i].shared->monitor.load(); trackList[i] = m; }
@@ -2153,7 +2192,15 @@ void AppController::setMetronome(bool on)
 
 QObject* AppController::updates() const { return updater; }
 
-void AppController::say(const QString& text) { msg = text; emit messageChanged(); }
+void AppController::say(const QString& text)
+{
+    msg = text;
+    if (tablet())      // there is no keyboard and no mouse
+        for (const auto& [desk, glass] : { std::pair { "or Ctrl+Z", "or the curved arrow" }, { "Ctrl+Z", "The curved arrow" }, { "Double-click", "Double-tap" }, { "(click the ruler)", "(tap the ruler)" }, { "Press R:", "Tap the red button:" }, { "Press Space or the record button", "Tap the red button" }, { "R records what you play.", "The red button records what you play." },
+                                           { "Click the keys below to play it, or its name", "Tap the keys below to play it, or its name" }, { " A MIDI keyboard is picked up as soon as it is plugged in.", "" }, { "Check the input in your system's sound settings.", "Check the microphone under the settings wheel." } })
+            msg.replace(QLatin1String(desk), QLatin1String(glass));
+    emit messageChanged();
+}
 
 void AppController::sessionChanged()
 {
@@ -3504,8 +3551,9 @@ void AppController::awake(bool front)
 {
     if (front == !asleep) return;
     asleep = !front;
-    if (front) { output.start(48000, bufferFrames); return; }
+    if (front) { output.start(48000, bufferFrames); updateInput(); return; }
     setPlaying(false);
+    if (taking) finishTake();            // the timer that ends a take does not run while the app is out of sight
     autosave();
     output.stop();
 }
@@ -3559,6 +3607,15 @@ void AppController::checkUp()
         setPlaying(false);
         const bool ok = exportNow(QString());
         qInfo("MusicBrew: export %s: %s", ok ? "done" : "failed", qPrintable(msg));
+        addAudioTrack();
+        record();
+        QTimer::singleShot(8000, this, [this] {      // the count-in takes 2.5 seconds of it
+            const double late = output.roundTripLatency();
+            setPlaying(false);
+            if (taking) finishTake();
+            const bool took = !session.tracks.empty() && session.tracks.back().kind == "audio" && !session.tracks.back().regions.empty();
+            qInfo("MusicBrew: take %s, %.0f ms late: %s", took ? "done" : "failed", late * 1000.0, qPrintable(msg));
+        });
     });
 }
 

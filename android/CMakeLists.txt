@@ -55,7 +55,7 @@ set_target_properties(mbdsp PROPERTIES AUTOMOC OFF POSITION_INDEPENDENT_CODE ON)
 set(MB_STUDIO
     ${MB_SRC}/app/AppController.cpp ${MB_SRC}/app/AppController.hpp ${MB_SRC}/app/Dropbox.cpp ${MB_SRC}/app/Dropbox.hpp
     ${MB_SRC}/app/Updater.cpp ${MB_SRC}/app/Updater.hpp ${MB_SRC}/app/SunoInbox.cpp ${MB_SRC}/app/SunoInbox.hpp
-    Shelf.cpp TabletAudio.cpp AudioOut.cpp NoPlugins.cpp BringSong.cpp)
+    Shelf.cpp TabletAudio.cpp AudioOut.cpp AudioIn.cpp Microphone.cpp NoPlugins.cpp BringSong.cpp)
 set(MB_DROPBOX_APP_KEY "" CACHE STRING "The Dropbox app key for built-in sync")
 qt_add_executable(musicbrew main.cpp Player.cpp Player.hpp ${MB_STUDIO})
 # Loaded by its resource path, as the Pop!_OS app does: on Android, looking it up by module name finds no Main.
@@ -109,6 +109,9 @@ else()
     # Opens, saves and brings in songs as the tablet does.
     qt_add_executable(song-test song_test.cpp ${MB_STUDIO})
     target_link_libraries(song-test PRIVATE mbstudio)
+    # Records what the stand-in speaker plays, and checks that it lands where it was heard.
+    qt_add_executable(record-test record_test.cpp ${MB_STUDIO})
+    target_link_libraries(record-test PRIVATE mbstudio)
 endif()
 set_target_properties(musicbrew PROPERTIES
     QT_ANDROID_PACKAGE_SOURCE_DIR ${MB_PACKAGE}
