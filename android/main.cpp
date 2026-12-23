@@ -39,7 +39,7 @@ int main(int argc, char* argv[])
     QCoreApplication::setApplicationVersion(QStringLiteral(MB_VERSION));
     QCommandLineParser cli;
     cli.addPositionalArgument("song", "A song to open.");
-    cli.addOptions({ { "size", "", "size", "1280x800" }, { "no-audio", "" }, { "demo", "" }, { "play-screen", "" }, { "play", "" }, { "mixer", "" }, { "show", "songs, settings or about", "what" }, { "screenshot", "", "file" }, { "quit-after", "", "ms" } });
+    cli.addOptions({ { "size", "", "size", "1280x800" }, { "no-audio", "" }, { "demo", "" }, { "play-screen", "" }, { "play", "" }, { "mixer", "" }, { "show", "songs, settings or about", "what" }, { "screenshot", "", "file" }, { "tracks-to", "Export every track to this folder before quitting.", "folder" }, { "mix-to", "Export the mix to this file before quitting.", "file" }, { "quit-after", "", "ms" } });
     cli.parse(app.arguments());
     for (const char* f : { "RedHatDisplay-Regular.ttf", "RedHatDisplay-Bold.ttf", "ShareTechMono-Regular.ttf" })
         QFontDatabase::addApplicationFont(QStringLiteral(":/MusicBrew/fonts/") + QLatin1String(f));
@@ -107,6 +107,8 @@ int main(int argc, char* argv[])
         QTimer::singleShot(cli.isSet("quit-after") ? cli.value("quit-after").toInt() : 1500, &app, [&] {
             controller.finishLoading();
             for (int i = 0; i < 20; ++i) QCoreApplication::processEvents(QEventLoop::AllEvents, 10);
+            if (cli.isSet("mix-to")) controller.exportNow(cli.value("mix-to"));
+            if (cli.isSet("tracks-to")) controller.exportStemsNow(cli.value("tracks-to"));
             const bool ok = !cli.isSet("screenshot") || (window && window->grabWindow().save(cli.value("screenshot")));
             qInfo().noquote() << controller.message();
             app.exit(ok ? 0 : 2);

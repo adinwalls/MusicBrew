@@ -49,6 +49,10 @@ int main(int argc, char** argv)
     check(read(project("Demo")).value("tracks") == first.value("tracks"), "saving it again changes nothing in it");
     const QString mix = place.filePath("mix.wav");
     check(a.exportNow(mix) && QFileInfo(mix).size() > 3000000, "it exports: " + a.message());
+    { const QString again = place.filePath("again.wav"); a.setPlaying(true); const bool ok = a.exportNow(again); const double off = (double) (QFileInfo(again).size() - QFileInfo(mix).size()) / 6.0 / 48000.0;
+      check(ok && std::fabs(off) < 0.05, QStringLiteral("exporting while it plays gives the whole song (%1 ms longer: the tape is never twice at the same point)").arg(off * 1000.0)); }
+    a.exportStemsNow(place.filePath("tracks"));
+    check(QDir(place.filePath("tracks")).entryList({ "*.wav" }).size() == 4, "every track exports, instruments too: " + a.message());
 
     // A song from the desktop with things the tablet cannot load.
     const QJsonObject plug { { "uri", "urn:example:verb" }, { "name", "Verb" }, { "enabled", true }, { "state", "abc" } };
@@ -56,7 +60,7 @@ int main(int argc, char** argv)
     const QJsonObject lost { { "file", "strange.m4a" }, { "startBeat", 8 } };
     QJsonObject root { { "format", "MusicBrew song" }, { "version", 1 }, { "tempo", 100 }, { "masterPlugins", QJsonArray { plug } },
         { "tracks", QJsonArray {
-            QJsonObject { { "name", "Guitar" }, { "kind", "audio" }, { "plugins", QJsonArray { plug } }, { "regions", QJsonArray { QJsonObject { { "file", "tone.wav" }, { "startBeat", 0 }, { "followsTempo", true }, { "tempo", 100 }, { "rate", 1.1 } }, lost } } },
+            QJsonObject { { "name", "Guitar" }, { "kind", "audio" }, { "plugins", QJsonArray { plug } }, { "regions", QJsonArray { QJsonObject { { "file", "tone.wav" }, { "startBeat", 0 }, { "followsTempo", true }, { "tempo", 90 }, { "rate", 1.1 } }, lost } } },
             QJsonObject { { "name", "Lead" }, { "kind", "instrument" }, { "instrument", QJsonObject { { "sound", "plugin" }, { "plugin", synth }, { "clips", QJsonArray { QJsonObject { { "name", "a" }, { "startBeat", 0 }, { "lengthBeats", 4 }, { "notes", QJsonArray { QJsonArray { 0, 1, 60, 0.8 } } } } } } } } } } } };
     const QString made = place.filePath("From desktop.musicbrew");
     write(made + "/project.json", QJsonDocument(root).toJson());
@@ -71,6 +75,7 @@ int main(int argc, char** argv)
     check(t.at(1)["instrument"]["sound"] == "plugin" && t.at(1)["instrument"]["plugin"].toObject() == synth, "its instrument plugin is still in it");
     check(t.at(0)["regions"].toArray().size() == 2 && t.at(0)["regions"][1].toObject() == lost && QFile::exists(songs + "/From desktop.musicbrew/Audio/strange.m4a"), "the audio that could not be read is still in it");
     check(std::fabs(t.at(0)["regions"][0]["rate"].toDouble() - 1.1) < 1e-9, "a take that follows the tempo keeps its place");
+    check(t.at(0)["regions"][0]["tempo"].toDouble() == 90.0, "and the tempo it was recorded at");
     a.setSelectedTrack(1); a.chooseSound("felt"); a.saveSong();
     check(read(project("From desktop"))["tracks"][1]["instrument"]["sound"] == "felt", "choosing another sound replaces the instrument plugin");
     a.saveSong("Copy");

@@ -396,6 +396,7 @@ Notes made while reviewing the preview are design decisions for the real app. Th
 
 | Date | Decision | Section |
 |---|---|---|
+| 2026-12-23 | Two faults found while comparing the tablet with Pop!_OS, in both: "Export tracks" left out instrument tracks, and the tempo a take was recorded at was forgotten when its song was opened again. Fixed, and `song-test` checks both. The tablet and Pop!_OS now export the same song the same to about -145 dB. | 4 |
 | 2026-12-23 | Songs on the tablet (Adin: "go ahead and build opening and playing songs on the tablet"). The Android app is now the studio itself: the same `AppController` and the same screens as on Pop!_OS, in touch mode, so songs, mixer, saving, versions and undo cannot drift apart. Only what Android does differently has its own code: sound output, reading audio files, sounds unpacked from the .apk. Songs come through Dropbox sign-in, or as a .zip or folder brought in by hand; bringing one in never replaces a song. Recording, plugins and Suno are hidden until they work there. All sounds, kits and drummers are included so every song opens as it was made. | 4 |
 | 2026-12-23 | Opening a song loses nothing it cannot use. A plugin that is not installed, or audio that cannot be read, used to be dropped from the song at the next save, on Pop!_OS too. It is now kept and written back. | 4 |
 | 2026-12-23 | Songs open in the background with a count of what is loaded, instead of freezing the window. | 4 |

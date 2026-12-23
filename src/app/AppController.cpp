@@ -1259,7 +1259,7 @@ bool AppController::exportStemsNow(const QString& toFolder)
     for (auto& t : session.tracks)
     {
         ++number;
-        if (t.shared->mute.load() || (t.regions.empty() && !t.drums)) continue;      // muted and empty tracks are left out
+        if (t.shared->mute.load() || (t.regions.empty() && t.noteRegions.empty() && !t.drums)) continue;      // muted and empty tracks are left out
         t.shared->solo.store(true);
         stemLabel = QStringLiteral("%1 (%2 of %3)").arg(QString::fromStdString(t.name)).arg(number).arg(session.tracks.size());
         QString file = cleanName(QString::fromStdString(t.name));
@@ -1293,6 +1293,7 @@ bool AppController::exportNow(const QString& toFile)
     const bool click = engine.getMetronome(), monitor = engine.monitorOn.exchange(false);
     engine.setMetronome(false);
     engine.stopRecording();
+    engine.setPlaying(false);           // or the start of the song would go by in the silence below
     engine.stopAtEnd.store(true);
     engine.rewind();
     {   // let whatever was still ringing (reverb, echoes, an effect's buffers) die away first, so the file starts clean
@@ -3261,7 +3262,8 @@ void AppController::openSong(const QString& path)
                 if (clips[file])
                 {
                     musicbrew::Region reg { clips[file], std::max(0.0, r.value("startBeat").toDouble()) };
-                    reg.follows = r.value("followsTempo").toBool(file.startsWith(QLatin1String("take-")));     // songs from before this existed: takes recorded here follow reg.tempo = std::max(0.0, r.value("tempo").toDouble(0.0));
+                    reg.follows = r.value("followsTempo").toBool(file.startsWith(QLatin1String("take-")));     // songs from before this existed: takes recorded here follow
+                    reg.tempo = std::max(0.0, r.value("tempo").toDouble(0.0));
                     if (const double rate = r.value("rate").toDouble(1.0); std::abs(rate - 1.0) >= 2e-5 && rate >= 0.25 && rate <= 4.0)
                     {
                         reg.source = clips[file]; reg.rate = rate; reg.clip = retimed(clips[file], rate);       // offsets below are in the re-timed take
