@@ -14,7 +14,7 @@ on:
     branches: [main]
     paths: [android/VERSION]
   pull_request:
-    paths: [android/**, src/app/Updater.cpp, src/app/Updater.hpp, .github/workflows/android.yml]
+    paths: [android/**, src/app/Updater.cpp, src/app/Updater.hpp, .github/workflows/android.yml, .github/scripts/**]
   workflow_dispatch:
 
 permissions:
@@ -72,6 +72,15 @@ jobs:
           arch: android_arm64_v8a
           cache: true
 
+      - name: Keep Gradle's downloads between runs
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.gradle/caches
+            ~/.gradle/wrapper
+          key: gradle-${{ runner.os }}-qt${{ env.QT_VERSION }}-${{ hashFiles('android/CMakeLists.txt') }}
+          restore-keys: gradle-${{ runner.os }}-qt${{ env.QT_VERSION }}-
+
       - name: Build
         shell: bash
         run: |
@@ -90,7 +99,8 @@ jobs:
           git -C "$RUNNER_TEMP/android_openssl" checkout -q FETCH_HEAD
           "$QT_ROOT_DIR/bin/qt-cmake" -S android -B build -G Ninja -DCMAKE_BUILD_TYPE=Release \
             -DANDROID_SDK_ROOT="$ANDROID_SDK_ROOT" -DANDROID_NDK_ROOT="$ndk" -DMB_ANDROID_OPENSSL_DIR="$RUNNER_TEMP/android_openssl"
-          cmake --build build --target apk
+          # Maven Central sometimes turns GitHub's machines away for a minute (HTTP 429). Wait once and try again.
+          cmake --build build --target apk || { echo "Retrying in 90 seconds"; sleep 90; cmake --build build --target apk; }
           find build -name '*.apk'
 
       - name: Sign
@@ -137,6 +147,13 @@ jobs:
           rm -f "$RUNNER_TEMP/release.jks"
           echo "APK=$name" >> "$GITHUB_ENV"
 
+      - uses: actions/upload-artifact@v4
+        if: steps.version.outputs.tag == ''
+        with:
+          name: check-build-apk
+          path: ${{ env.APK }}
+          retention-days: 3
+
       - name: Publish the test release
         if: steps.version.outputs.tag != ''
         shell: bash
@@ -149,6 +166,49 @@ jobs:
             --title "MusicBrew for Android ${{ steps.version.outputs.version }} (test build)" \
             --notes "A test build for Android tablets. It checks that updates arrive; the studio itself comes in later builds. Pop!_OS users: this is not for you." \
             "$APK" musicbrew_android-arm64.apk
+
+  # Opens the app on an Android emulator and fails if it is not still running 20 seconds later.
+  # The device log is kept on the run's page, so a crash can be read without a tablet.
+  launch:
+    name: Opens on an Android device
+    needs: apk
+    if: github.event_name != 'push'
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { api: 34, image: google_apis, label: '4 KB pages' }
+          - { api: 35, image: google_apis_ps16k, label: '16 KB pages' }
+          - { api: 36, image: google_apis, label: 'Android 16' }
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: check-build-apk
+          path: apk
+      - name: Let the emulator use the machine's hardware acceleration
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules && sudo udevadm trigger --name-match=kvm
+      - name: Open MusicBrew on Android ${{ matrix.api }} (${{ matrix.label }})
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: ${{ matrix.api }}
+          target: ${{ matrix.image }}
+          arch: x86_64
+          disable-animations: true
+          ram-size: 4096M      # less, and Android's low-memory killer stops the app before it opens
+          emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim
+          script: .github/scripts/launch_check.sh apk/*.apk
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: device-log-android-${{ matrix.api }}
+          path: |
+            logcat.txt
+            screen.png
+          retention-days: 7
 
   # The updater is shared with the Pop!_OS app: check it still builds there too. And start the Android app itself on
   # this Linux machine, so a screen that fails to load is caught here rather than on the tablet.
