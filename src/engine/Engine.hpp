@@ -266,7 +266,11 @@ public:
         trashRead.store(r, std::memory_order_release);
     }
     // The output calls this when its callback starts and stops.
-    void setAudioRunning(bool on) noexcept { audioRunning.store(on, std::memory_order_relaxed); }
+    void setAudioRunning(bool on) noexcept
+    {
+        audioRunning.store(on, std::memory_order_relaxed);
+        if (!on) { recordActive.store(false, std::memory_order_relaxed); countingIn.store(false, std::memory_order_relaxed); }      // process() may not run again to say that a take has ended
+    }
 
     // ---- audio thread ----
     void process(float* left, float* right, int frames) noexcept
