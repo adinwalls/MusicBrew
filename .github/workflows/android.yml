@@ -14,7 +14,7 @@ on:
     branches: [main]
     paths: [android/VERSION]
   pull_request:
-    paths: [android/**, src/app/Updater.cpp, src/app/Updater.hpp, .github/workflows/android.yml, .github/scripts/**]
+    paths: [android/**, src/app/Updater.cpp, src/app/Updater.hpp, src/engine/**, resources/instruments/**, .github/workflows/android.yml, .github/scripts/**]
   workflow_dispatch:
 
 permissions:
@@ -30,7 +30,10 @@ jobs:
     name: Android .apk
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4      # the placeholder app needs none of the engines, so no linked repositories yet
+      - uses: actions/checkout@v4
+        with:
+          submodules: recursive      # the reverbs and the other engines
+          token: ${{ secrets.ENGINES_TOKEN }}
 
       - name: Work out the version
         id: version
@@ -164,7 +167,7 @@ jobs:
           cp "$APK" musicbrew_android-arm64.apk
           gh release create "$TAG" --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --prerelease --latest=false \
             --title "MusicBrew for Android ${{ steps.version.outputs.version }} (test build)" \
-            --notes "A test build for Android tablets. It checks that updates arrive; the studio itself comes in later builds. Pop!_OS users: this is not for you." \
+            --notes "A test build for Android tablets: an instrument to play, with twelve sounds and the arpeggiator. Songs come in later builds. Pop!_OS users: this is not for you." \
             "$APK" musicbrew_android-arm64.apk
 
   # Opens the app on an Android emulator and fails if it is not still running 20 seconds later.
@@ -218,6 +221,9 @@ jobs:
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
+        with:
+          submodules: recursive      # the reverbs and the other engines
+          token: ${{ secrets.ENGINES_TOKEN }}
       - name: Compile src/app/Updater.cpp for the desktop
         run: |
           sudo apt-get update && sudo apt-get install -y qt6-base-dev g++ ninja-build libgl-dev libxkbcommon-dev
@@ -235,6 +241,7 @@ jobs:
         run: |
           cmake -S android -B build-desktop -G Ninja -DCMAKE_BUILD_TYPE=Release
           cmake --build build-desktop
+          ./build-desktop/player-test       # every sound, through the code the tablet plays them with
           # It should still be running when the timeout stops it (124). Stopping sooner means the screen did not load.
           set +e
           QT_QPA_PLATFORM=offscreen timeout 8 ./build-desktop/musicbrew 2>&1 | tee run.log

@@ -6,10 +6,8 @@
 // passes the old one back through a lock-free queue for the UI thread to delete.
 #pragma once
 
-#if defined(__SSE__)
-#include <xmmintrin.h>
-#endif
 #include "Analog.hpp"
+#include "AudioThread.hpp"
 #include "AudioClip.hpp"
 #include "DrumKit.hpp"
 #include "Instrument.hpp"
@@ -253,10 +251,7 @@ public:
     // ---- audio thread ----
     void process(float* left, float* right, int frames) noexcept
     {
-#if defined(__SSE__)
-        // Very small numbers (a reverb tail dying away) are treated as zero; left alone they slow the processor many times over.
-        struct NoDenormals { unsigned old = _mm_getcsr(); NoDenormals() { _mm_setcsr(old | 0x8040); } ~NoDenormals() { _mm_setcsr(old); } } noDenormals;
-#endif
+        const AudioThread calm;
         adoptPending();
         const Snapshot& s = *current;
         if (rewindRequest.exchange(false, std::memory_order_relaxed)) { pos = 0; clickAge = -1; lastBeat = -1; }

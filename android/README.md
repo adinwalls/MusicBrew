@@ -2,8 +2,19 @@
 
 Where the Android version of MusicBrew is built. The plan is in the build plan doc: tablet first, then phones.
 
-**Now (Milestone 0):** a one-screen test app whose only job is to show that updates arrive. It shares the updater
-with the Pop!_OS app (`src/app/Updater.cpp`). The studio moves over from Milestone 1.
+**Now (Milestone 1, first part):** an instrument to play. Twelve of the Pop!_OS app's sounds, the arpeggiator, a **Hold**
+button that keeps a chord going, and a keyboard for ten fingers (lower down on a key is harder). It shares the sounds, the
+sound engine (`src/engine`), the look and the updater with the Pop!_OS app. Songs come next.
+
+The display at the top right is there to judge the tablet by: **sound delay** is how long the tablet takes from MusicBrew to
+the speaker (Android's own figure; the touch screen adds a little more), **busy** is how much of the time there is goes into
+making the sound, and **dropouts** counts the times it broke up.
+
+To add a sound, add its folder's name to `MB_SOUNDS` in `CMakeLists.txt`. Only sounds stored as `.ogg` can be read here, so
+not yet the first Piano and Bass.
+
+To try it on a computer (without sound): `cmake -S android -B build-tablet && cmake --build build-tablet`, then
+`build-tablet/musicbrew`. `build-tablet/player-test` plays every sound and checks it.
 
 ## How updates work
 
