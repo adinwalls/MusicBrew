@@ -542,8 +542,10 @@ password, and not secret. You do this once, for MusicBrew as a whole, not per co
 1. Go to <https://www.dropbox.com/developers/apps> and press **Create app**.
 2. Choose **Scoped access**.
 3. Choose the access type:
-   - **App folder** (recommended): MusicBrew can only see its own folder, `Apps/<the app's name>`, in your Dropbox.
-   - **Full Dropbox**: lets you pick any existing folder in your Dropbox.
+   - **Full Dropbox** (recommended): you can pick any folder you already have in your Dropbox.
+   - **App folder**: MusicBrew only ever sees `Apps/<the app's name>`, which starts empty. It says "No folders in here"
+     when you choose a folder, and your own folders never appear. Dropbox does not let you change this later: to
+     switch, make a new app, then in MusicBrew choose **Sign out**, **Use a different app key**, and sign in again.
 4. Give it a name (Dropbox wants a unique one, and it may not contain the word "Dropbox"), for example `MusicBrew Adin`.
 5. On the **Permissions** tab tick `account_info.read`, `files.metadata.read`, `files.content.read` and
    `files.content.write`, then press **Submit** at the bottom.
