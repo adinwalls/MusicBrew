@@ -7,8 +7,9 @@ import MusicBrew.Backend
 Window {
     id: win
     width: 1280; height: 760
-    minimumWidth: 960; minimumHeight: 560
+    minimumWidth: App.tablet ? 0 : 960; minimumHeight: App.tablet ? 0 : 560
     visible: true
+    visibility: Qt.platform.os === "android" ? Window.FullScreen : Window.Windowed
     title: "MusicBrew"
     color: Theme.window
 
@@ -44,6 +45,8 @@ Window {
     Connections { target: App; function onTick() { if (App.playing) win.showPlayhead() } }
     readonly property int barStep: Math.max(1, Math.pow(2, Math.ceil(Math.log(30 / barWidth) / Math.LN2)))   // number every bar, or every 2nd, 4th, 8th…
     property bool mixer: false            // the console instead of the timeline
+    function show(what) { if (what === "songs") songMenu.open(); else if (what === "settings") settingsMenu.open(); else if (what === "about") aboutScreen.open() }      // for screenshots
+    property bool playOpen: false         // tablet: the instrument to play lies over the song
 
     // The transport keys rest while the song menu is open, so they can be typed into the name.
     Shortcut { sequence: "Space"; enabled: !win.menuOpen; onActivated: App.togglePlay() }
@@ -108,7 +111,7 @@ Window {
     Shortcut { sequences: [StandardKey.Undo]; enabled: !win.menuOpen; onActivated: App.undoTake() }
     Shortcut { sequence: StandardKey.Open; onActivated: songMenu.open() }
     Shortcut { sequence: StandardKey.New; onActivated: songMenu.open() }
-    SongMenu { id: songMenu; onLeaveAsked: { win.leaving = true; Qt.quit() } }
+    SongMenu { id: songMenu; onBringAsked: (folder) => { if (songPicker.item) songPicker.item.ask(folder) } onLeaveAsked: { win.leaving = true; Qt.quit() } }
     SettingsMenu { id: settingsMenu; onAboutAsked: { settingsMenu.close(); aboutScreen.open() } }
     AboutScreen { id: aboutScreen }
     PluginSheet { id: pluginSheet }
@@ -199,12 +202,13 @@ Window {
                         icon: App.playing ? "M6 4h4v16H6zM14 4h4v16h-4z" : "M7 4l13 8-13 8z"
                         onClicked: App.togglePlay()
                     }
-                    RecordButton { armed: App.recordState > 0; recording: App.recordState === 2; onClicked: App.record() }
+                    RoundButton { visible: App.tablet; name: "Undo"; icon: "M9 5L4 10l5 5v-3.4h5a3.2 3.2 0 0 1 0 6.4H8V20h6a5.2 5.2 0 0 0 0-10.4H9z"; onClicked: App.undoTake() }
+                    RecordButton { visible: !App.tablet; armed: App.recordState > 0; recording: App.recordState === 2; onClicked: App.record() }
                     RoundButton { name: App.metronome ? "Turn the metronome off" : "Turn the metronome on"; filled: false; lit: App.metronome; icon: "M8 21h8l-2.5-17h-3zM12 17L16 8"; onClicked: App.metronome = !App.metronome }
                     RoundButton { name: win.mixer ? "Back to the song" : "Show the mixer"; lit: win.mixer; icon: "M5 3h2v8H5zM4 12h4v3H4zM5 16h2v5H5zM11 3h2v3h-2zM10 7h4v3h-4zM11 11h2v10h-2zM17 3h2v10h-2zM16 14h4v3h-4zM17 18h2v3h-2z"; onClicked: win.mixer = !win.mixer }
                 }
                 Rectangle {
-                    width: App.touch ? 232 : 270; height: 48; radius: 8; color: Theme.lcd; anchors.verticalCenter: parent.verticalCenter
+                    width: App.touch && !App.tablet ? 232 : 270; height: 48; radius: 8; color: Theme.lcd; anchors.verticalCenter: parent.verticalCenter
                     border.width: 1; border.color: Theme.dark ? "#000000" : "#00000000"
                     Rectangle {   // recessed: shadow along the top edge, light catching the bottom lip
                         anchors { fill: parent; margins: 1 } radius: 7
@@ -262,8 +266,10 @@ Window {
                     LevelMeter { level: App.levelLeft }
                     LevelMeter { level: App.levelRight }
                 }
-                Segment { anchors.verticalCenter: parent.verticalCenter; labels: ["Light", "Dark"]; current: App.dark ? 1 : 0; onPicked: (i) => App.dark = (i === 1) }
-                Segment { anchors.verticalCenter: parent.verticalCenter; labels: ["Mouse", "Touch"]; current: App.touch ? 1 : 0; onPicked: (i) => App.touch = (i === 1) }
+                PillButton { visible: App.tablet; anchors.verticalCenter: parent.verticalCenter; text: "Songs"; onClicked: songMenu.open() }
+                PillButton { visible: App.tablet; anchors.verticalCenter: parent.verticalCenter; text: "Play an instrument"; onClicked: win.playOpen = true }
+                Segment { visible: !App.tablet; anchors.verticalCenter: parent.verticalCenter; labels: ["Light", "Dark"]; current: App.dark ? 1 : 0; onPicked: (i) => App.dark = (i === 1) }
+                Segment { visible: !App.tablet; anchors.verticalCenter: parent.verticalCenter; labels: ["Mouse", "Touch"]; current: App.touch ? 1 : 0; onPicked: (i) => App.touch = (i === 1) }
                 Text {      // settings
                     anchors.verticalCenter: parent.verticalCenter
                     text: "⚙"; color: gearHover.hovered ? Theme.accent : Theme.text; font.pixelSize: Math.round(22 * Theme.unit)
@@ -299,8 +305,9 @@ Window {
                     anchors { left: parent.left; leftMargin: 8; verticalCenter: parent.verticalCenter }
                     spacing: 4
                     Repeater {
-                        model: [{ t: "+ Drums", n: "Add a Drummer track" }, { t: "+ Audio", n: "Add an audio track to record onto" }, { t: "+ Instruments", n: "Add an instrument track: pianos, keys, strings, basses and more, or an instrument plugin" }, { t: "+ MIDI", n: "Add a MIDI file as instrument tracks" }, { t: "+ Suno", n: "Add stems downloaded from Suno" }]
+                        model: [{ t: "+ Drums", n: "Add a Drummer track" }, { t: "+ Audio", n: "Add an audio track to record onto" }, { t: "+ Instruments", n: "Add an instrument track: pianos, keys, strings, basses and more, or an instrument plugin" }, { t: "+ MIDI", n: "Add a MIDI file as instrument tracks" }, { t: "+ Suno", n: "Add stems downloaded from Suno" }].slice(0, App.tablet ? 3 : 5)
                         Rectangle {
+                            visible: !(App.tablet && index === 1)      // no recording on a tablet yet
                             height: 20; width: addText.width + 10; radius: 5; color: "transparent"; border.width: 1; border.color: Theme.border
                             opacity: index === 0 && App.busy ? 0.5 : 1
                             Accessible.role: Accessible.Button; Accessible.name: modelData.n
@@ -323,11 +330,13 @@ Window {
                 x: 12; y: 46; width: parent.width - 24; spacing: 12
                 Text {
                     width: parent.width; wrapMode: Text.WordWrap
-                    text: "No tracks yet. Add a Drummer to start a song, drop audio files anywhere on this window, or bring in stems from Suno."
+                    text: App.tablet ? "Open a song, or start one with a Drummer. Songs come from Dropbox (sign in under ⚙) or from a file on this tablet." : "No tracks yet. Add a Drummer to start a song, drop audio files anywhere on this window, or bring in stems from Suno."
                     color: Theme.subText; font.family: Theme.uiFont; font.pixelSize: 12
                 }
+                PillButton { visible: App.tablet; text: "Open a song"; onClicked: songMenu.open() }
+                PillButton { visible: App.tablet; text: "Try the demo"; enabled: !App.busy; onClicked: App.tryDemo() }
                 PillButton { text: App.busy ? "Loading…" : "Add a Drummer"; enabled: !App.busy; opacity: App.busy ? 0.6 : 1; onClicked: App.addDrummer(-1) }
-                PillButton { text: "Add from Suno"; onClicked: App.suno.look() }
+                PillButton { visible: !App.tablet; text: "Add from Suno"; onClicked: App.suno.look() }
             }
         }
         Rectangle {
@@ -554,4 +563,13 @@ Window {
             }
         }
     }
+
+    Loader {      // the instrument to play (android/PlayScreen.qml), kept once opened so its keys and sound stay as they were
+        id: playScreen
+        anchors.fill: parent; z: 150
+        active: App.tablet && (win.playOpen || item !== null); visible: win.playOpen
+        source: App.tablet ? "PlayScreen.qml" : ""
+        Connections { target: playScreen.item; ignoreUnknownSignals: true; function onSongsAsked() { win.playOpen = false } }
+    }
+    Loader { id: songPicker; active: App.tablet; source: App.tablet ? "SongPicker.qml" : "" }      // Android's own file chooser
 }

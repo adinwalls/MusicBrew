@@ -2,7 +2,11 @@
 #include "AudioClip.hpp"
 
 #include <samplerate.h>
+#if defined(MB_TABLET)
+#include "../../android/ReadAudio.hpp"
+#else
 #include <sndfile.h>
+#endif
 #include <algorithm>
 #include <cmath>
 
@@ -26,6 +30,13 @@ std::vector<float> AudioClip::peaks(int count) const
 
 std::shared_ptr<const AudioClip> AudioClip::load(const std::string& path, double engineRate, std::string& error, bool mono)
 {
+#if defined(MB_TABLET)
+    AudioData data;
+    if (!readAudio(path, data, error)) return nullptr;
+    struct { int channels, samplerate; } info { data.channels, data.rate };
+    std::vector<float> inter = std::move(data.samples);
+    const long got = (long) (inter.size() / (size_t) info.channels);
+#else
     SF_INFO info {};
     SNDFILE* f = sf_open(path.c_str(), SFM_READ, &info);
     if (f == nullptr) { error = sf_strerror(nullptr); return nullptr; }
@@ -36,16 +47,21 @@ std::shared_ptr<const AudioClip> AudioClip::load(const std::string& path, double
     const sf_count_t got = sf_readf_float(f, inter.data(), info.frames);
     sf_close(f);
     if (got <= 0) { error = "The file could not be decoded."; return nullptr; }
+#endif
 
     // To stereo: mono is copied to both sides; extra channels are ignored. (`mono` keeps one channel.)
     const int ch = mono ? 1 : 2;
-    std::vector<float> stereo((size_t) got * (size_t) ch);
-    for (sf_count_t i = 0; i < got; ++i)
+    std::vector<float> stereo;
+    if (info.channels == ch) { stereo = std::move(inter); stereo.resize((size_t) got * (size_t) ch); }      // as it is: no second copy of a long file
+    else stereo.resize((size_t) got * (size_t) ch);
+    for (long i = 0; info.channels != ch && i < (long) got; ++i)
     {
         const float l = inter[(size_t) i * (size_t) info.channels];
         const float r = info.channels > 1 ? inter[(size_t) i * (size_t) info.channels + 1] : l;
         if (mono) stereo[(size_t) i] = l; else { stereo[(size_t) i * 2] = l; stereo[(size_t) i * 2 + 1] = r; }
     }
+
+    inter = {};
 
     if (std::fabs((double) info.samplerate - engineRate) > 0.5)
     {

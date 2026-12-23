@@ -10,6 +10,7 @@ Item {
     visible: false
     z: 100
     property string armed: ""          // which risky action is waiting for a second click
+    signal bringAsked(bool folder)     // tablet: choose a song's .zip, or its folder, to bring in
     signal leaveAsked()                // close the program and drop the unsaved changes
     property string namingFile: ""     // the version whose name is being typed
     property bool showVersions: false  // the list shows the open song's earlier saves instead of the songs
@@ -19,7 +20,7 @@ Item {
     property var insideChoosing: []
     function look(path) { choosing = path; insideChoosing = App.foldersIn(path) }
     function useFolder(path) { if (App.setSongsFolder(path)) choosing = "" }
-    function open() { nameField.text = App.songName; armed = ""; showVersions = false; choosing = ""; visible = true; nameField.forceActiveFocus(); nameField.selectAll() }
+    function open() { nameField.text = App.songName; armed = ""; showVersions = false; choosing = ""; visible = true; if (!App.tablet) { nameField.forceActiveFocus(); nameField.selectAll() } }      // on a tablet the keyboard would cover the list
     // The name field gives the keyboard back, or Space, X and the other shortcuts would keep typing into it.
     function close() { nameField.focus = false; visible = false; armed = ""; closing = false; namingFile = ""; if (parent) parent.forceActiveFocus() }
     // An action that would lose work asks for a second click instead of a dialog.
@@ -76,7 +77,7 @@ Item {
                 color: root.armed.length > 0 || root.closing ? Theme.accent : Theme.subText; font.family: Theme.uiFont; font.pixelSize: 11
             }
             Row {      // where songs are saved, and a way to change it
-                visible: root.armed.length === 0 && !root.closing && !root.showVersions && root.choosing.length === 0
+                visible: !App.tablet && root.armed.length === 0 && !root.closing && !root.showVersions && root.choosing.length === 0
                 width: parent.width; spacing: 8
                 Text {
                     width: parent.width - changeFolder.width - 8; anchors.verticalCenter: parent.verticalCenter; elide: Text.ElideMiddle
@@ -166,11 +167,24 @@ Item {
                 }
                 Text {
                     width: parent.width - exportButton.width - 10; anchors.verticalCenter: parent.verticalCenter; wrapMode: Text.WordWrap
-                    text: "Mix: what you hear, as one WAV file (Ctrl+E). Tracks: every track as its own file, all starting at the song's start, ready to hand to someone else (Ctrl+Shift+E). Both go in Music/MusicBrew/Exports."
+                    text: App.tablet ? "Mix: what you hear, as one WAV file. Tracks: every track as its own file. Both go in this tablet's Music folder, under MusicBrew/Exports." : "Mix: what you hear, as one WAV file (Ctrl+E). Tracks: every track as its own file, all starting at the song's start, ready to hand to someone else (Ctrl+Shift+E). Both go in Music/MusicBrew/Exports."
                     color: Theme.subText; font.family: Theme.uiFont; font.pixelSize: 11
                 }
             }
             Rectangle { width: parent.width; height: 1; color: Theme.border }
+            Column {       // tablet: songs that are not in Dropbox come as a .zip or a folder
+                visible: App.tablet && !root.closing; width: parent.width; spacing: 6
+                Row {
+                    spacing: 8
+                    PillButton { text: "Bring in a .zip"; enabled: !App.busy; onClicked: { root.close(); root.bringAsked(false) } }
+                    PillButton { text: "Bring in a folder"; enabled: !App.busy; onClicked: { root.close(); root.bringAsked(true) } }
+                }
+                Text {
+                    width: parent.width; wrapMode: Text.WordWrap
+                    text: "On your computer, right-click a song's folder in Music/MusicBrew and choose Compress, then get the .zip onto this tablet."
+                    color: Theme.subText; font.family: Theme.uiFont; font.pixelSize: 11
+                }
+            }
             Item {
                 width: parent.width; height: Math.round(26 * Theme.unit)
                 Row {      // what the list below shows: the saved songs, or every save of the open song
@@ -212,7 +226,7 @@ Item {
                         Accessible.role: Accessible.Button; Accessible.name: "Open " + modelData.name
                         Column {
                             anchors { left: parent.left; leftMargin: 10; right: parent.right; rightMargin: 40; verticalCenter: parent.verticalCenter }
-                            Text { width: parent.width; elide: Text.ElideRight; text: root.armed === delKey ? "Delete “" + modelData.name + "”? Click × again." : root.armed === key ? "Lose changes and open “" + modelData.name + "”?" : modelData.name; color: current ? Theme.accentText : Theme.text; font.family: Theme.uiFont; font.pixelSize: 13; font.bold: true }
+                            Text { width: parent.width; elide: Text.ElideRight; text: root.armed === delKey ? "Delete “" + modelData.name + "”? " + (App.tablet ? "Tap × again. It can't be undone." : "Click × again.") : root.armed === key ? "Lose changes and open “" + modelData.name + "”?" : modelData.name; color: current ? Theme.accentText : Theme.text; font.family: Theme.uiFont; font.pixelSize: 13; font.bold: true }
                             Text { text: modelData.when; color: current ? Theme.accentText : Theme.subText; opacity: 0.8; font.family: Theme.uiFont; font.pixelSize: 10 }
                         }
                         MouseArea { id: rowArea; anchors.fill: parent; hoverEnabled: true; onClicked: root.confirmThen(key, App.modified, () => { App.openSong(modelData.path); root.close() }) }

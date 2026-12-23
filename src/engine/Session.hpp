@@ -159,6 +159,9 @@ struct Track
     std::shared_ptr<Insert> plugins[TrackRT::kPlugins];   // other people's plugins (LV2), after the track's own effects
     std::vector<AutoLane> automation; // the controls that follow a line
     std::string autoShown;            // the id of the line drawn over the track ("": none)
+    // What the song file holds for this track that this computer could not load (a plugin it does not have, an audio file it
+    // cannot read), as JSON. It is written back on saving, so that opening a song here never takes anything out of it.
+    std::string keptPlugins, keptInstrument, keptRegions;
     bool percussion = false;          // the drummer's shaker, cabasa or tambourine plays along
     DrummerStyle style;               // fills, swing, and half or double time
 };

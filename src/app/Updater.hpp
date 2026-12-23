@@ -50,6 +50,7 @@ signals:
 
 private:
     void set(const QString& state, const QString& message = {});
+    void fetch(const QString& file);
     void run(const QString& file);
     QNetworkAccessManager net;
 #if !defined(Q_OS_ANDROID)
@@ -59,4 +60,5 @@ private:
     QUrl package;
     qint64 size = 0;
     double done = 0.0;
+    int tries = 0;           // in a row that brought nothing
 };

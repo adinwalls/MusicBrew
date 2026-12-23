@@ -80,6 +80,7 @@ int main(int argc, char** argv)
         const QString file = cli.value("screenshot");
         const int ms = cli.isSet("quit-after") ? cli.value("quit-after").toInt() : 600;
         QTimer::singleShot(ms, &app, [window, file, saveTo, exportTo, stemsTo, exportUsual, &app, &controller] {
+            controller.finishLoading();
             bool ok = file.isEmpty() || (window != nullptr && window->grabWindow().save(file));
             if (!saveTo.isEmpty()) ok = controller.saveTo(saveTo) && ok;
             if (!stemsTo.isEmpty()) { ok = controller.exportStemsNow(stemsTo) && ok; qInfo().noquote() << controller.message(); }

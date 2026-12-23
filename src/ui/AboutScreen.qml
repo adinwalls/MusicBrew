@@ -82,7 +82,8 @@ Item {
                 Credit { what: "Ash and copper"; who: "Photographs from Poly Haven (Ash Veneer) and ambientCG (Metal 058 A). Public domain (CC0)." }
 
                 Heading { text: "UNDERNEATH" }
-                Credit { what: "Qt 6, PipeWire, libsndfile and libsamplerate"; who: "The Qt Company (LGPL 3), the PipeWire authors (MIT), Erik de Castro Lopo and others (LGPL 2.1 and BSD). Used as separate libraries on your system." }
+                Credit { visible: App.tablet; what: "Qt 6, OpenSSL, libsamplerate, stb_vorbis, dr_wav, dr_flac, dr_mp3 and miniz"; who: "The Qt Company (LGPL 3); the OpenSSL Project (Apache 2.0); Erik de Castro Lopo (BSD); Sean Barrett (MIT); David Reid (MIT No Attribution); Rich Geldreich, RAD Game Tools and Valve Software (MIT)." }
+                Credit { visible: !App.tablet; what: "Qt 6, PipeWire, libsndfile and libsamplerate"; who: "The Qt Company (LGPL 3), the PipeWire authors (MIT), Erik de Castro Lopo and others (LGPL 2.1 and BSD). Used as separate libraries on your system." }
                 Text { width: parent.width; wrapMode: Text.WordWrap; topPadding: 6; text: "The full list, with where each piece lives and its licence text, is in THIRD_PARTY.md."; color: Theme.subText; font.family: Theme.uiFont; font.pixelSize: 11 }
             }
         }

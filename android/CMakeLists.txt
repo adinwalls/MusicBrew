@@ -1,5 +1,5 @@
-# MusicBrew for Android, Milestone 1: an instrument to play. It shares the sounds, the sound engine, the look and the
-# updater with the Pop!_OS app. Built for a computer instead, it opens in a window without sound, for testing.
+# MusicBrew for Android: the studio of the Pop!_OS app, from the same files, and an instrument to play. What differs is
+# here: the sound output, reading audio files, no plugins, and sounds that are unpacked from the .apk. Built for a computer instead, it opens in a window without sound, for testing.
 # Built by .github/workflows/android.yml; see README.md in this folder.
 cmake_minimum_required(VERSION 3.21)
 file(STRINGS "${CMAKE_CURRENT_SOURCE_DIR}/VERSION" MB_ANDROID_VERSION LIMIT_COUNT 1)
@@ -26,21 +26,12 @@ foreach(need space-brew/src/core/SpaceBrew.hpp vox-brew/src/dsp/Harmonizer.cpp l
     endif()
 endforeach()
 
-# The sounds that come with the tablet app. To add one, add its name here (a folder in resources/instruments).
-set(MB_SOUNDS felt epiano chapel-organ string-cloud strings harp kalimba sequence-bass super-pluck strum-plate chords-strum glide-lead)
-# They go into the .apk as files, next to the Android package's own.
+# The sounds, kits and grooves go into the .apk as files, next to the Android package's own.
 set(MB_PACKAGE ${CMAKE_CURRENT_BINARY_DIR}/package)
-set(MB_FROM ${MB_ROOT}/resources/instruments)
 file(REMOVE_RECURSE ${CMAKE_CURRENT_BINARY_DIR}/package)
 file(COPY ${CMAKE_CURRENT_SOURCE_DIR}/package/ DESTINATION ${MB_PACKAGE})
-file(COPY ${MB_FROM}/sounds.txt DESTINATION ${MB_PACKAGE}/assets/instruments)
-foreach(sound ${MB_SOUNDS})
-    file(COPY ${MB_FROM}/${sound} DESTINATION ${MB_PACKAGE}/assets/instruments)
-    file(STRINGS ${MB_FROM}/${sound}/instrument.txt lines REGEX "^(samples|strum) ")
-    foreach(line ${lines})
-        string(REGEX REPLACE "^(samples|strum) +" "" folder "${line}")
-        file(COPY ${MB_FROM}/${folder} DESTINATION ${MB_PACKAGE}/assets/instruments/samples)
-    endforeach()
+foreach(part instruments kits drummer)
+    file(COPY ${MB_ROOT}/resources/${part} DESTINATION ${MB_PACKAGE}/assets)
 endforeach()
 
 # The sound engine, the same files the Pop!_OS app is made from.
@@ -48,36 +39,51 @@ file(GLOB MB_SPACE_SOURCES ${MB_ROOT}/engines/space-brew/src/spaces/*.cpp)
 file(GLOB MB_ANALOG_SOURCES ${MB_ROOT}/src/engine/analog/*.cpp)
 file(GLOB MB_VOX_SOURCES ${MB_ROOT}/engines/vox-brew/src/dsp/*.cpp)
 add_library(mbdsp STATIC ${MB_SPACE_SOURCES} ${MB_ANALOG_SOURCES} ${MB_VOX_SOURCES}
-    ${MB_ROOT}/src/engine/Analog.cpp ${MB_ROOT}/src/engine/VoxInsert.cpp ${MB_ROOT}/src/engine/TrackEffects.cpp ${MB_ROOT}/src/engine/Amp.cpp
-    ${MB_ROOT}/src/engine/Instrument.cpp AudioClipOgg.cpp ${MB_ROOT}/vendor/stb/stb_vorbis.c)
-target_include_directories(mbdsp PUBLIC ${MB_ROOT}/src/engine)
+    ${MB_ROOT}/vendor/stb/stb_vorbis.c ${MB_ROOT}/vendor/dr/readers.c ${MB_ROOT}/vendor/miniz/miniz.c
+    ${MB_ROOT}/vendor/libsamplerate/samplerate.c ${MB_ROOT}/vendor/libsamplerate/src_sinc.c ${MB_ROOT}/vendor/libsamplerate/src_linear.c ${MB_ROOT}/vendor/libsamplerate/src_zoh.c
+    ReadAudio.cpp)
+foreach(f Analog VoxInsert Tempo TrackEffects Amp Align Guess Suno MidiFile AudioClip DrumKit Drummer Instrument)
+    target_sources(mbdsp PRIVATE ${MB_ROOT}/src/engine/${f}.cpp)
+endforeach()
+target_include_directories(mbdsp PUBLIC ${MB_ROOT}/src/engine PRIVATE ${MB_ROOT}/vendor/libsamplerate)
+target_compile_definitions(mbdsp PUBLIC MB_TABLET
+    PRIVATE PACKAGE="libsamplerate" VERSION="0.2.2" ENABLE_SINC_FAST_CONVERTER ENABLE_SINC_MEDIUM_CONVERTER HAVE_STDBOOL_H)      # its 9 MB table for the best converter is left out: MusicBrew uses the medium one
 target_compile_options(mbdsp PRIVATE -w -fsigned-char)      # signed, as on a computer: ARM's own habit is the other one
 set_target_properties(mbdsp PROPERTIES AUTOMOC OFF POSITION_INDEPENDENT_CODE ON)
 
-qt_add_executable(musicbrew
-    main.cpp Player.cpp Player.hpp AudioOut.cpp AudioOut.hpp
-    ${MB_SRC}/app/Updater.cpp ${MB_SRC}/app/Updater.hpp)
+# The studio, without its own main(): the app and song-test are both made from it.
+set(MB_STUDIO
+    ${MB_SRC}/app/AppController.cpp ${MB_SRC}/app/AppController.hpp ${MB_SRC}/app/Dropbox.cpp ${MB_SRC}/app/Dropbox.hpp
+    ${MB_SRC}/app/Updater.cpp ${MB_SRC}/app/Updater.hpp ${MB_SRC}/app/SunoInbox.cpp ${MB_SRC}/app/SunoInbox.hpp
+    Shelf.cpp TabletAudio.cpp AudioOut.cpp NoPlugins.cpp BringSong.cpp)
+set(MB_DROPBOX_APP_KEY "" CACHE STRING "The Dropbox app key for built-in sync")
+qt_add_executable(musicbrew main.cpp Player.cpp Player.hpp ${MB_STUDIO})
 # Loaded by its resource path, as the Pop!_OS app does: on Android, looking it up by module name finds no Main.
-set(MB_SHARED_QML "")
-foreach(f Theme.qml SideStrip.qml)
-    set_source_files_properties(${MB_SRC}/ui/${f} PROPERTIES QT_RESOURCE_ALIAS ${f})
-    list(APPEND MB_SHARED_QML ${MB_SRC}/ui/${f})
+file(GLOB MB_UI CONFIGURE_DEPENDS ${MB_SRC}/ui/*.qml)
+foreach(f ${MB_UI})
+    get_filename_component(name ${f} NAME)
+    set_source_files_properties(${f} PROPERTIES QT_RESOURCE_ALIAS ${name})
 endforeach()
 set_source_files_properties(${MB_SRC}/ui/Theme.qml PROPERTIES QT_QML_SINGLETON_TYPE TRUE)
 set(MB_FILES "")
-foreach(f fonts/RedHatDisplay-Regular.ttf fonts/RedHatDisplay-Bold.ttf fonts/ShareTechMono-Regular.ttf textures/copper-left.png textures/copper-right.png)
+file(GLOB MB_ART RELATIVE ${MB_ROOT}/resources ${MB_ROOT}/resources/textures/*.png ${MB_ROOT}/resources/fonts/RedHatDisplay-Regular.ttf ${MB_ROOT}/resources/fonts/RedHatDisplay-Bold.ttf ${MB_ROOT}/resources/fonts/ShareTechMono-Regular.ttf)
+foreach(f ${MB_ART})
     set_source_files_properties(${MB_ROOT}/resources/${f} PROPERTIES QT_RESOURCE_ALIAS ${f})
     list(APPEND MB_FILES ${MB_ROOT}/resources/${f})
 endforeach()
-qt_add_qml_module(musicbrew URI MusicBrew VERSION 1.0 RESOURCE_PREFIX / QML_FILES Main.qml Keyboard.qml ${MB_SHARED_QML} RESOURCES ${MB_FILES})
+qt_add_qml_module(musicbrew URI MusicBrew VERSION 1.0 RESOURCE_PREFIX / QML_FILES PlayScreen.qml Keyboard.qml SongPicker.qml ${MB_UI} RESOURCES ${MB_FILES})
 
 # Android's own version number must go up with every release, or the update is refused.
 # 0.0.1 -> 100, 0.6.3 -> 60300: room for the Pop!_OS numbering when the two meet.
 set(MB_VERSION_CODE 0)
 math(EXPR MB_VERSION_CODE "${PROJECT_VERSION_MAJOR} * 1000000 + ${PROJECT_VERSION_MINOR} * 10000 + ${PROJECT_VERSION_PATCH} * 100")
 
-target_compile_definitions(musicbrew PRIVATE MB_VERSION="${PROJECT_VERSION}" MB_LIBRARY="${MB_PACKAGE}/assets/instruments")
-target_include_directories(musicbrew PRIVATE ${MB_SRC}/app)
+add_library(mbstudio INTERFACE)
+target_compile_definitions(mbstudio INTERFACE MB_VERSION="${PROJECT_VERSION}" MB_DROPBOX_APP_KEY="${MB_DROPBOX_APP_KEY}"
+    MB_LIBRARY="${MB_PACKAGE}/assets" MB_KITS_DIR="" MB_DRUMMER_DIR="" MB_DEMO_DIR="" MB_INSTRUMENTS_DIR="")
+target_include_directories(mbstudio INTERFACE ${CMAKE_CURRENT_SOURCE_DIR}/compat ${CMAKE_CURRENT_SOURCE_DIR} ${MB_SRC}/app)
+target_compile_options(mbstudio INTERFACE -fsigned-char)
+target_link_libraries(mbstudio INTERFACE Qt6::Core Qt6::Gui Qt6::Qml Qt6::Network mbdsp)
 # Android has no OpenSSL of its own, and Qt needs it for https (the updater talks to GitHub that way).
 # The build fetches KDAB's prebuilt OpenSSL for Android (the copy Qt's documentation points to) and passes its folder here.
 set(MB_ANDROID_OPENSSL_DIR "" CACHE PATH "A checkout of https://github.com/KDAB/android_openssl")
@@ -93,14 +99,16 @@ endif()
 if(ANDROID)
     target_link_options(musicbrew PRIVATE -Wl,-z,max-page-size=16384)
 endif()
-target_link_libraries(musicbrew PRIVATE Qt6::Core Qt6::Gui Qt6::Qml Qt6::Quick Qt6::Network mbdsp)
+target_link_libraries(musicbrew PRIVATE mbstudio Qt6::Quick)
 if(ANDROID)
     target_link_libraries(musicbrew PRIVATE aaudio)
 else()
     # Plays every sound through the same code as the tablet, without a screen or a speaker.
-    qt_add_executable(player-test player_test.cpp Player.cpp Player.hpp AudioOut.cpp AudioOut.hpp)
-    target_compile_definitions(player-test PRIVATE MB_LIBRARY="${MB_PACKAGE}/assets/instruments")
-    target_link_libraries(player-test PRIVATE Qt6::Core Qt6::Gui mbdsp)
+    qt_add_executable(player-test player_test.cpp Player.cpp Player.hpp ${MB_STUDIO})
+    target_link_libraries(player-test PRIVATE mbstudio)
+    # Opens, saves and brings in songs as the tablet does.
+    qt_add_executable(song-test song_test.cpp ${MB_STUDIO})
+    target_link_libraries(song-test PRIVATE mbstudio)
 endif()
 set_target_properties(musicbrew PROPERTIES
     QT_ANDROID_PACKAGE_SOURCE_DIR ${MB_PACKAGE}

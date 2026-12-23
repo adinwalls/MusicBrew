@@ -1,5 +1,6 @@
 // Plays the tablet app's sounds the way fingers would, without a screen or a speaker, and checks what comes out.
 #include "Player.hpp"
+#include "Shelf.hpp"
 #include <QCoreApplication>
 #include <QElapsedTimer>
 #include <QTemporaryDir>
@@ -16,7 +17,8 @@ int main(int argc, char** argv)
     QCoreApplication::setOrganizationName("MusicBrewTest"); QCoreApplication::setApplicationName("MusicBrewTest");
     QStandardPaths::setTestModeEnabled(true);
     QTemporaryDir cache;
-    Player p(QStringLiteral(MB_LIBRARY), cache.path(), false);
+    Shelf::setUp(QStringLiteral(MB_LIBRARY), cache.path());
+    Player p(false);
     p.setArp(0, 2, 1); p.setTempo(120);
     double last = 0.0;
     float before = 0.0f;
@@ -33,7 +35,7 @@ int main(int argc, char** argv)
     };
     auto loaded = [&] { QElapsedTimer t; t.start(); while (p.loading() && t.elapsed() < 20000) app.processEvents(QEventLoop::AllEvents, 10); last = t.elapsed(); };
     loaded();
-    check(p.sounds().size() == 12, QStringLiteral("%1 sounds come with the app").arg(p.sounds().size()));
+    check(p.sounds().size() == 71, QStringLiteral("%1 sounds come with the app").arg(p.sounds().size()));
     for (const auto& v : p.sounds())
     {
         const auto s = v.toMap(); const QString id = s["id"].toString(); const int low = s["low"].toInt();

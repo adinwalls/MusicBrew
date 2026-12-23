@@ -9,6 +9,10 @@
 #include <QEventLoop>
 #include "AppController.hpp"
 #include "Updater.hpp"
+#if defined(MB_TABLET)
+#include "../../android/BringSong.hpp"
+#include "../../android/Shelf.hpp"
+#endif
 #include "../engine/Suno.hpp"
 #include "../engine/MidiFile.hpp"
 #include <array>
@@ -30,10 +34,18 @@
 #include <map>
 #include <thread>
 
+static std::shared_ptr<const musicbrew::Instrument> loadSound(const QString& id, double rate, std::string& error);
+
 // Where the kits, grooves and demo live: beside an installed program (/usr/bin/musicbrew finds /usr/share/musicbrew),
 // or in the source folder when run straight from a build.
+// On a tablet they are inside the .apk, and are copied out when they are wanted (android/Shelf.hpp).
 static QDir sharedFolder(const char* name, const char* inSource)
 {
+#if defined(MB_TABLET)
+    Q_UNUSED(inSource)
+    Shelf::bring(QLatin1String(name));
+    return QDir(Shelf::path(QLatin1String(name)));
+#endif
     const QDir installed(QCoreApplication::applicationDirPath() + QStringLiteral("/../share/musicbrew/") + QLatin1String(name));
     return installed.exists() ? installed : QDir(QString::fromUtf8(inSource));
 }
@@ -45,7 +57,11 @@ AppController::AppController(bool startAudio, QObject* parent) : QObject(parent)
     updater = new Updater(this);
     inbox = new SunoInbox(this);
     connect(inbox, &SunoInbox::addWanted, this, &AppController::addSunoStems);
+#if defined(MB_TABLET)
+    songsDir = QDir(QStandardPaths::writableLocation(QStandardPaths::AppDataLocation)).filePath(QStringLiteral("Songs"));     // the app's own space: Android lets it keep whole folders only there
+#else
     songsDir = QSettings().value("songs/folder").toString();
+#endif
     if (songsDir.isEmpty() || !QDir().mkpath(songsDir))      // not chosen yet, or the chosen one is gone (a drive not plugged in)
         songsDir = QDir(QStandardPaths::writableLocation(QStandardPaths::MusicLocation)).filePath(QStringLiteral("MusicBrew"));
     QDir().mkpath(songsFolder());
@@ -72,7 +88,7 @@ AppController::AppController(bool startAudio, QObject* parent) : QObject(parent)
     autosaveTimer.start(qEnvironmentVariableIsSet("MB_AUTOSAVE_MS") ? qEnvironmentVariableIntValue("MB_AUTOSAVE_MS") : 30000);
     QSettings s;
     isDark = s.value("theme/dark", true).toBool();
-    isTouch = s.value("input/touch", false).toBool();
+    isTouch = tablet() || s.value("input/touch", false).toBool();
     session.tempo = s.value("transport/tempo", 120.0).toDouble();
     engine.setMetronome(s.value("transport/metronome", true).toBool());
     engine.setVolume(0.8f);   // master at unity: levels are set on the tracks (there is no master control for now)
@@ -357,21 +373,28 @@ static QJsonArray pluginsToJson(const std::shared_ptr<musicbrew::Insert>* held)
     return out;
 }
 
-static void pluginsFromJson(const QJsonArray& saved, std::shared_ptr<musicbrew::Insert>* held, double sampleRate, QStringList& problems)
+static QJsonArray keptArray(const std::string& text) { return QJsonDocument::fromJson(QByteArray::fromStdString(text)).array(); }
+static std::string keptText(const QJsonArray& a) { return a.isEmpty() ? std::string() : QJsonDocument(a).toJson(QJsonDocument::Compact).toStdString(); }
+static QJsonArray joined(QJsonArray a, const QJsonArray& more) { for (const auto& v : more) a.append(v); return a; }
+
+// Returns the ones this computer does not have, to be saved back with the song.
+static std::string pluginsFromJson(const QJsonArray& saved, std::shared_ptr<musicbrew::Insert>* held, double sampleRate, QStringList& problems)
 {
     int at = 0;
+    QJsonArray kept;
     for (const auto& v : saved)
     {
         if (at >= kPlugins) break;
         const QJsonObject o = v.toObject();
         std::string error;
         auto p = musicbrew::Lv2Insert::create(o.value("uri").toString().toStdString(), sampleRate, error);
-        if (!p) { problems << QStringLiteral("the plugin “%1” (is it installed?)").arg(o.value("name").toString(o.value("uri").toString())); continue; }
+        if (!p) { problems << QStringLiteral("the plugin “%1” (%2)").arg(o.value("name").toString(o.value("uri").toString()), AppController::tablet() ? QStringLiteral("it stays in the song for your computer") : QStringLiteral("is it installed? It stays in the song")); kept.append(v); continue; }
         const QString state = o.value("state").toString();
         if (!state.isEmpty()) p->loadState(state.toStdString());
         p->enabled.store(o.value("enabled").toBool(true));
         held[at++] = p;
     }
+    return keptText(kept);
 }
 
 const std::shared_ptr<musicbrew::Insert>* AppController::pluginSlots(int target) const
@@ -1209,11 +1232,21 @@ void AppController::exportStems(const QString& folder)
 
 static QString cleanName(QString n);
 
+// Where exports go. On a tablet, the Music folder other apps see, not the one Android keeps for this app alone.
+static QString musicFolder()
+{
+#if defined(Q_OS_ANDROID)
+    return QStringLiteral("/storage/emulated/0/Music");
+#else
+    return QStandardPaths::writableLocation(QStandardPaths::MusicLocation);
+#endif
+}
+
 bool AppController::exportStemsNow(const QString& toFolder)
 {
     QString folder = toFolder;
     if (folder.isEmpty())
-        folder = QStandardPaths::writableLocation(QStandardPaths::MusicLocation) + QStringLiteral("/MusicBrew/Exports/%1 tracks %2")
+        folder = musicFolder() + QStringLiteral("/MusicBrew/Exports/%1 tracks %2")
                      .arg(name.isEmpty() ? QStringLiteral("Untitled") : name, QDateTime::currentDateTime().toString(QStringLiteral("yyyy-MM-dd HH.mm.ss")));
     if (!QDir().mkpath(folder)) { say(QStringLiteral("Could not make the folder %1.").arg(folder)); return false; }
     const bool wasRunning = output.running();
@@ -1250,7 +1283,7 @@ bool AppController::exportNow(const QString& toFile)
     QString file = toFile;
     if (file.isEmpty())
     {
-        const QString dir = QStandardPaths::writableLocation(QStandardPaths::MusicLocation) + QStringLiteral("/MusicBrew/Exports");
+        const QString dir = musicFolder() + QStringLiteral("/MusicBrew/Exports");
         QDir().mkpath(dir);
         file = QDir(dir).filePath(QStringLiteral("%1 %2.wav").arg(name.isEmpty() ? QStringLiteral("Untitled") : name, QDateTime::currentDateTime().toString(QStringLiteral("yyyy-MM-dd HH.mm.ss"))));
     }
@@ -2593,8 +2626,14 @@ void AppController::withKits(QStringList ids, std::function<void()> then)
         std::map<QString, std::shared_ptr<const musicbrew::DrumKit>> loaded;
         for (const QString& id : missing)
         {
+#if defined(MB_TABLET)
+            const QString extra = Shelf::has(QStringLiteral("kits/") + id + QStringLiteral("-stir")) ? id + QStringLiteral("-stir") : QStringLiteral("percussion");
+            QString why;
+            if (!Shelf::bring(QStringLiteral("kits/") + id, &why) || !Shelf::bring(QStringLiteral("kits/") + extra, &why)) { error = why.toStdString(); continue; }
+#else
             // Each kit loads with the hand percussion; the brush kit brings its own instead, the stir of the brush on the snare.
             const QString extra = dir.exists(id + QStringLiteral("-stir")) ? id + QStringLiteral("-stir") : QStringLiteral("percussion");
+#endif
             if (auto k = musicbrew::DrumKit::load(std::vector<std::string> { dir.filePath(id).toStdString(), dir.filePath(extra).toStdString() }, rate, error))
                 loaded[id] = k;
         }
@@ -2769,6 +2808,12 @@ bool AppController::deleteSong(const QString& path)
     // Only song folders inside the songs folder, and never the one that is open (its audio lives in there).
     if (!info.isDir() || info.suffix() != QLatin1String("musicbrew") || QFileInfo(info.absolutePath()) != QFileInfo(songsFolder())) return false;
     if (info.completeBaseName() == name) { say(QStringLiteral("“%1” is the song that is open. Start a new song first, then delete it.").arg(name)); return false; }
+#if defined(MB_TABLET)
+    if (!QDir(path).removeRecursively()) { say(QStringLiteral("Could not delete “%1”.").arg(info.completeBaseName())); return false; }      // Android has no wastebasket for an app's own files
+    say(QStringLiteral("“%1” is deleted from this tablet.").arg(info.completeBaseName()));
+    emit songsChanged();
+    return true;
+#endif
     QDir().mkpath(QStandardPaths::writableLocation(QStandardPaths::GenericDataLocation));   // the wastebasket lives in here
     if (!QFile::moveToTrash(path)) { say(QStringLiteral("Could not move “%1” to the wastebasket.").arg(info.completeBaseName())); return false; }
     say(QStringLiteral("“%1” is in the wastebasket.").arg(info.completeBaseName()));
@@ -2792,7 +2837,7 @@ bool AppController::songExists(const QString& n) const
 void AppController::newSong()
 {
     if (taking) return;
-    session.tracks.clear(); keptTracks = QJsonArray();
+    session.tracks.clear(); keptTracks = QJsonArray(); keptMaster.clear();
     for (auto& p : session.masterPlugins) p.reset();
     sheet.clear();
     session.tempo = 120.0; session.gridOffset = 0.0; session.sections.clear();
@@ -2899,6 +2944,7 @@ bool AppController::saveTo(const QString& folder, bool recovery)
             if (r.muted) ro["muted"] = true;
             regions.append(ro);
         }
+        for (const auto& v : keptArray(t.keptRegions)) regions.append(v);      // audio that could not be read here
         if (!regions.isEmpty()) o["regions"] = regions;
         if (auto* v = dynamic_cast<musicbrew::VoxInsert*>(t.insert.get()))
         {
@@ -2935,6 +2981,7 @@ bool AppController::saveTo(const QString& folder, bool recovery)
             QJsonObject in { { "sound", QString::fromStdString(t.instrumentId) }, { "clips", clips } };
             if (auto* p = dynamic_cast<musicbrew::Lv2Insert*>(t.player.get()))
                 in["plugin"] = QJsonObject { { "uri", QString::fromStdString(p->info().uri) }, { "name", QString::fromStdString(p->info().name) }, { "state", QString::fromStdString(p->saveState()) } };
+            else if (!t.keptInstrument.empty()) { in["sound"] = QStringLiteral("plugin"); in["plugin"] = QJsonDocument::fromJson(QByteArray::fromStdString(t.keptInstrument)).object(); }      // the piano only stands in for it here
             if (t.arp.pattern > 0) in["arp"] = QJsonObject { { "pattern", t.arp.pattern }, { "speed", t.arp.speed }, { "octaves", t.arp.octaves } };
             o["instrument"] = in;
         }
@@ -2970,7 +3017,7 @@ bool AppController::saveTo(const QString& folder, bool recovery)
         if (t.guide)
             for (int i = 0; i < (int) session.tracks.size(); ++i)
                 if (session.tracks[(size_t) i].shared == t.guide) { o["doubleOf"] = i; o["sync"] = t.sync; }
-        if (const QJsonArray plugins = pluginsToJson(t.plugins); !plugins.isEmpty()) o["plugins"] = plugins;
+        if (const QJsonArray plugins = joined(pluginsToJson(t.plugins), keptArray(t.keptPlugins)); !plugins.isEmpty()) o["plugins"] = plugins;
         QJsonArray lines;
         for (const auto& l : t.automation)
         {
@@ -2991,7 +3038,7 @@ bool AppController::saveTo(const QString& folder, bool recovery)
                              { "mixer", QJsonObject { { "analog", analog() }, { "level", volume() }, { "tape", masterTape() }, { "drive", masterDrive() }, { "loud", masterLoud() }, { "spaceLevel", spaceReturn() },
                                                       { "space", QString::fromUtf8(spacebrew::kPresets[spacePreset()].id) } } } };
     QJsonObject rootOut = root;
-    if (const QJsonArray plugins = pluginsToJson(session.masterPlugins); !plugins.isEmpty()) rootOut["masterPlugins"] = plugins;
+    if (const QJsonArray plugins = joined(pluginsToJson(session.masterPlugins), keptArray(keptMaster)); !plugins.isEmpty()) rootOut["masterPlugins"] = plugins;
     if (!session.sections.empty())
     {
         QJsonArray secs;
@@ -3135,7 +3182,38 @@ void AppController::openSong(const QString& path)
             needed << (known ? id : QStringLiteral("big-rusty"));
         }
 
-    auto build = [this, root, tracks, dir, path, recovering] {
+    // What takes time is read off the interface thread, several files at once: the audio, takes re-timed to the song's
+    // tempo, and the instruments. Then the song is put together from it in one go.
+    struct Got
+    {
+        std::map<QString, std::shared_ptr<const musicbrew::AudioClip>> clips;
+        std::map<QString, std::string> errors;
+        std::map<QString, std::vector<double>> rates;
+        std::map<QString, std::shared_ptr<const musicbrew::Instrument>> sounds;
+        std::vector<std::shared_ptr<const musicbrew::AudioClip>> stretched;      // held until the song is built, which finds them in this->stretched
+        std::mutex guard;
+    };
+    auto got = std::make_shared<Got>();
+    for (const auto& tv : tracks)
+    {
+        const QJsonObject o = tv.toObject();
+        for (const auto& rv : o.value("regions").toArray())
+        {
+            const QJsonObject r = rv.toObject();
+            const QString file = recovering ? r.value("file").toString() : QFileInfo(r.value("file").toString()).fileName();
+            auto& rates = got->rates[file];
+            const double rate = r.value("rate").toDouble(1.0);
+            if (std::abs(rate - 1.0) >= 2e-5 && rate >= 0.25 && rate <= 4.0 && std::none_of(rates.begin(), rates.end(), [&](double x) { return std::lround(x * 100000.0) == std::lround(rate * 100000.0); })) rates.push_back(rate);
+        }
+        if (o.contains("instrument"))
+        {
+            QString sound = o.value("instrument").toObject().value("sound").toString(QStringLiteral("piano"));
+            if (sound == QLatin1String("plugin") && tablet()) sound = QStringLiteral("piano");
+            if (sound != QLatin1String("plugin") && !instruments.count(sound) && (sound == QLatin1String("pad") || soundNamed(sound))) got->sounds[sound] = nullptr;
+        }
+    }
+
+    auto build = [this, root, tracks, dir, path, recovering, got] {
         std::vector<musicbrew::Track> made;
         std::vector<int> doubleOf;
         std::map<QString, std::shared_ptr<const musicbrew::AudioClip>> clips;
@@ -3168,6 +3246,7 @@ void AppController::openSong(const QString& path)
             t.shared->send.store((float) std::clamp(o.value("space").toDouble(0.0), 0.0, 1.0));
             t.shared->tape.store((float) std::clamp(o.value("tape").toDouble(0.0), 0.0, 1.0));
             t.shared->drive.store((float) std::clamp(o.value("drive").toDouble(0.0), 0.0, 1.0));
+            QJsonArray lost;
             for (const auto& rv : o.value("regions").toArray())
             {
                 const QJsonObject r = rv.toObject();
@@ -3175,10 +3254,10 @@ void AppController::openSong(const QString& path)
                 const QString file = recovering ? r.value("file").toString() : QFileInfo(r.value("file").toString()).fileName();
                 if (!clips.count(file))
                 {
-                    std::string error;
-                    clips[file] = musicbrew::AudioClip::load((recovering ? file : dir.filePath(QStringLiteral("Audio/") + file)).toStdString(), engine.sampleRate(), error);
-                    if (!clips[file]) problems << QStringLiteral("%1 (%2)").arg(file, QString::fromStdString(error));
+                    clips[file] = got->clips[file];
+                    if (!clips[file]) problems << QStringLiteral("%1 (%2)").arg(file, QString::fromStdString(got->errors[file]));
                 }
+                if (!clips[file]) lost.append(rv);
                 if (clips[file])
                 {
                     musicbrew::Region reg { clips[file], std::max(0.0, r.value("startBeat").toDouble()) };
@@ -3194,6 +3273,7 @@ void AppController::openSong(const QString& path)
                     t.regions.push_back(reg);
                 }
             }
+            t.keptRegions = keptText(lost);
             for (const auto& ev : o.value("effects").toArray())
             {
                 const QJsonObject e = ev.toObject();
@@ -3242,8 +3322,9 @@ void AppController::openSong(const QString& path)
                     }
                     else
                     {
-                        problems << QStringLiteral("the instrument plugin “%1” on “%2” (it plays on the piano until it is installed)").arg(pl.value("name").toString(pl.value("uri").toString()), QString::fromStdString(t.name));
+                        problems << QStringLiteral("the instrument plugin “%1” on “%2” (it plays on the piano here)").arg(pl.value("name").toString(pl.value("uri").toString()), QString::fromStdString(t.name));
                         sound = QStringLiteral("piano");
+                        t.keptInstrument = QJsonDocument(pl).toJson(QJsonDocument::Compact).toStdString();
                     }
                 }
                 if (!t.player) t.instrument = instrumentFor(sound);
@@ -3291,7 +3372,7 @@ void AppController::openSong(const QString& path)
                 }
                 performInto(t);
             }
-            pluginsFromJson(o.value("plugins").toArray(), t.plugins, engine.sampleRate(), problems);
+            t.keptPlugins = pluginsFromJson(o.value("plugins").toArray(), t.plugins, engine.sampleRate(), problems);
             made.push_back(std::move(t));
         }
         for (size_t i = 0; i < made.size() && i < doubleOf.size(); ++i)      // doubles find their leads again
@@ -3300,7 +3381,7 @@ void AppController::openSong(const QString& path)
         session.tracks = std::move(made);
         keptTracks = unloaded;
         for (auto& p : session.masterPlugins) p.reset();
-        pluginsFromJson(root.value("masterPlugins").toArray(), session.masterPlugins, engine.sampleRate(), problems);
+        keptMaster = pluginsFromJson(root.value("masterPlugins").toArray(), session.masterPlugins, engine.sampleRate(), problems);
         sheet.clear();
         undoStack.clear();
         session.tempo = std::clamp(std::round(root.value("tempo").toDouble(120.0) * 100.0) / 100.0, 40.0, 240.0);
@@ -3342,8 +3423,9 @@ void AppController::openSong(const QString& path)
         {
             name = root.value("songName").toString(); dirty = true; ++changes; changesKept = changes;
             emit songChanged();
-            say(QStringLiteral("MusicBrew did not close properly last time. This is your work as it was at %1%2. Save it to keep it.")
-                    .arg(root.value("keptAt").toString(QStringLiteral("the last autosave")), problems.isEmpty() ? QString() : QStringLiteral(" (could not load: %1)").arg(problems.join(QStringLiteral(", ")))));
+            say(QStringLiteral("%3This is your work as it was at %1%2. Save it to keep it.")
+                    .arg(root.value("keptAt").toString(QStringLiteral("the last autosave")), problems.isEmpty() ? QString() : QStringLiteral(" (could not load: %1)").arg(problems.join(QStringLiteral(", "))),
+                         tablet() ? QString() : QStringLiteral("MusicBrew did not close properly last time. ")));      // on a tablet apps are closed all the time
             return;
         }
         setClean(QFileInfo(info.absolutePath()) == QFileInfo(songsFolder()) ? info.completeBaseName() : QString());
@@ -3351,7 +3433,131 @@ void AppController::openSong(const QString& path)
         say(problems.isEmpty() ? QStringLiteral("Opened “%1”.").arg(info.completeBaseName())
                                : QStringLiteral("Opened “%1”, but could not load: %2.%3").arg(info.completeBaseName(), problems.join(QStringLiteral(", ")), keptTracks.isEmpty() ? QString() : QStringLiteral(" Those tracks stay in the song; a newer MusicBrew may be needed here.")));
     };
-    withKits(needed, build);
+    if (got->rates.empty() && got->sounds.empty()) { withKits(needed, build); return; }
+    loading = true; emit busyChanged();
+    const QString title = recovering ? QStringLiteral("your work") : QStringLiteral("“%1”").arg(QFileInfo(path).completeBaseName());
+    say(QStringLiteral("Opening %1…").arg(title));
+    if (loader.joinable()) loader.join();
+    const double rate = engine.sampleRate();
+    loader = std::thread([this, got, dir, recovering, rate, title, needed, build] {
+        std::vector<std::function<void()>> jobs;
+        for (const auto& [file, rates] : got->rates)
+            jobs.push_back([&got = *got, this, file = file, rates = rates, dir, recovering, rate] {
+                std::string error;
+                auto clip = musicbrew::AudioClip::load((recovering ? file : dir.filePath(QStringLiteral("Audio/") + file)).toStdString(), rate, error);
+                std::vector<std::shared_ptr<const musicbrew::AudioClip>> made;
+                for (double r : rates)
+                    if (clip)
+                    {
+                        auto out = std::make_shared<musicbrew::AudioClip>();
+                        out->sampleRate = clip->sampleRate; out->name = clip->name;
+                        musicbrew::stretchBy(clip->left.data(), clip->right.data(), clip->frames(), clip->sampleRate, r, out->left, out->right);
+                        made.push_back(out);
+                    }
+                std::lock_guard<std::mutex> hold(got.guard);
+                got.clips[file] = clip; got.errors[file] = error;
+                for (size_t i = 0; i < made.size(); ++i)
+                {
+                    got.stretched.push_back(made[i]);
+                    QMetaObject::invokeMethod(this, [this, key = std::make_pair(clip.get(), std::lround(rates[i] * 100000.0)), out = made[i]] { stretched[key] = out; }, Qt::QueuedConnection);
+                }
+            });
+        for (const auto& [sound, none] : got->sounds)
+            jobs.push_back([&got = *got, sound = sound, rate] {
+                std::string error;
+                auto made = loadSound(sound, rate, error);
+                std::lock_guard<std::mutex> hold(got.guard);
+                got.sounds.at(sound) = made;
+            });
+        std::atomic<size_t> next { 0 }, done { 0 };
+        const size_t all = jobs.size();
+        auto work = [&] {
+            for (size_t i; (i = next.fetch_add(1)) < all; )
+            {
+                jobs[i]();
+                const int part = (int) ++done;
+                if (all > 2) QMetaObject::invokeMethod(this, [this, title, part, all] { if (loading) say(QStringLiteral("Opening %1… %2 of %3").arg(title).arg(part).arg(all)); }, Qt::QueuedConnection);
+            }
+        };
+        std::vector<std::thread> workers;       // two on a tablet: each needs room for a whole file, several times over
+        for (unsigned w = 1; w < std::min<unsigned>({ tablet() ? 2u : 6u, std::max(1u, std::thread::hardware_concurrency()), (unsigned) all }); ++w) workers.emplace_back(work);
+        work();
+        for (auto& w : workers) w.join();
+        QMetaObject::invokeMethod(this, [this, got, needed, build] {
+            for (const auto& [id, sound] : got->sounds) if (sound) instruments[id] = sound;
+            loading = false; emit busyChanged();
+            withKits(needed, build);
+        }, Qt::QueuedConnection);
+    });
+}
+
+void AppController::finishLoading()
+{
+    while (loading) { QCoreApplication::processEvents(QEventLoop::AllEvents, 20); std::this_thread::sleep_for(std::chrono::milliseconds(5)); }
+}
+
+// The tablet left MusicBrew, or came back to it. Android may close an app that is out of sight at any moment, without
+// a word, so what is unsaved is kept first; the next start brings it back.
+void AppController::awake(bool front)
+{
+    if (front == !asleep) return;
+    asleep = !front;
+    if (front) { output.start(48000, bufferFrames); return; }
+    setPlaying(false);
+    autosave();
+    output.stop();
+}
+
+void AppController::bringSong(const QUrl& from)
+{
+#if defined(MB_TABLET)
+    if (loading || taking || exporting) return;
+    const QString where = from.isLocalFile() ? from.toLocalFile() : QString::fromUtf8(from.toEncoded());
+    loading = true; emit busyChanged();
+    say(QStringLiteral("Bringing in the song…"));
+    if (loader.joinable()) loader.join();
+    loader = std::thread([this, where, to = songsFolder()] {
+        QString error;
+        const QStringList names = bringSongs(where, to, error);
+        QMetaObject::invokeMethod(this, [this, names, error] {
+            loading = false; emit busyChanged(); emit songsChanged();
+            if (names.isEmpty()) { say(error); return; }
+            if (names.size() == 1 && !dirty) { openSong(QDir(songsFolder()).filePath(names.first() + QStringLiteral(".musicbrew"))); return; }
+            say(names.size() == 1 ? QStringLiteral("“%1” is with your songs now.").arg(names.first()) : QStringLiteral("%1 songs are with yours now.").arg(names.size()));
+        }, Qt::QueuedConnection);
+    });
+#else
+    Q_UNUSED(from)
+#endif
+}
+
+// Something to play straight away: the keys demo with a drummer.
+void AppController::tryDemo()
+{
+    if (loading) return;
+    newSong();
+    loadKeysDemo();
+    addDrummer(-1);
+}
+
+void AppController::checkUp()
+{
+    tryDemo();
+    finishLoading();
+    qInfo("MusicBrew: demo has %d tracks", (int) session.tracks.size());
+    const bool saved = saveSong(QStringLiteral("Check"));
+    newSong();
+    openSong(QDir(songsFolder()).filePath(QStringLiteral("Check.musicbrew")));
+    finishLoading();
+    qInfo("MusicBrew: song %s with %d tracks: %s", saved && session.tracks.size() == 4 ? "opened" : "failed", (int) session.tracks.size(), qPrintable(msg));
+    setPlaying(true);
+    QTimer::singleShot(8000, this, [this] {
+        const double at = positionBeats();
+        qInfo("MusicBrew: song %s at beat %.1f, peak %.2f, %s", at > 1.0 && std::max(level[0], level[1]) > 0.01 ? "playing" : "failed to play", at, std::max(level[0], level[1]), qPrintable(audioStatus()));
+        setPlaying(false);
+        const bool ok = exportNow(QString());
+        qInfo("MusicBrew: export %s: %s", ok ? "done" : "failed", qPrintable(msg));
+    });
 }
 
 musicbrew::Track* AppController::drummerTrack()
@@ -3862,6 +4068,17 @@ QVariantList AppController::instrumentSounds() const
     return out;
 }
 
+// Any thread. `id` is one of soundList().
+static std::shared_ptr<const musicbrew::Instrument> loadSound(const QString& id, double rate, std::string& error)
+{
+    if (id == QLatin1String("pad")) return musicbrew::Instrument::makePad();
+#if defined(MB_TABLET)
+    QString why;
+    if (!Shelf::bringSound(id, &why)) { error = why.toStdString(); return nullptr; }
+#endif
+    return musicbrew::Instrument::load(sharedFolder("instruments", MB_INSTRUMENTS_DIR).filePath(id).toStdString(), rate, error);
+}
+
 std::shared_ptr<const musicbrew::Instrument> AppController::instrumentFor(const QString& id)
 {
     if (auto it = instruments.find(id); it != instruments.end()) return it->second;
@@ -3871,7 +4088,7 @@ std::shared_ptr<const musicbrew::Instrument> AppController::instrumentFor(const 
     {
         std::string error;
         QGuiApplication::setOverrideCursor(Qt::WaitCursor);
-        made = musicbrew::Instrument::load(sharedFolder("instruments", MB_INSTRUMENTS_DIR).filePath(id).toStdString(), engine.sampleRate(), error);
+        made = loadSound(id, engine.sampleRate(), error);
         QGuiApplication::restoreOverrideCursor();
         if (!made) say(QStringLiteral("Could not load “%1”: %2").arg(s->name, QString::fromStdString(error)));
     }
@@ -3995,6 +4212,7 @@ void AppController::chooseSound(const QString& id)
     const auto was = t->instrument;
     t->instrument = sound; t->instrumentId = id.toStdString();
     spaceForSound(*t, was.get());
+    t->keptInstrument.clear();
     t->player.reset();               // a plugin that played it is let go (Undo brings it back); its window closes by itself
     if (sheet.value("mode").toString() == QLatin1String("knobs") && sheet.value("target").toInt() == 2) sheet.clear();
     sessionChanged();
@@ -4020,7 +4238,7 @@ void AppController::setInstrumentPlugin(const QString& uri)
     remember();
     renameForSound(*t, name);
     t->instrument = musicbrew::Instrument::makeExternal(name);
-    t->instrumentId = "plugin";
+    t->instrumentId = "plugin"; t->keptInstrument.clear();
     t->player = p;
     t->shared->send.store(0.0f);     // a plugin brings its own sound, reverb often included
     sheet.clear();
@@ -4031,6 +4249,7 @@ void AppController::setInstrumentPlugin(const QString& uri)
 
 QString AppController::midiStatus() const
 {
+    if (tablet()) return QStringLiteral("Tap the keys to play");
     if (!midi.running()) return QStringLiteral("MIDI is not available on this computer. Click the keys to play.");
     const auto names = midi.keyboards();
     if (names.empty()) return QStringLiteral("No MIDI keyboard found. Plug one in, or click the keys.");
@@ -4322,6 +4541,7 @@ QString AppController::audioStatus() const
 {
     if (!output.running())
         return output.error().empty() ? QStringLiteral("Audio off") : QString::fromStdString(output.error());
+    if (tablet()) return output.state() == "playing" ? QStringLiteral("Sound delay %1 ms · dropouts %2").arg((int) std::lround(output.outputLatency() * 1000.0)).arg(output.dropouts()) : QStringLiteral("No sound");
     QString s = QStringLiteral("PipeWire · %1 · %2 kHz").arg(QString::fromStdString(output.state())).arg(output.sampleRate() / 1000.0, 0, 'g', 3);
     if (output.bufferFrames() > 0)
         s += QStringLiteral(" · %1 frames (%2 ms)").arg(output.bufferFrames()).arg(1000.0 * output.bufferFrames() / output.sampleRate(), 0, 'f', 1);

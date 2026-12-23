@@ -253,7 +253,7 @@ Rectangle {
                 }
             }
             // Other people's plugins on the whole mix: after the console and tape, before the master fader.
-            Engraved { text: "PLUGINS" }
+            Engraved { visible: !App.tablet; text: "PLUGINS" }
             PluginStrip { target: 1; width: masterCol.width }
         }
         // master fader

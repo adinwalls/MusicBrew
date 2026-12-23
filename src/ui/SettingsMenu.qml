@@ -11,7 +11,7 @@ Item {
     readonly property var box: App.dropbox
     signal aboutAsked()
     property bool codeAsked: false         // the browser has been sent to Dropbox; waiting for the code
-    function open() { visible = true; App.inputListening = true }
+    function open() { visible = true; App.inputListening = !App.tablet }
     // The text boxes must let go of the keyboard, or Space, Delete and the other keys keep typing into a box nobody can see.
     function close() { App.inputListening = false; codeField.input.focus = false; keyField.input.focus = false; folderField.input.focus = false; sunoField.input.focus = false; visible = false; if (parent) parent.forceActiveFocus() }
     MouseArea { anchors.fill: parent; onClicked: root.close() }
@@ -66,10 +66,12 @@ Item {
                 width: parent.width; spacing: 8
                 Heading { text: "SETTINGS" }
                 Row2 { label: "Look"; Segment { labels: ["Light", "Dark"]; current: App.dark ? 1 : 0; onPicked: (i) => App.dark = (i === 1) } }
-                Row2 { label: "Controls sized for"; Segment { labels: ["Mouse", "Touch"]; current: App.touch ? 1 : 0; onPicked: (i) => App.touch = (i === 1) } }
+                Row2 { visible: !App.tablet; label: "Controls sized for"; Segment { labels: ["Mouse", "Touch"]; current: App.touch ? 1 : 0; onPicked: (i) => App.touch = (i === 1) } }
                 Row2 { label: "Clips snap to the grid"; Segment { labels: ["Off", "On"]; current: App.snap ? 1 : 0; onPicked: (i) => App.snap = (i === 1) } }
                 Rectangle { width: parent.width; height: 1; color: Theme.border }
 
+                Column {      // not on a tablet
+                visible: !App.tablet; width: parent.width; spacing: 8
                 Heading { text: "AUDIO" }
                 Row2 {
                     label: "Buffer"
@@ -111,12 +113,16 @@ Item {
                 Note { text: "Stems you download from suno.com land in this folder (Chrome's Downloads unless you changed it) and are offered on a card, ready to add. MusicBrew never connects to Suno or uses your Suno account." }
                 Rectangle { width: parent.width; height: 1; color: Theme.border }
 
+                }
                 Heading { text: "DROPBOX" }
+                Column {      // not on a tablet
+                visible: !App.tablet; width: parent.width; spacing: 8
                 Row2 { label: "Put a copy of exports in Dropbox"; Segment { labels: ["Off", "On"]; current: App.exportsToDropbox ? 1 : 0; onPicked: (i) => App.exportsToDropbox = (i === 1) } }
                 Note {
                     visible: App.exportsToDropbox
                     text: App.dropboxExportsShown !== "" ? "Export mix and Export tracks also put a copy in " + App.dropboxExportsShown + ", so it reaches your other computers. The export in Music stays too."
                                                           : "No Dropbox folder on this computer, so exports stay in Music only. Install the Dropbox app to have them copied there."
+                }
                 }
                 // 1. No app key yet (only until one is built in).
                 Column {
@@ -131,7 +137,7 @@ Item {
                 // 2. Not signed in.
                 Column {
                     width: parent.width; spacing: 8; visible: root.box.available && !root.box.signedIn
-                    Note { text: "If the Dropbox app is installed on this computer you do not need this: open the song menu, choose Change folder, and pick a folder inside your Dropbox. This sign-in is for computers without the Dropbox app; what it syncs appears in your Dropbox under Apps." }
+                    Note { text: App.tablet ? "Sign in, then choose the folder your songs are in. They appear in the song list, and come down when you open them." : "If the Dropbox app is installed on this computer you do not need this: open the song menu, choose Change folder, and pick a folder inside your Dropbox. This sign-in is for computers without the Dropbox app; what it syncs appears in your Dropbox under Apps." }
                     PillButton { text: root.codeAsked ? "Open Dropbox again" : "Sign in to Dropbox"; onClicked: { root.box.beginSignIn(); root.codeAsked = true; codeField.input.forceActiveFocus() } }
                     Row {
                         width: parent.width; spacing: 8; visible: root.codeAsked

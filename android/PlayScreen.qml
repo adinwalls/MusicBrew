@@ -1,26 +1,24 @@
-// MusicBrew for Android: an instrument to play. Sounds at the top, the arpeggiator under them, the keys below.
+// The instrument to play: sounds at the top, the arpeggiator under them, the keys below. It lies over the studio (src/ui/Main.qml).
 import QtQuick
-import QtQuick.Window
 import MusicBrew
 import MusicBrew.Backend
 
-Window {
+Rectangle {
     id: win
-    visible: true
-    visibility: Qt.platform.os === "android" ? Window.FullScreen : Window.Windowed
-    width: 1100; height: 690
+    signal songsAsked()
     color: Theme.window
-    title: "MusicBrew"
     readonly property bool tall: height > width                       // a phone or tablet held upright
     readonly property real u: Math.max(0.72, Math.min(1.25, Math.min(width / 1000, height / (tall ? 1000 : 620))))
-    readonly property var current: { const all = App.sounds; for (let i = 0; i < all.length; ++i) if (all[i].id === App.sound) return all[i]; return null }
+    readonly property var current: { const all = Player.sounds; for (let i = 0; i < all.length; ++i) if (all[i].id === Player.sound) return all[i]; return null }
     property int shift: 0
-    property bool info: false
+    property string group: ""             // whose sounds are on show
+    readonly property var groups: { const out = [], all = Player.sounds; for (let i = 0; i < all.length; ++i) if (out.indexOf(all[i].group) < 0) out.push(all[i].group); return out }
     readonly property int octaves: Math.max(1, Math.min(5, Math.floor(keysFrame.width / (7 * 52 * Math.min(u, 1)))))
     readonly property int lowest: Math.max(12, Math.min(108 - octaves * 12, start + shift * 12))
     // The list says where a five-octave keyboard starts. Fewer keys fit here, so the pianos and pads start in the middle.
     readonly property int start: !current ? 48 : current.low === 36 && octaves < 4 ? 48 : current.low
-    onCurrentChanged: shift = 0
+    onCurrentChanged: { shift = 0; if (current) group = current.group }
+    Component.onCompleted: if (current) group = current.group
 
     // ---- the bar ----
     Rectangle {
@@ -31,7 +29,7 @@ Window {
         Column {
             anchors { left: parent.left; leftMargin: side.width + 14 * win.u; verticalCenter: parent.verticalCenter }
             Label { text: "MusicBrew"; font.pixelSize: 20 * win.u; font.bold: true }
-            Label { text: App.problem !== "" ? App.problem : App.loading ? "Loading…" : win.current ? win.current.name : ""; font.pixelSize: 13 * win.u; color: Theme.subText }
+            Label { text: Player.problem !== "" ? Player.problem : Player.loading ? "Loading…" : win.current ? win.current.name : ""; font.pixelSize: 13 * win.u; color: Theme.subText }
         }
         Row {
             anchors { right: parent.right; rightMargin: side.width + 14 * win.u; verticalCenter: parent.verticalCenter }
@@ -41,11 +39,12 @@ Window {
                 visible: win.width > 560
                 Column {
                     anchors.centerIn: parent
-                    Lcd { text: !App.audible ? "NO SOUND" : App.delayMs > 0 ? "SOUND DELAY " + Math.round(App.delayMs) + " MS" : "MEASURING"; font.pixelSize: 15 * win.u }
-                    Lcd { text: "BUSY " + App.busy + "%   DROPOUTS " + App.dropouts; font.pixelSize: 12 * win.u; opacity: 0.75 }
+                    Lcd { text: !Player.audible ? "NO SOUND" : Player.delayMs > 0 ? "SOUND DELAY " + Math.round(Player.delayMs) + " MS" : "MEASURING"; font.pixelSize: 15 * win.u }
+                    Lcd { text: "BUSY " + Player.busy + "%   DROPOUTS " + Player.dropouts; font.pixelSize: 12 * win.u; opacity: 0.75 }
                 }
             }
-            Pill { label: updates.state === "available" ? "Update" : "About"; lit: updates.state === "available"; onTapped: win.info = true }
+            Pill { label: App.playing ? "❚❚  Stop song" : "▶  Play song"; visible: App.tracks.length > 0; lit: App.playing; onTapped: App.togglePlay() }
+            Pill { label: "Songs"; onTapped: win.songsAsked() }
         }
     }
     SideStrip { id: side; anchors { left: parent.left; top: parent.top; bottom: parent.bottom } width: 18 }
@@ -55,26 +54,44 @@ Window {
     Item {
         id: middle
         anchors { left: side.right; leftMargin: 12 * win.u; right: parent.right; rightMargin: side.width + 12 * win.u; top: bar.bottom; topMargin: 12 * win.u }
-        height: sounds.height + 12 * win.u + arp.height
+        height: sounds.y + 2 * 56 * win.u + 8 * win.u + 12 * win.u + arp.height       // room for two rows, so the keys stay put from group to group
+        Flickable {
+            id: groupStrip
+            width: parent.width; height: 40 * win.u; contentWidth: groupRow.width; flickableDirection: Flickable.HorizontalFlick; clip: true; boundsBehavior: Flickable.StopAtBounds
+            Row {
+                id: groupRow
+                height: parent.height; spacing: 4 * win.u
+                Repeater {
+                    model: win.groups
+                    Rectangle {
+                        readonly property bool on: modelData === win.group
+                        width: groupName.width + 24 * win.u; height: 38 * win.u; radius: 8; color: on ? Theme.panel : "transparent"; border.width: on ? 1 : 0; border.color: Theme.accent
+                        Label { id: groupName; anchors.centerIn: parent; text: modelData; font.pixelSize: 14 * win.u; font.bold: parent.on; color: parent.on ? Theme.accent : Theme.subText }
+                        TapHandler { gesturePolicy: TapHandler.ReleaseWithinBounds; onTapped: win.group = modelData }
+                        Accessible.role: Accessible.PageTab; Accessible.name: modelData; Accessible.checked: on
+                    }
+                }
+            }
+        }
         Grid {
             id: sounds
-            width: parent.width
+            anchors { top: groupStrip.bottom; topMargin: 8 * win.u } width: parent.width
             spacing: 8 * win.u
             columns: Math.max(2, Math.min(6, Math.floor(width / (135 * win.u))))
             Repeater {
-                model: App.sounds
+                model: Player.sounds.filter((s) => s.group === win.group)
                 Rectangle {
-                    readonly property bool on: modelData.id === App.sound
+                    readonly property bool on: modelData.id === Player.sound
                     width: (sounds.width - (sounds.columns - 1) * sounds.spacing) / sounds.columns; height: 56 * win.u; radius: 10
                     color: on ? Theme.accent : touchIt.pressed ? Qt.lighter(Theme.panel, 1.5) : Theme.panel
                     border.width: 1; border.color: on ? Qt.darker(Theme.accent, 1.3) : "#28F6EBD0"
-                    opacity: on && App.loading ? 0.6 : 1
+                    opacity: on && Player.loading ? 0.6 : 1
                     Column {
                         anchors { left: parent.left; right: parent.right; margins: 10 * win.u; verticalCenter: parent.verticalCenter }
                         Label { width: parent.width; elide: Text.ElideRight; fontSizeMode: Text.HorizontalFit; minimumPixelSize: 10; text: modelData.name; font.bold: true; font.pixelSize: 15 * win.u; color: parent.parent.on ? Theme.accentText : Theme.text }
                         Label { width: parent.width; elide: Text.ElideRight; fontSizeMode: Text.HorizontalFit; minimumPixelSize: 9; text: modelData.about; font.pixelSize: 11.5 * win.u; color: parent.parent.on ? Theme.accentText : Theme.label }
                     }
-                    TapHandler { id: touchIt; gesturePolicy: TapHandler.ReleaseWithinBounds; onTapped: App.chooseSound(modelData.id) }
+                    TapHandler { id: touchIt; gesturePolicy: TapHandler.ReleaseWithinBounds; onTapped: Player.chooseSound(modelData.id) }
                     Accessible.role: Accessible.RadioButton; Accessible.name: modelData.name; Accessible.checked: on
                 }
             }
@@ -83,11 +100,11 @@ Window {
         // ---- the arpeggiator ----
         Flow {
             id: arp
-            anchors { top: sounds.bottom; topMargin: 12 * win.u } width: parent.width
+            anchors.bottom: parent.bottom; width: parent.width
             spacing: 12 * win.u
-            Choice { title: "ARPEGGIATOR"; labels: ["Off", "Up", "Down", "Up, down", "Octaves", "Random", "Strum"]; option: 68; current: App.arpPattern; onPicked: (i) => App.setArp(i, App.arpSpeed, App.arpOctaves) }
-            Choice { title: "SPEED"; visible: App.arpPattern !== 6; dim: App.arpPattern === 0; labels: ["1/8", "1/8 trip", "1/16", "1/16 trip"]; option: 60; current: App.arpSpeed; onPicked: (i) => App.setArp(App.arpPattern, i, App.arpOctaves) }
-            Choice { title: "OCTAVES"; dim: App.arpPattern === 0; labels: ["1", "2", "3"]; option: 38; current: App.arpOctaves - 1; onPicked: (i) => App.setArp(App.arpPattern, App.arpSpeed, i + 1) }
+            Choice { title: "ARPEGGIATOR"; labels: ["Off", "Up", "Down", "Up, down", "Octaves", "Random", "Strum"]; option: 68; current: Player.arpPattern; onPicked: (i) => Player.setArp(i, Player.arpSpeed, Player.arpOctaves) }
+            Choice { title: "SPEED"; visible: Player.arpPattern !== 6; dim: Player.arpPattern === 0; labels: ["1/8", "1/8 trip", "1/16", "1/16 trip"]; option: 60; current: Player.arpSpeed; onPicked: (i) => Player.setArp(Player.arpPattern, i, Player.arpOctaves) }
+            Choice { title: "OCTAVES"; dim: Player.arpPattern === 0; labels: ["1", "2", "3"]; option: 38; current: Player.arpOctaves - 1; onPicked: (i) => Player.setArp(Player.arpPattern, Player.arpSpeed, i + 1) }
         }
     }
 
@@ -103,10 +120,10 @@ Window {
         }
         Row {
             anchors { right: parent.right; rightMargin: 12 * win.u } spacing: 8 * win.u
-            Pill { label: "−"; again: true; onTapped: App.tempo -= 1 }
-            Label { text: App.tempo + " BPM"; width: 78 * win.u; height: 44 * win.u; horizontalAlignment: Text.AlignHCenter; verticalAlignment: Text.AlignVCenter; font.pixelSize: 15 * win.u; font.bold: true }
-            Pill { label: "+"; again: true; onTapped: App.tempo += 1 }
-            Pill { label: App.hold ? "Hold is on" : "Hold"; lit: App.hold; onTapped: App.hold = !App.hold }
+            Pill { label: "−"; again: true; onTapped: Player.tempo -= 1 }
+            Label { text: Player.tempo + " BPM"; width: 78 * win.u; height: 44 * win.u; horizontalAlignment: Text.AlignHCenter; verticalAlignment: Text.AlignVCenter; font.pixelSize: 15 * win.u; font.bold: true }
+            Pill { label: "+"; again: true; onTapped: Player.tempo += 1 }
+            Pill { label: Player.hold ? "Hold is on" : "Hold"; lit: Player.hold; onTapped: Player.hold = !Player.hold }
         }
     }
     Item {
@@ -114,45 +131,6 @@ Window {
         anchors { left: side.right; right: parent.right; rightMargin: side.width; top: keyBar.bottom; topMargin: 8 * win.u; bottom: parent.bottom }
         Rectangle { anchors.fill: parent; color: "#0a0d0c" }
         Keyboard { anchors { fill: parent; margins: 4; bottomMargin: 10 } lowest: win.lowest; octaves: win.octaves }
-    }
-
-    // ---- about, updates and credits ----
-    Rectangle {
-        anchors.fill: parent; visible: win.info; color: "#C0000000"; z: 10
-        MouseArea { anchors.fill: parent; onClicked: win.info = false }
-        Rectangle {
-            anchors.centerIn: parent
-            width: Math.min(parent.width - 40, 640 * win.u); height: Math.min(parent.height - 40, words.height + 44 * win.u)
-            radius: 14; color: Theme.panel; border.width: 1; border.color: Theme.accent
-            MouseArea { anchors.fill: parent }
-            Flickable {
-                anchors { fill: parent; margins: 22 * win.u } contentHeight: words.height; clip: true
-                Column {
-                    id: words
-                    width: parent.width; spacing: 12 * win.u
-                    Label { text: "MusicBrew for Android, test build " + appVersion; font.pixelSize: 20 * win.u; font.bold: true; width: parent.width; wrapMode: Text.Wrap }
-                    Label { text: updates.message !== "" ? updates.message : "This build is an instrument to play. Songs come next."; width: parent.width; wrapMode: Text.Wrap; font.pixelSize: 15 * win.u }
-                    Rectangle {
-                        visible: updates.state === "downloading"; width: parent.width; height: 6; radius: 3; color: Theme.knobTrack
-                        Rectangle { width: parent.width * updates.progress; height: parent.height; radius: 3; color: Theme.accent }
-                    }
-                    Row {
-                        spacing: 10 * win.u
-                        Pill { visible: updates.state === "available"; lit: true; label: "Update"; onTapped: updates.install() }
-                        Pill { visible: ["available", "downloading", "checking"].indexOf(updates.state) < 0; label: "Look for updates"; onTapped: updates.check(false) }
-                        Pill { label: "Close"; onTapped: win.info = false }
-                    }
-                    Label {
-                        width: parent.width; wrapMode: Text.Wrap; font.pixelSize: 12.5 * win.u; color: Theme.subText
-                        text: "Sounds: Electric piano is based on jRhodes3d by Jeffrey Learman, github.com/sfzinstruments/jlearman.jRhodes3d, Creative Commons Attribution 4.0 (creativecommons.org/licenses/by/4.0), adapted for MusicBrew. "
-                            + "The other recordings are from the Versilian Community Sample Library, VSCO 2 Community Edition and Karoryfer's Meatbass, public domain (CC0). "
-                            + "The synths were made with open-source synth voices by Emilie Gillet (MIT licence). "
-                            + "Reverbs: Airwindows by Chris Johnson (MIT licence). Ogg Vorbis reading: stb_vorbis by Sean Barrett. "
-                            + "Lettering: Red Hat Display and Share Tech Mono (SIL Open Font License). Built with Qt (LGPL 3)."
-                    }
-                }
-            }
-        }
     }
 
     component Label: Text { color: Theme.text; font.family: Theme.uiFont }

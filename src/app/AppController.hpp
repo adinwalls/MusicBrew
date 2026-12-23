@@ -95,6 +95,7 @@ class AppController : public QObject
     Q_PROPERTY(int selectedTrack READ selectedTrack WRITE setSelectedTrack NOTIFY selectedTrackChanged)
     Q_PROPERTY(QVariantList kitLevels READ kitLevels NOTIFY tick)
     Q_PROPERTY(bool busy READ busy NOTIFY busyChanged)
+    Q_PROPERTY(bool tablet READ tablet CONSTANT)                 // the Android app: no plugins, recording or folders to choose there
     // Songs are folders named <name>.musicbrew in the user's Music/MusicBrew folder.
     Q_PROPERTY(QString songName READ songName NOTIFY songChanged)       // empty: not saved yet
     Q_PROPERTY(bool modified READ modified NOTIFY songChanged)
@@ -221,6 +222,19 @@ public:
     void setSelectedTrack(int index);
     QVariantList kitLevels() const { return kitLevelList; }   // the selected drum track's five kit channels
     bool busy() const { return loading; }
+    static constexpr bool tablet()
+    {
+#if defined(MB_TABLET)
+        return true;
+#else
+        return false;
+#endif
+    }
+    void checkUp();                              // opens, saves, plays and exports the demo, and says in the log how it went (the Android check)
+    void finishLoading();                        // waits for a song or kit that is being loaded (command line and tests)
+    Q_INVOKABLE void awake(bool front);                      // tablet: the app came to the front, or left it
+    Q_INVOKABLE void bringSong(const QUrl& from);     // tablet: a .zip or folder with a song in it joins the songs, and opens
+    Q_INVOKABLE void tryDemo();
     QString songName() const { return name; }
     bool modified() const { return dirty; }
     QVariantList songs() const;
@@ -487,6 +501,8 @@ private:
     QString name;
     QString songsDir;
     bool dirty = false;
+    std::string keptMaster;      // plugins on the master that this computer does not have (see Track::keptPlugins)
+    bool asleep = false;
     QString restored;            // the version last gone back to
     QString percussionOf(const musicbrew::Track& t) const;                  // regenerates the track's region from its groove and pad
     std::vector<double> trackLevel;

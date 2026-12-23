@@ -1,12 +1,17 @@
-// MusicBrew for Android: an instrument to play, and the updater that brings the next build.
+// MusicBrew for Android: the studio of the Pop!_OS app (src/), and an instrument to play with ten fingers.
+//   On a computer, for testing: musicbrew [song folder or .zip] [--size 1280x800] [--no-audio] [--demo] [--play-screen] [--play]
+//                               [--mixer] [--screenshot file.png] [--quit-after ms]
+#include "../src/app/AppController.hpp"
 #include "Player.hpp"
+#include "Shelf.hpp"
 #include "Updater.hpp"
 
+#include <QCommandLineParser>
 #include <QDir>
 #include <QFontDatabase>
 #include <QGuiApplication>
 #include <QQmlApplicationEngine>
-#include <QQmlContext>
+#include <QQuickWindow>
 #include <QStandardPaths>
 #include <QUrl>
 #if defined(Q_OS_ANDROID)
@@ -14,18 +19,34 @@
 #include <QJniObject>
 #endif
 
+// The studio is laid out for a window of at least 1280 by 760. Smaller tablets get everything a little smaller instead of cut off.
+static double fitTo(double width, double height) { return std::min({ 1.0, std::max(width, height) / 1280.0, std::min(width, height) / 760.0 }); }
+
 int main(int argc, char* argv[])
 {
+#if defined(Q_OS_ANDROID)
+    {
+        const QJniObject system = QJniObject::callStaticObjectMethod("android/content/res/Resources", "getSystem", "()Landroid/content/res/Resources;");
+        const QJniObject metrics = system.callObjectMethod("getDisplayMetrics", "()Landroid/util/DisplayMetrics;");
+        const double dense = metrics.getField<jfloat>("density"), w = metrics.getField<jint>("widthPixels") / dense, h = metrics.getField<jint>("heightPixels") / dense;
+        if (dense > 0.0 && w > 0.0) qputenv("QT_SCALE_FACTOR", QByteArray::number(std::max(0.5, fitTo(w, h)), 'f', 3));
+        qInfo("MusicBrew: screen %.0f x %.0f, scaled by %s", w, h, qgetenv("QT_SCALE_FACTOR").constData());
+    }
+#endif
     QGuiApplication app(argc, argv);
     QCoreApplication::setOrganizationName(QStringLiteral("MusicBrew"));
     QCoreApplication::setApplicationName(QStringLiteral("MusicBrew"));
     QCoreApplication::setApplicationVersion(QStringLiteral(MB_VERSION));
+    QCommandLineParser cli;
+    cli.addPositionalArgument("song", "A song to open.");
+    cli.addOptions({ { "size", "", "size", "1280x800" }, { "no-audio", "" }, { "demo", "" }, { "play-screen", "" }, { "play", "" }, { "mixer", "" }, { "show", "songs, settings or about", "what" }, { "screenshot", "", "file" }, { "quit-after", "", "ms" } });
+    cli.parse(app.arguments());
     for (const char* f : { "RedHatDisplay-Regular.ttf", "RedHatDisplay-Bold.ttf", "ShareTechMono-Regular.ttf" })
         QFontDatabase::addApplicationFont(QStringLiteral(":/MusicBrew/fonts/") + QLatin1String(f));
 
 #if defined(Q_OS_ANDROID)
-    const QString library = QStringLiteral("assets:/instruments");
-    // The screen stays on while MusicBrew is in front: a held chord should not stop because nobody touched the glass.
+    const QString library = QStringLiteral("assets:");
+    // The screen stays on while MusicBrew is in front: a song or a held chord should not stop because nobody touched the glass.
     QNativeInterface::QAndroidApplication::runOnAndroidMainThread([] {
         const QJniObject activity = QNativeInterface::QAndroidApplication::context();
         const QJniObject window = activity.callObjectMethod("getWindow", "()Landroid/view/Window;");
@@ -34,33 +55,63 @@ int main(int argc, char* argv[])
 #else
     const QString library = QStringLiteral(MB_LIBRARY);
 #endif
-    // Samples are unpacked once per version, one sound at a time, when it is first chosen. Those of older versions go.
+    // Sounds are unpacked once per version, when they are first wanted. Those of older versions go.
     QDir cache(QStandardPaths::writableLocation(QStandardPaths::CacheLocation));
-    const QString mine = QStringLiteral("instruments-" MB_VERSION);
-    for (const QString& old : cache.entryList({ QStringLiteral("instruments-*") }, QDir::Dirs))
+    const QString mine = QStringLiteral("sounds-" MB_VERSION);
+    for (const QString& old : cache.entryList({ QStringLiteral("instruments-*"), QStringLiteral("sounds-*") }, QDir::Dirs))
         if (old != mine) QDir(cache.filePath(old)).removeRecursively();
+    Shelf::setUp(library, cache.filePath(mine));
 
-    Player player(library, cache.filePath(mine), true);
-    QObject::connect(&app, &QGuiApplication::applicationStateChanged, &player, [&player](Qt::ApplicationState s) {
+    AppController controller(!cli.isSet("no-audio"));
+    Player player(true);
+    QObject::connect(&app, &QGuiApplication::applicationStateChanged, &player, [&](Qt::ApplicationState s) {
 #if defined(Q_OS_ANDROID)
-        if (s == Qt::ApplicationActive) player.awake(true); else if (s == Qt::ApplicationSuspended || s == Qt::ApplicationHidden) player.awake(false);
+        if (s == Qt::ApplicationActive) controller.awake(true);
+        else if (s == Qt::ApplicationSuspended || s == Qt::ApplicationHidden) { player.letGo(); controller.awake(false); }
 #else
         Q_UNUSED(s)
 #endif
     });
-    qmlRegisterSingletonInstance("MusicBrew.Backend", 1, 0, "App", &player);
+    qmlRegisterSingletonInstance("MusicBrew.Backend", 1, 0, "App", &controller);
+    qmlRegisterSingletonInstance("MusicBrew.Backend", 1, 0, "Player", &player);
 
-    Updater updater;
     QQmlApplicationEngine engine;
-    engine.rootContext()->setContextProperty(QStringLiteral("updates"), &updater);
-    engine.rootContext()->setContextProperty(QStringLiteral("appVersion"), QStringLiteral(MB_VERSION));
     QObject::connect(&engine, &QQmlApplicationEngine::objectCreationFailed, &app, [] {
         qCritical("MusicBrew: the screen could not be loaded");
         QCoreApplication::exit(1);
     }, Qt::QueuedConnection);
     engine.addImportPath(QStringLiteral("qrc:/"));        // where our own module is
     engine.load(QUrl(QStringLiteral("qrc:/MusicBrew/Main.qml")));
+    auto* window = engine.rootObjects().isEmpty() ? nullptr : qobject_cast<QQuickWindow*>(engine.rootObjects().first());
 
-    if (updater.enabled()) updater.check(true);
+    const QStringList files = cli.positionalArguments();
+#if !defined(Q_OS_ANDROID)
+    if (window) { const QStringList wh = cli.value("size").split('x'); window->resize(wh.value(0).toInt(), wh.value(1).toInt()); }
+#endif
+    if (window && cli.isSet("play-screen")) window->setProperty("playOpen", true);
+    if (window && cli.isSet("mixer")) window->setProperty("mixer", true);
+    if (!files.isEmpty()) { if (QFile::exists(files.first() + "/project.json")) controller.openSong(files.first()); else controller.bringSong(QUrl::fromLocalFile(files.first())); }
+    else if (cli.isSet("demo")) controller.tryDemo();
+    else controller.recover();
+    // .github/scripts/launch_check.sh asks the app itself to open, play and export the demo song on a simulated tablet.
+#if defined(Q_OS_ANDROID)
+    const bool check = QNativeInterface::QAndroidApplication::context().callObjectMethod("getIntent", "()Landroid/content/Intent;")
+                           .callMethod<jboolean>("getBooleanExtra", "(Ljava/lang/String;Z)Z", QJniObject::fromString("check").object<jstring>(), false);
+#else
+    const bool check = qEnvironmentVariableIsSet("MB_CHECK");
+#endif
+    if (check && controller.songs().isEmpty()) QTimer::singleShot(4000, &controller, [&] { controller.checkUp(); });
+    if (window && cli.isSet("show")) QTimer::singleShot(500, window, [&] { QMetaObject::invokeMethod(window, "show", Q_ARG(QVariant, cli.value("show"))); });
+    if (cli.isSet("play")) { controller.finishLoading(); controller.setPlaying(true); }
+    if (cli.isSet("quit-after") || cli.isSet("screenshot"))
+        QTimer::singleShot(cli.isSet("quit-after") ? cli.value("quit-after").toInt() : 1500, &app, [&] {
+            controller.finishLoading();
+            for (int i = 0; i < 20; ++i) QCoreApplication::processEvents(QEventLoop::AllEvents, 10);
+            const bool ok = !cli.isSet("screenshot") || (window && window->grabWindow().save(cli.value("screenshot")));
+            qInfo().noquote() << controller.message();
+            app.exit(ok ? 0 : 2);
+        });
+
+    if (controller.updater->enabled() && !cli.isSet("quit-after")) controller.updater->check(true);
     return app.exec();
 }

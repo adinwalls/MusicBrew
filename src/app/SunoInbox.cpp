@@ -51,7 +51,11 @@ SunoInbox::SunoInbox(QObject* parent) : QObject(parent)
 {
     QSettings s;
     dir = s.value("suno/folder", QStandardPaths::writableLocation(QStandardPaths::DownloadLocation)).toString();
+#if defined(MB_TABLET)
+    watchOn = false;            // Android does not let an app look through Downloads
+#else
     watchOn = s.value("suno/watch", true).toBool();
+#endif
     settle.setSingleShot(true);
     settle.setInterval(1500);
     connect(&settle, &QTimer::timeout, this, &SunoInbox::scan);

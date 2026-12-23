@@ -13,6 +13,9 @@
 #include <QRegularExpression>
 #include <QSettings>
 #include <QStandardPaths>
+#include <QTimer>
+#include <algorithm>
+#include <cmath>
 #if defined(Q_OS_ANDROID)
 #include <QJniObject>
 #include <QtCore/qcoreapplication_platform.h>
@@ -155,21 +158,46 @@ void Updater::install()
     QFile::remove(file);
     done = 0.0;
     set(QStringLiteral("downloading"), QStringLiteral("Downloading MusicBrew %1…").arg(newest));
+    tries = 0;
+    fetch(file);
+}
+
+// Downloads what is still missing of the package. A connection that goes quiet for 20 seconds counts as lost (Wi-Fi drops,
+// a tablet dozing off): it is taken up again where it stopped, and only given up after several tries that bring nothing.
+void Updater::fetch(const QString& file)
+{
+    auto* out = new QFile(file, this);
+    if (!out->open(QIODevice::WriteOnly | QIODevice::Append)) { out->deleteLater(); set(QStringLiteral("failed"), QStringLiteral("The update could not be saved to %1.").arg(file)); return; }
+    const qint64 had = out->size();
     QNetworkRequest request(package);
     request.setHeader(QNetworkRequest::UserAgentHeader, QStringLiteral("MusicBrew"));
     request.setAttribute(QNetworkRequest::RedirectPolicyAttribute, QNetworkRequest::NoLessSafeRedirectPolicy);
+    request.setTransferTimeout(env("MB_UPDATE_TIMEOUT").isEmpty() ? 20000 : env("MB_UPDATE_TIMEOUT").toInt());      // of silence, not in all
+    if (had > 0) request.setRawHeader("Range", "bytes=" + QByteArray::number(had) + "-");
     QNetworkReply* reply = net.get(request);
-    auto* out = new QFile(file, reply);
-    if (!out->open(QIODevice::WriteOnly)) { reply->abort(); reply->deleteLater(); set(QStringLiteral("failed"), QStringLiteral("The update could not be saved to %1.").arg(file)); return; }
-    connect(reply, &QNetworkReply::readyRead, this, [reply, out] { out->write(reply->readAll()); });
-    connect(reply, &QNetworkReply::downloadProgress, this, [this](qint64 got, qint64 total) {
-        const double p = total > 0 ? (double) got / (double) total : size > 0 ? (double) got / (double) size : 0.0;
-        if (p - done >= 0.01 || p >= 1.0) { done = p; emit changed(); }
-    });
-    connect(reply, &QNetworkReply::finished, this, [this, reply, out, file] {
-        out->write(reply->readAll()); out->close();
-        reply->deleteLater();
-        if (reply->error() != QNetworkReply::NoError) { QFile::remove(file); set(QStringLiteral("available"), QStringLiteral("The download stopped part of the way. MusicBrew %1 is still available: try again.").arg(newest)); return; }
+    auto take = [this, reply, out, had] {
+        const int code = reply->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt();
+        if ((code != 200 && code != 206) || !reply->isOpen()) return;
+        if (code == 200 && had > 0 && !reply->property("fresh").toBool()) { out->resize(0); reply->setProperty("fresh", true); }      // the server sends it all again
+        out->write(reply->readAll());
+        const double p = size > 0 ? std::min(1.0, (double) out->size() / (double) size) : 0.0;
+        if (std::abs(p - done) >= 0.01 || (p >= 1.0 && done < 1.0)) { done = p; emit changed(); }
+    };
+    connect(reply, &QNetworkReply::readyRead, this, take);
+    connect(reply, &QNetworkReply::finished, this, [this, reply, out, file, had, take] {
+        take();
+        const bool grew = out->size() > had;
+        const bool full = size > 0 && out->size() >= size;
+        const bool lost = reply->error() != QNetworkReply::NoError && !full;
+        out->close(); out->deleteLater(); reply->deleteLater();
+        if (lost)
+        {
+            tries = grew ? 0 : tries + 1;
+            if (tries >= 8) { QFile::remove(file); set(QStringLiteral("available"), QStringLiteral("The download stopped part of the way. MusicBrew %1 is still available: try again.").arg(newest)); return; }
+            set(QStringLiteral("downloading"), QStringLiteral("The connection dropped. Carrying on with MusicBrew %1…").arg(newest));
+            QTimer::singleShot(env("MB_UPDATE_TIMEOUT").isEmpty() ? 2000 : 50, this, [this, file] { fetch(file); });
+            return;
+        }
         // Arrived whole and unchanged? The size always, and the fingerprint GitHub gives for the file where it gives one.
         QFile got(file);
         bool whole = got.open(QIODevice::ReadOnly) && (size <= 0 || got.size() == size);

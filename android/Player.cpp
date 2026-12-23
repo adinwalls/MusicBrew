@@ -1,28 +1,27 @@
 #include "Player.hpp"
 #include "AudioThread.hpp"
-#include <QDir>
+#include "Shelf.hpp"
 #include <QFile>
-#include <QFileInfo>
 #include <QPointer>
 #include <QSettings>
 #include <QThreadPool>
 #include <algorithm>
-#include <chrono>
 #include <cmath>
 
 using namespace musicbrew;
 
-Player::Player(const QString& from, const QString& to, bool sounding, QObject* parent)
-    : QObject(parent), library(from), cache(to), withOutput(sounding), out([this](float* x, int n) { render(x, n); })
+Player::Player(bool sounding, QObject* parent) : QObject(parent), withOutput(sounding)
 {
-    QFile file(library + QStringLiteral("/sounds.txt"));
+    QString none;
+    Shelf::bring(QStringLiteral("instruments"), &none);
+    QFile file(Shelf::path(QStringLiteral("instruments/sounds.txt")));
     if (file.open(QIODevice::ReadOnly | QIODevice::Text))
         while (!file.atEnd())
         {
             const QStringList c = QString::fromUtf8(file.readLine()).split(QLatin1Char('|'));
             if (c.size() < 5 || c[0].startsWith(QLatin1Char('#'))) continue;
             const QString id = c[0].trimmed();
-            if (!QFile::exists(library + QLatin1Char('/') + id + QStringLiteral("/instrument.txt"))) continue;      // not among those that come with the tablet app
+            if (!Shelf::has(QStringLiteral("instruments/") + id + QStringLiteral("/instrument.txt"))) continue;
             list.append(QVariantMap { { "id", id }, { "group", c[1].trimmed() }, { "name", c[2].trimmed() }, { "about", c[3].trimmed() }, { "low", c[4].trimmed().toInt() } });
         }
     QSettings s;
@@ -37,42 +36,18 @@ Player::Player(const QString& from, const QString& to, bool sounding, QObject* p
     if (!known(first)) first = known(QStringLiteral("felt")) ? QStringLiteral("felt") : list.isEmpty() ? QString() : list.first().toMap().value("id").toString();
     if (first.isEmpty()) wrong = QStringLiteral("The sounds are missing from this copy of MusicBrew."); else chooseSound(first);
 
-    connect(&watch, &QTimer::timeout, this, [this] { out.look(); sweep(); emit measured();
-        if (!said && blocks.load() > 0) { said = true; qInfo("MusicBrew: audio running, %.0f ms delay, %d%% busy, %d dropouts", delayMs(), busy(), dropouts()); } });
-    if (withOutput) { out.start(); watch.start(500); }
+    connect(&watch, &QTimer::timeout, this, [this] { if (auto* out = TabletAudio::out()) out->look(); sweep(); emit measured();
+        if (!said && TabletAudio::blocks() > 0) { said = true; qInfo("MusicBrew: audio running, %.0f ms delay, %d%% busy, %d dropouts", delayMs(), busy(), dropouts()); } });
+    if (withOutput) { TabletAudio::setExtra([](void* me, float* io, int n) { static_cast<Player*>(me)->render(io, n); }, this); watch.start(500); }
 }
 
 Player::~Player()
 {
-    out.stop();
+    if (withOutput) { if (auto* out = TabletAudio::out()) out->stop(); TabletAudio::setExtra(nullptr, nullptr); }
     QThreadPool::globalInstance()->waitForDone();
 }
 
-void Player::awake(bool on)
-{
-    if (on == front || !withOutput) return;
-    front = on;
-    if (on) { out.start(); watch.start(); } else { letGo(); out.stop(); watch.stop(); }
-    emit measured();
-}
-
 // ---------------- sounds ----------------
-
-bool Player::fetch(const QString& folder, QString& error) const
-{
-    const QDir from(library + QLatin1Char('/') + folder);
-    const QString to = cache + QLatin1Char('/') + folder;
-    if (!QDir().mkpath(to)) { error = QStringLiteral("There is no room to unpack this sound."); return false; }
-    for (const QString& name : from.entryList(QDir::Files))
-    {
-        QFile in(from.filePath(name)), there(to + QLatin1Char('/') + name);
-        if (there.exists() && there.size() == in.size()) continue;
-        if (!in.open(QIODevice::ReadOnly) || !there.open(QIODevice::WriteOnly)) { error = QStringLiteral("There is no room to unpack this sound."); return false; }
-        const QByteArray all = in.readAll();
-        if (there.write(all) != all.size()) { there.close(); there.remove(); error = QStringLiteral("There is no room to unpack this sound."); return false; }
-    }
-    return true;
-}
 
 void Player::chooseSound(const QString& id)
 {
@@ -86,21 +61,11 @@ void Player::chooseSound(const QString& id)
     QThreadPool::globalInstance()->start([this, id, mine, beats] {
         QString error;
         auto patch = std::make_shared<std::unique_ptr<Patch>>();
-        bool ok = fetch(id, error);
-        if (ok)
-        {
-            QFile f(cache + QLatin1Char('/') + id + QStringLiteral("/instrument.txt"));
-            if (f.open(QIODevice::ReadOnly | QIODevice::Text))
-                while (ok && !f.atEnd())
-                {
-                    const QString line = QString::fromUtf8(f.readLine()).trimmed();
-                    if (line.startsWith(QLatin1String("samples ")) || line.startsWith(QLatin1String("strum "))) ok = fetch(line.section(QLatin1Char(' '), 1), error);
-                }
-        }
+        const bool ok = Shelf::bringSound(id, &error);
         if (ok)
         {
             std::string why;
-            auto inst = Instrument::load((cache + QLatin1Char('/') + id).toStdString(), AudioOut::kRate, why);
+            auto inst = Instrument::load(Shelf::path(QStringLiteral("instruments/") + id).toStdString(), AudioOut::kRate, why);
             if (inst)
             {
                 auto p = std::make_unique<Patch>();
@@ -221,7 +186,6 @@ QVariantList Player::heldNotes() const
 void Player::render(float* io, int frames) noexcept
 {
     const AudioThread calm;
-    const auto began = std::chrono::steady_clock::now();
     const int a = arpNow.load(std::memory_order_relaxed);
     Arp arp; arp.pattern = a >> 8; arp.speed = (a >> 4) & 15; arp.octaves = a & 15;
     const double beat = 60.0 * AudioOut::kRate / bpmNow.load(std::memory_order_relaxed);
@@ -251,7 +215,4 @@ void Player::render(float* io, int frames) noexcept
         if (gain < 1e-6f) gain = 0.0f;
     }
     blocks.fetch_add(1, std::memory_order_release);
-    const float took = (float) (std::chrono::duration<double>(std::chrono::steady_clock::now() - began).count() * AudioOut::kRate / std::max(1, frames));
-    const float was = load.load(std::memory_order_relaxed);
-    load.store(took > was ? 0.8f * was + 0.2f * took : was + 0.002f * (took - was), std::memory_order_relaxed);
 }

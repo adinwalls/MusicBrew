@@ -1,0 +1,13 @@
+// The tablet's one sound output. AppController drives it as it does PipeWire on the desktop (TabletAudio.cpp implements
+// PipeWireOutput.hpp), and the instrument to play is mixed in on top, so one can play along with a song.
+#pragma once
+#include "AudioOut.hpp"
+
+namespace TabletAudio
+{
+AudioOut* out();                                         // null until AppController has started it
+int busy();                                              // percent of the time there is that making the sound takes
+uint32_t blocks();                                       // how many times Android has asked for sound
+using Extra = void (*)(void* who, float* interleaved, int frames);     // fills the buffer; called on the audio thread
+void setExtra(Extra play, void* who);                    // set to null only after the output has been stopped
+}

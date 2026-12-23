@@ -2,19 +2,24 @@
 
 Where the Android version of MusicBrew is built. The plan is in the build plan doc: tablet first, then phones.
 
-**Now (Milestone 1, first part):** an instrument to play. Twelve of the Pop!_OS app's sounds, the arpeggiator, a **Hold**
-button that keeps a chord going, and a keyboard for ten fingers (lower down on a key is harder). It shares the sounds, the
-sound engine (`src/engine`), the look and the updater with the Pop!_OS app. Songs come next.
+**Now:** the studio of the Pop!_OS app, from the same files, in its touch layout: open, play, mix, change, save and export
+songs. **Play an instrument** opens a keyboard for ten fingers with every sound, the arpeggiator and **Hold**, and plays along
+with the song. Not yet: recording, MIDI keyboards, plugins, Suno.
 
-The display at the top right is there to judge the tablet by: **sound delay** is how long the tablet takes from MusicBrew to
-the speaker (Android's own figure; the touch screen adds a little more), **busy** is how much of the time there is goes into
-making the sound, and **dropouts** counts the times it broke up.
+Songs get onto the tablet by signing in to Dropbox (⚙), or with **Songs** > **Bring in a .zip** or **Bring in a folder**.
+Exports go to the tablet's Music folder.
 
-To add a sound, add its folder's name to `MB_SOUNDS` in `CMakeLists.txt`. Only sounds stored as `.ogg` can be read here, so
-not yet the first Piano and Bass.
+What is here is only what Android does differently:
+- `main.cpp`, `PlayScreen.qml`, `Keyboard.qml`, `SongPicker.qml`: starting up, the instrument, the file chooser
+- `AudioOut`, `TabletAudio`: sound output (AAudio), in place of PipeWire. `Player`: the instrument
+- `Shelf`: sounds, kits and the demo, unpacked from the .apk when first wanted
+- `ReadAudio`, `compat/sndfile.h`: reading and writing audio files, in place of libsndfile
+- `BringSong`: a .zip or folder into the songs folder. `NoPlugins`: stands in for LV2
+
+Everything else is `src/`, compiled with `MB_TABLET`.
 
 To try it on a computer (without sound): `cmake -S android -B build-tablet && cmake --build build-tablet`, then
-`build-tablet/musicbrew`. `build-tablet/player-test` plays every sound and checks it.
+`build-tablet/musicbrew --demo`. `player-test` plays every sound; `song-test` opens, saves, brings in and exports songs.
 
 ## How updates work
 

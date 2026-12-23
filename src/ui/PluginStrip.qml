@@ -44,7 +44,7 @@ Flow {
         }
     }
     Rectangle {
-        visible: root.plugins.length < 4
+        visible: root.plugins.length < 4 && !App.tablet
         height: root.chipHeight; width: addText.width + 22; radius: 6; color: "transparent"; border.width: 1; border.color: Theme.border
         Accessible.role: Accessible.Button; Accessible.name: root.target === 1 ? "Add a plugin to the master" : "Add a plugin to this track"
         Text { id: addText; anchors.centerIn: parent; text: "+ Plugin"; color: Theme.text; font.family: Theme.uiFont; font.pixelSize: 11; font.bold: true }

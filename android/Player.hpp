@@ -1,7 +1,7 @@
 // The playable instrument: one sound at a time, the arpeggiator, and the fingers on the keys.
-// The interface (Main.qml) sees it as App, the name the Pop!_OS app uses, so both can share src/ui.
+// PlayScreen.qml sees it as Player. Its sound is mixed in with the song's (TabletAudio.hpp).
 #pragma once
-#include "AudioOut.hpp"
+#include "TabletAudio.hpp"
 #include "Instrument.hpp"
 #include "TrackEffects.hpp"
 #include <QObject>
@@ -15,8 +15,6 @@
 class Player : public QObject
 {
     Q_OBJECT
-    Q_PROPERTY(bool dark READ dark CONSTANT)
-    Q_PROPERTY(bool touch READ touch CONSTANT)
     Q_PROPERTY(QVariantList sounds READ sounds CONSTANT)             // [{ id, group, name, about, low }]
     Q_PROPERTY(QString sound READ sound NOTIFY soundChanged)         // the chosen one, at once, even while it is being loaded
     Q_PROPERTY(bool loading READ loading NOTIFY soundChanged)
@@ -32,12 +30,9 @@ class Player : public QObject
     Q_PROPERTY(int busy READ busy NOTIFY measured)                   // percent of the time there is to make the sound in
     Q_PROPERTY(bool audible READ audible NOTIFY measured)
 public:
-    // `library` holds sounds.txt, the instrument folders and samples/ (inside the .apk on Android); `cache` is where they are put to be read.
-    Player(const QString& library, const QString& cache, bool withOutput, QObject* parent = nullptr);
+    explicit Player(bool withOutput, QObject* parent = nullptr);       // the sounds are on the Shelf
     ~Player() override;
 
-    bool dark() const { return true; }
-    bool touch() const { return true; }
     QVariantList sounds() const { return list; }
     QString sound() const { return chosen; }
     bool loading() const { return waiting; }
@@ -50,10 +45,10 @@ public:
     bool hold() const { return holding; }
     void setHold(bool on);
     QVariantList heldNotes() const;
-    double delayMs() const { return out.delayMs(); }
-    int dropouts() const { return out.dropouts(); }
-    int busy() const { return (int) (100.0f * load.load() + 0.5f); }
-    bool audible() const { return out.running(); }
+    double delayMs() const { return TabletAudio::out() ? TabletAudio::out()->delayMs() : 0.0; }
+    int dropouts() const { return TabletAudio::out() ? TabletAudio::out()->dropouts() : 0; }
+    int busy() const { return TabletAudio::busy(); }
+    bool audible() const { return TabletAudio::out() && TabletAudio::out()->running(); }
 
     Q_INVOKABLE void chooseSound(const QString& id);
     Q_INVOKABLE void setArp(int pattern, int speed, int octaves);
@@ -62,7 +57,6 @@ public:
     Q_INVOKABLE void release(int note);
     Q_INVOKABLE void letGo();                    // every key, also those kept by Hold
 
-    void awake(bool on);                         // the app came to the front, or left it
     void render(float* interleaved, int frames) noexcept;       // the audio thread
 
 signals:
@@ -77,13 +71,11 @@ private:
     void adopt(std::unique_ptr<Patch> patch);
     void sweep();
     void send(int note, float velocity);
-    bool fetch(const QString& folder, QString& error) const;     // copies a folder of the library to the cache, if it is not there
 
-    const QString library, cache;
     const bool withOutput;
     QVariantList list;
     QString chosen, wrong;
-    bool waiting = false, holding = false, front = true;
+    bool waiting = false, holding = false;
 
     bool said = false;                           // the log has been told that sound is running
     int ticket = 0;                              // the latest choice; an older one that finishes loading later is dropped
@@ -98,7 +90,6 @@ private:
     std::atomic<uint32_t> blocks { 0 };
     std::atomic<int> arpNow { 2 << 4 | 1 };      // pattern << 8 | speed << 4 | octaves
     std::atomic<int> bpmNow { 100 };
-    std::atomic<float> load { 0.0f };
 
     // audio thread only
     Patch* playing = nullptr;
@@ -107,5 +98,4 @@ private:
     const std::vector<musicbrew::NoteRT> none;
 
     QTimer watch;
-    AudioOut out;                                // last, so it stops before anything it plays is gone
 };

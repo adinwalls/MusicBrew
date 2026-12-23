@@ -1,5 +1,5 @@
 // The keyboard, for as many fingers as the screen can feel. Sliding along the keys plays them in turn; lower down on a
-// key is harder. It calls App only when a finger comes to another key, so nothing is slowed by small movements.
+// key is harder. It calls Player only when a finger comes to another key, so nothing is slowed by small movements.
 import QtQuick
 import MusicBrew
 import MusicBrew.Backend
@@ -12,7 +12,7 @@ Item {
     readonly property real keyW: width / whites
     readonly property var whiteSteps: [0, 2, 4, 5, 7, 9, 11]
     readonly property var blackAfter: [0, 1, 3, 4, 5]
-    readonly property var held: App.heldNotes
+    readonly property var held: Player.heldNotes
     property var under: ({})              // finger -> the note it is on
     readonly property real blackH: 0.6
 
@@ -30,19 +30,19 @@ Item {
             const p = points[i], to = pitchAt(p.x, p.y), was = under[p.pointId];
             if (was === to) continue;
             const black = [1, 3, 6, 8, 10].indexOf(to % 12) >= 0;
-            App.press(to, 0.35 + 0.6 * Math.max(0, Math.min(1, p.y / (black ? height * blackH : height))));
-            if (was !== undefined) App.release(was);          // after the new one, so a lead slides
+            Player.press(to, 0.35 + 0.6 * Math.max(0, Math.min(1, p.y / (black ? height * blackH : height))));
+            if (was !== undefined) Player.release(was);          // after the new one, so a lead slides
             under[p.pointId] = to;
         }
     }
     function lift(points) {
         for (let i = 0; i < points.length; ++i) {
             const was = under[points[i].pointId];
-            if (was !== undefined) { App.release(was); delete under[points[i].pointId]; }
+            if (was !== undefined) { Player.release(was); delete under[points[i].pointId]; }
         }
     }
     // The keys moved from under the fingers: those notes are let go (Hold keeps them), and a finger that moves plays afresh.
-    onLowestChanged: { const was = under; under = ({}); for (const finger in was) App.release(was[finger]) }
+    onLowestChanged: { const was = under; under = ({}); for (const finger in was) Player.release(was[finger]) }
 
     Repeater {
         model: root.whites
