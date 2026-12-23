@@ -89,8 +89,8 @@ Item {
                     Accessible.role: Accessible.SpinBox; Accessible.name: "Record from: " + names[App.inputIndex]
                     function go(d) { App.inputIndex = (App.inputIndex + d + names.length) % names.length }
                     Text { anchors.centerIn: parent; width: parent.width - 50; horizontalAlignment: Text.AlignHCenter; elide: Text.ElideRight; text: inputBox.names[App.inputIndex] || ""; color: Theme.lcdText; font.family: Theme.lcdFont; font.pixelSize: Math.round(13 * Theme.unit) }
-                    Text { x: 10; anchors.verticalCenter: parent.verticalCenter; text: "◀"; color: Theme.lcdText; font.pixelSize: 12; TapHandler { margin: 10; onTapped: inputBox.go(-1) } }
-                    Text { anchors { right: parent.right; rightMargin: 10; verticalCenter: parent.verticalCenter } text: "▶"; color: Theme.lcdText; font.pixelSize: 12; TapHandler { margin: 10; onTapped: inputBox.go(1) } }
+                    Text { x: 10; anchors.verticalCenter: parent.verticalCenter; text: "◄"; color: Theme.lcdText; font.pixelSize: 12; TapHandler { margin: 10; onTapped: inputBox.go(-1) } }
+                    Text { anchors { right: parent.right; rightMargin: 10; verticalCenter: parent.verticalCenter } text: "►"; color: Theme.lcdText; font.pixelSize: 12; TapHandler { margin: 10; onTapped: inputBox.go(1) } }
                 }
                 Rectangle {      // its level, live while Settings is open
                     width: parent.width; height: 8; radius: 4; color: Theme.dark ? "#0b1512" : "#bdb9af"

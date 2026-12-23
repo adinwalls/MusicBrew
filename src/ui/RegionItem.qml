@@ -215,11 +215,11 @@ Rectangle {
         anchors { right: parent.right; rightMargin: 16 } y: 1; height: 14; width: takeRow.width + 8; radius: 4; color: "#55000000"
         Row {
             id: takeRow; anchors.centerIn: parent; spacing: 4
-            Text { text: "◀"; color: "#ffffff"; font.pixelSize: 8; anchors.verticalCenter: parent.verticalCenter
+            Text { text: "◄"; color: "#ffffff"; font.pixelSize: 8; anchors.verticalCenter: parent.verticalCenter
                 Accessible.role: Accessible.Button; Accessible.name: "Previous take"
                 TapHandler { margin: 6; onTapped: App.nextTake(root.trackIndex, root.regionIndex, -1) } }
             Text { text: "take " + (root.region.take || 1) + "/" + (root.region.takes || 1); color: "#ffffff"; font.family: Theme.uiFont; font.pixelSize: 9; font.bold: true }
-            Text { text: "▶"; color: "#ffffff"; font.pixelSize: 8; anchors.verticalCenter: parent.verticalCenter
+            Text { text: "►"; color: "#ffffff"; font.pixelSize: 8; anchors.verticalCenter: parent.verticalCenter
                 Accessible.role: Accessible.Button; Accessible.name: "Next take"
                 TapHandler { margin: 6; onTapped: App.nextTake(root.trackIndex, root.regionIndex, 1) } }
         }

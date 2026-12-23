@@ -49,8 +49,8 @@ Rectangle {
         }
         Row {
             spacing: 6
-            PillButton { text: "◀ Lower"; enabled: root.lowest > 12; opacity: enabled ? 1 : 0.5; onClicked: root.shift -= 1 }
-            PillButton { text: "Higher ▶"; enabled: root.lowest + root.octaves * 12 < 108; opacity: enabled ? 1 : 0.5; onClicked: root.shift += 1 }
+            PillButton { text: "◄ Lower"; enabled: root.lowest > 12; opacity: enabled ? 1 : 0.5; onClicked: root.shift -= 1 }
+            PillButton { text: "Higher ►"; enabled: root.lowest + root.octaves * 12 < 108; opacity: enabled ? 1 : 0.5; onClicked: root.shift += 1 }
             PillButton { text: "✎ Draw notes"; onClicked: root.drawAsked() }
             PillButton {
                 visible: App.instrumentPlugin === ""; width: Math.round(82 * Theme.unit)      // the same on or off, so the keys beside it stay put

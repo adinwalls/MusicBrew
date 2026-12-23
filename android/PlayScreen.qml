@@ -56,7 +56,7 @@ Rectangle {
                     App.recordInstrument(Player.sound, Player.arpPattern, Player.arpSpeed, Player.arpOctaves)
                 }
             }
-            Pill { label: App.playing ? "❚❚  Stop song" : "▶  Play song"; visible: App.tracks.length > 0 && !win.taking; lit: App.playing; onTapped: App.togglePlay() }
+            Pill { label: App.playing ? "❚❚  Stop song" : "►  Play song"; visible: App.tracks.length > 0 && !win.taking; lit: App.playing; onTapped: App.togglePlay() }
             Pill { label: "Songs"; onTapped: win.songsAsked() }
         }
     }
@@ -128,8 +128,8 @@ Rectangle {
         height: 46 * win.u
         Row {
             anchors { left: parent.left; leftMargin: 12 * win.u } spacing: 8 * win.u
-            Pill { label: "◀ Lower"; usable: win.lowest > 12; onTapped: win.shift -= 1 }
-            Pill { label: "Higher ▶"; usable: win.lowest + win.octaves * 12 < 108; onTapped: win.shift += 1 }
+            Pill { label: "◄ Lower"; usable: win.lowest > 12; onTapped: win.shift -= 1 }
+            Pill { label: "Higher ►"; usable: win.lowest + win.octaves * 12 < 108; onTapped: win.shift += 1 }
         }
         Row {
             anchors { right: parent.right; rightMargin: 12 * win.u } spacing: 8 * win.u

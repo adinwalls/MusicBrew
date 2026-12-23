@@ -380,7 +380,7 @@ void AppController::finishTake()
     alignNote.clear();
     sessionChanged();
     say(peak < 0.003 ? QStringLiteral("Recorded %1 s, but it is silent. Check the input in your system's sound settings.").arg(seconds, 0, 'f', 1)
-                     : older > 0 ? QStringLiteral("Recorded %1 s as a new take; the one before is kept underneath. Use the ◀ ▶ on the clip to switch takes.").arg(seconds, 0, 'f', 1)
+                     : older > 0 ? QStringLiteral("Recorded %1 s as a new take; the one before is kept underneath. Use the ◄ ► on the clip to switch takes.").arg(seconds, 0, 'f', 1)
                      : alignNote.isEmpty() ? QStringLiteral("Recorded %1 s onto “%2”%3. Ctrl+Z undoes it.").arg(seconds, 0, 'f', 1).arg(QString::fromStdString(session.tracks[(size_t) takeTrack].name),
                                                                          clip->path.empty() ? QStringLiteral(" (could not write the take to disk, so it will not be saved)") : QString())
                                            : QStringLiteral("Recorded %1 s. ").arg(seconds, 0, 'f', 1) + alignNote);
@@ -2197,7 +2197,7 @@ void AppController::say(const QString& text)
     msg = text;
     if (tablet())      // there is no keyboard and no mouse
         for (const auto& [desk, glass] : { std::pair { "or Ctrl+Z", "or the curved arrow" }, { "Ctrl+Z", "The curved arrow" }, { "Double-click", "Double-tap" }, { "(click the ruler)", "(tap the ruler)" }, { "Press R:", "Tap the red button:" }, { "Press Space or the record button", "Tap the red button" }, { "R records what you play.", "The red button records what you play." },
-                                           { "Click the keys below to play it, or its name", "Tap the keys below to play it, or its name" }, { " A MIDI keyboard is picked up as soon as it is plugged in.", "" }, { "Check the input in your system's sound settings.", "Check the microphone under the settings wheel." } })
+                                           { "Click the keys below to play it, or its name", "Tap the keys below to play it, or its name" }, { " A MIDI keyboard is picked up as soon as it is plugged in.", "" }, { "Check the input in your system's sound settings.", "Check the microphone under the settings cog." } })
             msg.replace(QLatin1String(desk), QLatin1String(glass));
     emit messageChanged();
 }

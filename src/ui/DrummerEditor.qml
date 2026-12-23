@@ -48,8 +48,8 @@ Rectangle {
                 readonly property var sec: App.sections[App.sectionIndex] || ({ name: "" })
                 Accessible.role: Accessible.SpinBox; Accessible.name: "Section: " + sec.name
                 Text { anchors.centerIn: parent; text: secBox.sec.name; color: Theme.lcdText; font.family: Theme.lcdFont; font.pixelSize: Math.round(12 * root.u) }
-                Text { x: 6; anchors.verticalCenter: parent.verticalCenter; text: "◀"; color: Theme.lcdText; font.pixelSize: 9; TapHandler { margin: 8; onTapped: App.renameSection(-1) } }
-                Text { anchors { right: parent.right; rightMargin: 6; verticalCenter: parent.verticalCenter } text: "▶"; color: Theme.lcdText; font.pixelSize: 9; TapHandler { margin: 8; onTapped: App.renameSection(1) } }
+                Text { x: 6; anchors.verticalCenter: parent.verticalCenter; text: "◄"; color: Theme.lcdText; font.pixelSize: 9; TapHandler { margin: 8; onTapped: App.renameSection(-1) } }
+                Text { anchors { right: parent.right; rightMargin: 6; verticalCenter: parent.verticalCenter } text: "►"; color: Theme.lcdText; font.pixelSize: 9; TapHandler { margin: 8; onTapped: App.renameSection(1) } }
             }
             Repeater {
                 model: App.sections.length > 0 ? [{ t: "Split here", n: "Start a new section at the playhead" }, { t: "Join", n: "Join this section to the one before" }] : [{ t: "+ Sections", n: "Divide the song into sections, each with its own feel" }]
@@ -249,8 +249,8 @@ Rectangle {
                     opacity: App.busy ? 0.5 : 1
                     Accessible.role: Accessible.SpinBox; Accessible.name: "Drum kit: " + App.kitNames[App.drumKit]
                     Text { anchors.centerIn: parent; text: App.busy ? "Loading…" : App.kitNames[App.drumKit]; color: Theme.lcdText; font.family: Theme.lcdFont; font.pixelSize: Math.round(12 * root.u) }
-                    Text { x: 6; anchors.verticalCenter: parent.verticalCenter; text: "◀"; color: Theme.lcdText; font.pixelSize: 9; TapHandler { margin: 8; onTapped: App.drumKit = App.drumKit - 1 } }
-                    Text { anchors { right: parent.right; rightMargin: 6; verticalCenter: parent.verticalCenter } text: "▶"; color: Theme.lcdText; font.pixelSize: 9; TapHandler { margin: 8; onTapped: App.drumKit = App.drumKit + 1 } }
+                    Text { x: 6; anchors.verticalCenter: parent.verticalCenter; text: "◄"; color: Theme.lcdText; font.pixelSize: 9; TapHandler { margin: 8; onTapped: App.drumKit = App.drumKit - 1 } }
+                    Text { anchors { right: parent.right; rightMargin: 6; verticalCenter: parent.verticalCenter } text: "►"; color: Theme.lcdText; font.pixelSize: 9; TapHandler { margin: 8; onTapped: App.drumKit = App.drumKit + 1 } }
                 }
             }
             Grid {
@@ -335,9 +335,9 @@ Rectangle {
                         Text { anchors.centerIn: parent; text: parent.glyph; color: Theme.lcdText; font.pixelSize: 11 }
                         TapHandler { onTapped: App.stepGroove(parent.step) }
                     }
-                    Step { glyph: "◀"; step: -1 }
+                    Step { glyph: "◄"; step: -1 }
                     Text { anchors.verticalCenter: parent.verticalCenter; width: Math.round(46 * root.u); horizontalAlignment: Text.AlignHCenter; text: App.grooveNumber + " / " + App.grooveCount; color: Theme.lcdText; font.family: Theme.lcdFont; font.pixelSize: 12 }
-                    Step { glyph: "▶"; step: 1 }
+                    Step { glyph: "►"; step: 1 }
                 }
             }
         }

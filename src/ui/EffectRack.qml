@@ -49,8 +49,8 @@ Rectangle {
         Accessible.role: Accessible.SpinBox; Accessible.name: s.name + ": " + App.effectText(p, root.val(p))
         function step(d) { App.setEffectParam(p, Math.max(s.min, Math.min(s.max, Math.round(root.val(p)) + d))) }
         Text { anchors.centerIn: parent; width: parent.width - 30; horizontalAlignment: Text.AlignHCenter; fontSizeMode: Text.HorizontalFit; minimumPixelSize: 8; text: App.effectText(st.p, root.val(st.p)); color: Theme.lcdText; font.family: Theme.lcdFont; font.pixelSize: Math.round(12 * root.u) }
-        Text { x: 6; anchors.verticalCenter: parent.verticalCenter; text: "◀"; color: Theme.lcdText; font.pixelSize: 9; TapHandler { margin: 8; onTapped: st.step(-1) } }
-        Text { anchors { right: parent.right; rightMargin: 6; verticalCenter: parent.verticalCenter } text: "▶"; color: Theme.lcdText; font.pixelSize: 9; TapHandler { margin: 8; onTapped: st.step(1) } }
+        Text { x: 6; anchors.verticalCenter: parent.verticalCenter; text: "◄"; color: Theme.lcdText; font.pixelSize: 9; TapHandler { margin: 8; onTapped: st.step(-1) } }
+        Text { anchors { right: parent.right; rightMargin: 6; verticalCenter: parent.verticalCenter } text: "►"; color: Theme.lcdText; font.pixelSize: 9; TapHandler { margin: 8; onTapped: st.step(1) } }
         WheelHandler { acceptedDevices: PointerDevice.AllDevices; onWheel: (ev) => st.step(ev.angleDelta.y > 0 ? 1 : -1) }
     }
     // A knob of LevelBrew or the compressor.
@@ -322,8 +322,8 @@ Rectangle {
                         Accessible.role: Accessible.SpinBox; Accessible.name: "Space: " + App.spacePresets[spacePanel.preset].name
                         function go(d) { App.setRackKnob("spacebrew", 0, (spacePanel.preset + d + App.spacePresets.length) % App.spacePresets.length) }
                         Text { anchors.centerIn: parent; width: parent.width - 40; horizontalAlignment: Text.AlignHCenter; elide: Text.ElideRight; text: App.spacePresets[spacePanel.preset].name; color: Theme.lcdText; font.family: Theme.lcdFont; font.pixelSize: Math.round(13 * root.u) }
-                        Text { x: 8; anchors.verticalCenter: parent.verticalCenter; text: "◀"; color: Theme.lcdText; font.pixelSize: 11; TapHandler { margin: 8; onTapped: parent.parent.go(-1) } }
-                        Text { anchors { right: parent.right; rightMargin: 8; verticalCenter: parent.verticalCenter } text: "▶"; color: Theme.lcdText; font.pixelSize: 11; TapHandler { margin: 8; onTapped: parent.parent.go(1) } }
+                        Text { x: 8; anchors.verticalCenter: parent.verticalCenter; text: "◄"; color: Theme.lcdText; font.pixelSize: 11; TapHandler { margin: 8; onTapped: parent.parent.go(-1) } }
+                        Text { anchors { right: parent.right; rightMargin: 8; verticalCenter: parent.verticalCenter } text: "►"; color: Theme.lcdText; font.pixelSize: 11; TapHandler { margin: 8; onTapped: parent.parent.go(1) } }
                         WheelHandler { acceptedDevices: PointerDevice.AllDevices; onWheel: (ev) => parent.go(ev.angleDelta.y > 0 ? -1 : 1) }
                     }
                     Text {
@@ -357,8 +357,8 @@ Rectangle {
                             Accessible.role: Accessible.SpinBox; Accessible.name: "Echo time: " + names[at]
                             function go(d) { App.setRackKnob("spacebrew", 7, (at + d + names.length) % names.length) }
                             Text { anchors.centerIn: parent; text: syncBox.names[syncBox.at]; color: Theme.lcdText; font.family: Theme.lcdFont; font.pixelSize: Math.round(11 * root.u) }
-                            Text { x: 6; anchors.verticalCenter: parent.verticalCenter; text: "◀"; color: Theme.lcdText; font.pixelSize: 9; TapHandler { margin: 8; onTapped: syncBox.go(-1) } }
-                            Text { anchors { right: parent.right; rightMargin: 6; verticalCenter: parent.verticalCenter } text: "▶"; color: Theme.lcdText; font.pixelSize: 9; TapHandler { margin: 8; onTapped: syncBox.go(1) } }
+                            Text { x: 6; anchors.verticalCenter: parent.verticalCenter; text: "◄"; color: Theme.lcdText; font.pixelSize: 9; TapHandler { margin: 8; onTapped: syncBox.go(-1) } }
+                            Text { anchors { right: parent.right; rightMargin: 6; verticalCenter: parent.verticalCenter } text: "►"; color: Theme.lcdText; font.pixelSize: 9; TapHandler { margin: 8; onTapped: syncBox.go(1) } }
                         }
                         Lamp { text: "Ping-pong"; on: spacePanel.v(6) > 0.5; opacity: echoCol.on ? 1 : 0.4; onToggled: App.setRackKnob("spacebrew", 6, spacePanel.v(6) > 0.5 ? 0 : 1) }
                     }
@@ -600,8 +600,8 @@ Rectangle {
                             Accessible.role: Accessible.SpinBox; Accessible.name: "Preset: " + App.effectPresets[index]
                             function go(d) { index = (index + d + App.effectPresets.length) % App.effectPresets.length; App.loadEffectPreset(index) }
                             Text { anchors.centerIn: parent; width: parent.width - 34; horizontalAlignment: Text.AlignHCenter; elide: Text.ElideRight; text: App.effectPresets[presetBox.index]; color: Theme.lcdText; font.family: Theme.lcdFont; font.pixelSize: Math.round(11 * root.u) }
-                            Text { x: 6; anchors.verticalCenter: parent.verticalCenter; text: "◀"; color: Theme.lcdText; font.pixelSize: 9; TapHandler { margin: 8; onTapped: presetBox.go(-1) } }
-                            Text { anchors { right: parent.right; rightMargin: 6; verticalCenter: parent.verticalCenter } text: "▶"; color: Theme.lcdText; font.pixelSize: 9; TapHandler { margin: 8; onTapped: presetBox.go(1) } }
+                            Text { x: 6; anchors.verticalCenter: parent.verticalCenter; text: "◄"; color: Theme.lcdText; font.pixelSize: 9; TapHandler { margin: 8; onTapped: presetBox.go(-1) } }
+                            Text { anchors { right: parent.right; rightMargin: 6; verticalCenter: parent.verticalCenter } text: "►"; color: Theme.lcdText; font.pixelSize: 9; TapHandler { margin: 8; onTapped: presetBox.go(1) } }
                         }
                     }
                 }

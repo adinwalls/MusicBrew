@@ -233,10 +233,10 @@ Rectangle {
                             text: App.spacePresets[App.spacePreset].name
                             color: Theme.lcdText; font.family: Theme.lcdFont; font.pixelSize: Math.round(13 * root.u)
                         }
-                        Text { id: prev; x: 8; anchors.verticalCenter: parent.verticalCenter; text: "◀"; color: Theme.lcdText; font.pixelSize: 12
+                        Text { id: prev; x: 8; anchors.verticalCenter: parent.verticalCenter; text: "◄"; color: Theme.lcdText; font.pixelSize: 12
                             Accessible.role: Accessible.Button; Accessible.name: "Previous space"
                             TapHandler { margin: 8; onTapped: App.spacePreset = (App.spacePreset + App.spacePresets.length - 1) % App.spacePresets.length } }
-                        Text { id: next; anchors { right: parent.right; rightMargin: 8; verticalCenter: parent.verticalCenter } text: "▶"; color: Theme.lcdText; font.pixelSize: 12
+                        Text { id: next; anchors { right: parent.right; rightMargin: 8; verticalCenter: parent.verticalCenter } text: "►"; color: Theme.lcdText; font.pixelSize: 12
                             Accessible.role: Accessible.Button; Accessible.name: "Next space"
                             TapHandler { margin: 8; onTapped: App.spacePreset = (App.spacePreset + 1) % App.spacePresets.length } }
                     }

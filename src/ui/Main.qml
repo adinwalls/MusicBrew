@@ -1,5 +1,6 @@
 // MusicBrew - the main window (M0): side strips, transport bar, an empty timeline and a status bar.
 import QtQuick
+import QtQuick.Shapes
 import QtQuick.Window
 import MusicBrew
 import MusicBrew.Backend
@@ -270,9 +271,15 @@ Window {
                 PillButton { visible: App.tablet; anchors.verticalCenter: parent.verticalCenter; text: "Play an instrument"; onClicked: win.playOpen = true }
                 Segment { visible: !App.tablet; anchors.verticalCenter: parent.verticalCenter; labels: ["Light", "Dark"]; current: App.dark ? 1 : 0; onPicked: (i) => App.dark = (i === 1) }
                 Segment { visible: !App.tablet; anchors.verticalCenter: parent.verticalCenter; labels: ["Mouse", "Touch"]; current: App.touch ? 1 : 0; onPicked: (i) => App.touch = (i === 1) }
-                Text {      // settings
+                Shape {      // settings: a drawn cog, because Android turns the character for one into a blue picture
+                    id: cog
                     anchors.verticalCenter: parent.verticalCenter
-                    text: "⚙"; color: gearHover.hovered ? Theme.accent : Theme.text; font.pixelSize: Math.round(22 * Theme.unit)
+                    width: Math.round(24 * Theme.unit); height: width; antialiasing: true; layer.enabled: true; layer.samples: 4
+                    ShapePath {
+                        scale: Qt.size(cog.width / 24, cog.width / 24); strokeWidth: -1; fillRule: ShapePath.OddEvenFill
+                        fillColor: gearHover.hovered ? Theme.accent : Theme.dark ? "#F4EFE3" : Theme.text
+                        PathSvg { path: "M10.24 4.81L10.24 1.75L13.76 1.75L13.76 4.81L15.84 5.67L18.00 3.51L20.49 6.00L18.33 8.16L19.19 10.24L22.25 10.24L22.25 13.76L19.19 13.76L18.33 15.84L20.49 18.00L18.00 20.49L15.84 18.33L13.76 19.19L13.76 22.25L10.24 22.25L10.24 19.19L8.16 18.33L6.00 20.49L3.51 18.00L5.67 15.84L4.81 13.76L1.75 13.76L1.75 10.24L4.81 10.24L5.67 8.16L3.51 6.00L6.00 3.51L8.16 5.67z M15.4 12A3.4 3.4 0 1 0 8.6 12A3.4 3.4 0 1 0 15.4 12z" }
+                    }
                     Accessible.role: Accessible.Button; Accessible.name: "Settings"
                     HoverHandler { id: gearHover; cursorShape: Qt.PointingHandCursor }
                     TapHandler { margin: 8; onTapped: settingsMenu.visible ? settingsMenu.close() : settingsMenu.open() }
@@ -329,7 +336,7 @@ Window {
                 x: 12; y: 46; width: parent.width - 24; spacing: 12
                 Text {
                     width: parent.width; wrapMode: Text.WordWrap
-                    text: App.tablet ? "Open a song, or start one with a Drummer. Songs come from Dropbox (sign in under ⚙) or from a file on this tablet." : "No tracks yet. Add a Drummer to start a song, drop audio files anywhere on this window, or bring in stems from Suno."
+                    text: App.tablet ? "Open a song, or start one with a Drummer. Songs come from Dropbox (sign in under the settings cog) or from a file on this tablet." : "No tracks yet. Add a Drummer to start a song, drop audio files anywhere on this window, or bring in stems from Suno."
                     color: Theme.subText; font.family: Theme.uiFont; font.pixelSize: 12
                 }
                 PillButton { visible: App.tablet; text: "Open a song"; onClicked: songMenu.open() }
