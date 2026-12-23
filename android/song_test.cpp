@@ -126,6 +126,47 @@ int main(int argc, char** argv)
     write(place.filePath("bad.zip"), "hello"); a.bringSong(QUrl::fromLocalFile(place.filePath("bad.zip"))); wait(); check(a.message().contains(".zip"), "a file that is not a .zip says so: " + a.message());
     check(QDir(songs).entryList(QDir::Dirs | QDir::Hidden | QDir::NoDotAndDotDot).filter(".arriving").isEmpty(), "nothing half copied is left behind");
 
+    {   // The chord row.
+        AppController c(false);
+        auto line = [&] { QStringList l; for (const auto& v : c.chords()) { const auto m = v.toMap(); l << QStringLiteral("%1@%2+%3").arg(m["name"].toString()).arg(m["beat"].toDouble()).arg(m["length"].toDouble()); } return l.join(' '); };
+        auto is = [&](const QString& want, const QString& what) { check(line() == want, what + ": " + line()); };
+        check(!c.chordsShown() && c.chords().isEmpty(), "a new song has no chord row");
+        c.setChordsShown(true);
+        QStringList fits; for (const auto& v : c.fittingChords()) fits << v.toMap()["name"].toString();
+        check(fits.join(' ') == "C Dm Em F G Am G7", "seven chords that go together: " + fits.join(' '));
+        c.setChord(0, 4, 0, 0); c.setChord(4, 4, 9, 1); c.setChord(8, 4, 5, 0); c.setChord(12, 4, 0, 0);
+        is("C@0+4 Am@4+4 F@8+4 C@12+4", "chords go in one by one");
+        c.setChord(12, 4, 7, 2); is("C@0+4 Am@4+4 F@8+4 G7@12+4", "changing one C leaves the other alone");
+        c.setChordLength(4, 8); is("C@0+4 Am@4+8 G7@12+4", "a longer chord covers the next, and the rest stays where it was");
+        c.undoTake(); is("C@0+4 Am@4+4 F@8+4 G7@12+4", "undo");
+        c.redo(); c.undoTake();
+        c.setChordLength(4, 6); is("C@0+4 Am@4+6 F@10+2 G7@12+4", "or covers half of it");
+        c.setChordLength(4, 2); is("C@0+4 Am@4+2 F@10+2 G7@12+4", "a shorter one leaves a gap");
+        c.removeChords(0, 4); is("Am@4+2 F@10+2 G7@12+4", "one is removed");
+        c.copyChords(4, 12); check(c.copiedChordBeats() == 8, "a stretch is copied: " + c.message());
+        c.pasteChords(16); is("Am@4+2 F@10+2 G7@12+4 Am@16+2 F@22+2", "and pasted, gaps and all");
+        c.setChord(16, 4, 2, 1); is("Am@4+2 F@10+2 G7@12+4 Dm@16+2 F@22+2", "the copy is changed on its own");
+        const QString kept = line();
+        c.openReadyMade(-1); bool ok = c.readyMade().size() == 99 && c.readyMadeTitle().contains("bar 1"); const QVariantList ready = c.readyMade();
+        c.openReadyMade(64); c.pickReadyMade(3); const QString one = line(); c.pickReadyMade(5);
+        check(ok && one.startsWith(kept) && one != line() && line().startsWith(kept), QStringLiteral("ready-made ones are tried one after another, each in place of the last: ") + ready[3].toMap()["name"].toString() + " (" + ready[3].toMap()["about"].toString() + ")");
+        c.undoTake(); is(kept, "one undo takes them away again");
+        c.setTempo(90); c.saveSong("Chords only"); const bool saved = !c.modified();
+        c.newSong(); check(saved && !c.chordsShown() && c.chords().isEmpty(), "a new song starts without them");
+        c.openSong(songs + "/Chords only.musicbrew"); c.finishLoading();
+        check(c.chordsShown() && !c.modified(), "a saved song brings its row back: " + c.message()); is(kept, "with the same chords");
+        c.setChord(400, 4, 0, 0); check(c.songBeats() >= 404, QStringLiteral("the song grows to hold its chords (%1 beats)").arg(c.songBeats())); c.undoTake();
+        c.addInstrument("felt"); c.hearChord(0, 0);
+        QElapsedTimer t; t.start(); while (t.elapsed() < 1500) QCoreApplication::processEvents(QEventLoop::AllEvents, 10);
+        c.hearChord(7, 2); const bool wrote = c.exportNow(place.filePath("silent.wav"));
+        check(!wrote && c.message().contains("silent"), "a chord being heard is not in an export: " + c.message());
+        // Files from elsewhere may say anything.
+        QJsonObject odd = read(project("Chords only")); odd["chords"] = QJsonArray { QJsonObject { { "beat", -4 }, { "kind", "maj" } }, QJsonObject { { "beat", 0 }, { "length", 1e9 }, { "kind", "maj" } }, QJsonObject { { "beat", 0 }, { "kind", "13b9" } }, 7, QJsonObject { { "beat", 8 }, { "length", 4 }, { "root", -3 }, { "kind", "m7" } } };
+        write(project("Odd chords"), QJsonDocument(odd).toJson()); c.saveSong("Chords only"); c.openSong(songs + "/Odd chords.musicbrew"); c.finishLoading();
+        is("Am7@8+4", "chords that make no sense in a file are left out");
+        c.newSong(); c.deleteSong(songs + "/Chords only.musicbrew"); c.deleteSong(songs + "/Odd chords.musicbrew");
+    }
+
     // Android closes the app while it is out of sight.
     a.setTempo(133); a.awake(false);
     {

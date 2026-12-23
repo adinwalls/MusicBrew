@@ -90,6 +90,17 @@ class AppController : public QObject
     Q_PROPERTY(double gridOffset READ gridOffset NOTIFY lanesChanged)
     Q_PROPERTY(QString songKey READ songKey NOTIFY keyChanged)             // "A minor", or empty if not known
     Q_PROPERTY(QString songKeyShort READ songKeyShort NOTIFY keyChanged)   // "A min"
+    // The chord row above the tracks. Beats are counted from the first bar line.
+    Q_PROPERTY(bool chordsShown READ chordsShown WRITE setChordsShown NOTIFY chordsShownChanged)
+    Q_PROPERTY(QVariantList chords READ chords NOTIFY chordsChanged)              // [{beat, length, root, kind, name}]
+    Q_PROPERTY(QVariantList fittingChords READ fittingChords NOTIFY fittingChordsChanged)    // the chords of the song's key: [{root, kind, name}]
+    Q_PROPERTY(QString chordKeyName READ chordKeyName NOTIFY fittingChordsChanged)
+    Q_PROPERTY(QStringList chordRoots READ chordRoots CONSTANT)
+    Q_PROPERTY(QStringList chordKinds READ chordKinds CONSTANT)
+    Q_PROPERTY(double copiedChordBeats READ copiedChordBeats NOTIFY chordsChanged)          // how long the copied chords are (0: none)
+    Q_PROPERTY(QVariantList readyMade READ readyMade NOTIFY readyMadeChanged)     // progressions in the song's key: [{name, about}]
+    Q_PROPERTY(int readyMadeNow READ readyMadeNow NOTIFY readyMadeChanged)
+    Q_PROPERTY(QString readyMadeTitle READ readyMadeTitle NOTIFY readyMadeChanged)
     Q_PROPERTY(QStringList keyChoices READ keyChoices NOTIFY keyChanged)   // every key the song might be, most likely first
     Q_PROPERTY(bool snap READ snap WRITE setSnap NOTIFY snapChanged)
     Q_PROPERTY(QVariantList trackLevels READ trackLevels NOTIFY tick)
@@ -424,6 +435,25 @@ public:
     Q_INVOKABLE void exportMix(const QString& file = QString());   // what you hear, as a WAV file
     Q_INVOKABLE void matchTempo(int track = -1);
     Q_INVOKABLE void findSongKey(int track = -1);          // works out the key from the audio on a track
+    bool chordsShown() const { return chordsOn; }
+    void setChordsShown(bool on);
+    QVariantList chords() const;
+    QVariantList fittingChords() const;
+    QString chordKeyName() const;
+    QStringList chordRoots() const;
+    QStringList chordKinds() const;
+    double copiedChordBeats() const { return chordClipLength; }
+    QVariantList readyMade() const;
+    int readyMadeNow() const { return readyNow; }
+    QString readyMadeTitle() const;
+    Q_INVOKABLE void setChord(double beat, double length, int root, int kind);     // a new chord, or another one in its place; it is heard
+    Q_INVOKABLE void setChordLength(double beat, double length);                   // longer covers what follows, shorter leaves a gap
+    Q_INVOKABLE void removeChords(double from, double to);
+    Q_INVOKABLE void copyChords(double from, double to);
+    Q_INVOKABLE void pasteChords(double at);
+    Q_INVOKABLE void openReadyMade(double at);                                     // at < 0: the first bar without a chord
+    Q_INVOKABLE void pickReadyMade(int index);
+    Q_INVOKABLE void hearChord(int root, int kind);
     Q_INVOKABLE void nextKey();                             // switches to the next key the song might be
     QString songKey() const;
     QString songKeyShort() const;
@@ -478,6 +508,10 @@ signals:
     void inputsChanged();
     void punchChanged();
     void keyChanged();
+    void chordsChanged();
+    void chordsShownChanged();
+    void fittingChordsChanged();
+    void readyMadeChanged();
     void messageChanged();
     void selectedTrackChanged();
     void busyChanged();
@@ -622,11 +656,34 @@ private:
     {
         std::vector<TrackState> tracks;
         std::vector<musicbrew::Section> sections;
+        musicbrew::Chords chords;
         double tempo, gridOffset; int keyRoot; bool keyMinor; std::vector<std::pair<int, bool>> keyChoices;
         float volume, masterTape, masterDrive, spaceReturn, masterLoud; int spacePreset; bool analog;
         std::shared_ptr<musicbrew::Insert> masterPlugins[musicbrew::TrackRT::kPlugins];
     };
     std::vector<UndoState> undoStack, redoStack;
+    // The chord row (ChordRow.cpp).
+    bool chordsOn = false;
+    musicbrew::Chords chordClip, readyBase;                // copied chords; the row as it was before a ready-made one was tried
+    double chordClipLength = 0.0, readyAt = 0.0;
+    musicbrew::SongKey readyKey;
+    std::vector<int> readyOrder;
+    int readyNow = -1;
+    bool readyKept = false, chordLoading = false;
+    std::vector<std::pair<int, int>> chordQueue;           // still to be heard
+    std::vector<int> chordDown;                            // the keys held for the one heard now
+    QTimer chordTimer;
+    std::thread chordLoader;
+    musicbrew::SongKey chordKey() const;
+    static QString barsText(double beats);
+    void chordsEdited();
+    void bringChordVoice();
+    void useChordVoice(const std::shared_ptr<const musicbrew::Instrument>& piano);
+    void hushChord();
+    void playQueuedChord();
+    QJsonArray chordsToJson() const;
+    void chordsFromJson(const QJsonObject& root);
+    static std::shared_ptr<const musicbrew::Instrument> readSound(const QString& id, double rate, std::string& error);
     const std::shared_ptr<musicbrew::Insert>* pluginSlots(int target) const;
     std::shared_ptr<musicbrew::Insert>* pluginSlots(int target) { return const_cast<std::shared_ptr<musicbrew::Insert>*>(std::as_const(*this).pluginSlots(target)); }
     QVariantList pluginList(int target) const;

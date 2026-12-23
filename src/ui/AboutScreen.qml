@@ -72,6 +72,9 @@ Item {
                 Heading { text: "THE DRUMMERS" }
                 Credit { what: "The drummers' grooves"; who: "Built from the Groove MIDI Dataset by Google LLC (Magenta): Gillick, Roberts, Engel, Eck and Bamman, “Learning to Groove with Inverse Sequence Transformations”, 2019. Creative Commons Attribution 4.0, selected and adapted for MusicBrew." }
 
+                Heading { text: "THE CHORDS" }
+                Credit { what: "Ready-made chords"; who: "From free-midi-chords by Ludovic Drolez. MIT licence." }
+
                 Heading { text: "SOUND" }
                 Credit { what: "Console, tape, Drive, compressor, and the reverbs in SpaceBrew"; who: "Airwindows by Chris Johnson. MIT licence." }
                 Credit { what: "Lining up vocal doubles"; who: "Signalsmith Stretch by Geraint Luff, Signalsmith Audio. MIT licence." }

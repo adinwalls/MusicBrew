@@ -204,6 +204,10 @@ AppController::AppController(bool startAudio, QObject* parent) : QObject(parent)
         emit tick();
     });
     timer.start(33);
+    chordTimer.setSingleShot(true);
+    connect(&chordTimer, &QTimer::timeout, this, &AppController::playQueuedChord);
+    connect(this, &AppController::chordsChanged, this, &AppController::fittingChordsChanged);
+    connect(this, &AppController::keyChanged, this, &AppController::fittingChordsChanged);
     connect(this, &AppController::drummerChanged, this, &AppController::feelChanged);
     connect(this, &AppController::effectChanged, this, &AppController::rackValuesChanged);
     drumTimer.setSingleShot(true); drumDrawTimer.setSingleShot(true);
@@ -218,6 +222,7 @@ AppController::AppController(bool startAudio, QObject* parent) : QObject(parent)
 AppController::~AppController()
 {
     if (loader.joinable()) loader.join();
+    if (chordLoader.joinable()) chordLoader.join();
     midi.stop();
     output.stop();
     for (auto& p : shownPlugins) static_cast<musicbrew::Lv2Insert*>(p.get())->closeWindow();
@@ -701,7 +706,7 @@ AppController::UndoState AppController::capture() const
         if (t.drums) for (int bus = 0; bus < musicbrew::kBuses; ++bus) { ts.kitGain.push_back(t.drums->gain[bus].load()); ts.kitMute.push_back(t.drums->mute[bus].load()); }
         u.tracks.push_back(std::move(ts));
     }
-    u.sections = session.sections;
+    u.sections = session.sections; u.chords = session.chords;
     u.tempo = session.tempo; u.gridOffset = session.gridOffset; u.keyRoot = session.keyRoot; u.keyMinor = session.keyMinor; u.keyChoices = session.keyChoices;
     u.masterLoud = engine.masterLoud.load();
     u.volume = engine.getVolume(); u.masterTape = engine.masterTape.load(); u.masterDrive = engine.masterDrive.load();
@@ -735,6 +740,8 @@ void AppController::restore(const UndoState& u)
     const bool tempoWas = session.tempo != u.tempo;
     followTimer.start();      // a step taken while a tempo change was settling: finish the re-timing
     session.sections = u.sections;
+    const bool chordsWere = session.chords != u.chords;
+    session.chords = u.chords; readyBase = u.chords; readyKept = false; readyNow = -1;
     session.tempo = u.tempo; session.gridOffset = u.gridOffset; session.keyRoot = u.keyRoot; session.keyMinor = u.keyMinor; session.keyChoices = u.keyChoices;
     engine.masterLoud.store(u.masterLoud);
     engine.setVolume(u.volume); engine.masterTape.store(u.masterTape); engine.masterDrive.store(u.masterDrive);
@@ -746,6 +753,7 @@ void AppController::restore(const UndoState& u)
     sessionChanged();
     updateInput();
     if (tempoWas) emit tempoChanged();
+    if (chordsWere) { emit chordsChanged(); emit readyMadeChanged(); }
     emit volumeChanged(); emit mixerChanged(); emit keyChanged(); emit effectChanged(); emit drummerChanged(); emit selectedTrackChanged();
 }
 
@@ -1415,6 +1423,7 @@ bool AppController::exportNow(const QString& toFile)
     // The live audio stops while the engine renders the song as fast as it can.
     const bool wasRunning = !stemsMode && output.running();       // exporting stems stops and starts the audio once, around all of them
     if (wasRunning) output.stop();
+    chordQueue.clear(); hushChord();
     const bool click = engine.getMetronome(), monitor = engine.monitorOn.exchange(false);
     engine.setMetronome(false);
     engine.stopRecording();
@@ -3009,6 +3018,7 @@ void AppController::newSong()
     for (auto& p : session.masterPlugins) p.reset();
     sheet.clear();
     session.tempo = 120.0; session.gridOffset = 0.0; session.sections.clear();
+    chordsFromJson({});
     session.keyRoot = -1; session.keyMinor = false; session.keyChoices.clear(); emit keyChanged();
     undoStack.clear(); redoStack.clear();
     engine.setVolume(0.8f); emit volumeChanged();
@@ -3046,7 +3056,7 @@ QString AppController::autosaveFolder() const { return QStandardPaths::writableL
 
 void AppController::autosave()
 {
-    if (!dirty || taking || exporting || loading || session.tracks.empty() || changes == changesKept) return;
+    if (!dirty || taking || exporting || loading || (session.tracks.empty() && session.chords.empty()) || changes == changesKept) return;
     const QString was = msg;
     if (saveTo(autosaveFolder(), true)) changesKept = changes;
     else say(was);          // a failed autosave is not worth interrupting for
@@ -3214,6 +3224,8 @@ bool AppController::saveTo(const QString& folder, bool recovery)
         for (const auto& sec : session.sections) secs.append(QJsonObject { { "name", QString::fromStdString(sec.name) }, { "startBar", sec.startBar } });
         rootOut["sections"] = secs;
     }
+    if (!session.chords.empty()) rootOut["chords"] = chordsToJson();
+    if (chordsOn || !session.chords.empty()) rootOut["chordsShown"] = chordsOn;
     if (recovery) { rootOut["recovery"] = true; rootOut["songName"] = name; rootOut["keptAt"] = QDateTime::currentDateTime().toString(QStringLiteral("d MMM, HH:mm")); }
     const QByteArray bytes = QJsonDocument(rootOut).toJson();
     if (!recovery) keepVersion(dir, QByteArray(), QDateTime());      // a song from before versions existed: its last save becomes the first version
@@ -3565,6 +3577,7 @@ void AppController::openSong(const QString& path)
         settleKits();
         for (auto& t : session.tracks) if (t.groove >= 0) { t.sectionFeel.resize(session.sections.size(), { t.loudness, t.complexity }); performInto(t); }
         session.keyRoot = std::clamp(root.value("key").toInt(-1), -1, 11); session.keyMinor = root.value("keyMinor").toBool(false);
+        chordsFromJson(root);
         session.keyChoices.clear();
         for (const auto& kv : root.value("keyChoices").toArray()) { const int k = std::clamp(kv.toInt(0), 0, 23); session.keyChoices.emplace_back(k / 2, k % 2 == 1); }
         emit keyChanged();
@@ -3599,7 +3612,7 @@ void AppController::openSong(const QString& path)
             return;
         }
         setClean(QFileInfo(info.absolutePath()) == QFileInfo(songsFolder()) ? info.completeBaseName() : QString());
-        if (name.isEmpty() && !session.tracks.empty()) markChanged();
+        if (name.isEmpty() && (!session.tracks.empty() || !session.chords.empty())) markChanged();
         say(problems.isEmpty() ? QStringLiteral("Opened “%1”.").arg(info.completeBaseName())
                                : QStringLiteral("Opened “%1”, but could not load: %2.%3").arg(info.completeBaseName(), problems.join(QStringLiteral(", ")), keptTracks.isEmpty() ? QString() : QStringLiteral(" Those tracks stay in the song; a newer MusicBrew may be needed here.")));
     };
@@ -4283,6 +4296,8 @@ static std::shared_ptr<const musicbrew::Instrument> loadSound(const QString& id,
 #endif
     return musicbrew::Instrument::load(sharedFolder("instruments", MB_INSTRUMENTS_DIR).filePath(id).toStdString(), rate, error);
 }
+
+std::shared_ptr<const musicbrew::Instrument> AppController::readSound(const QString& id, double rate, std::string& error) { return loadSound(id, rate, error); }
 
 std::shared_ptr<const musicbrew::Instrument> AppController::instrumentFor(const QString& id)
 {

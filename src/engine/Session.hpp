@@ -2,6 +2,7 @@
 // Any change is turned into a fresh Snapshot for the engine with makeSnapshot().
 #pragma once
 
+#include "Chords.hpp"
 #include "Drummer.hpp"
 #include "Engine.hpp"
 #include <string>
@@ -172,6 +173,10 @@ struct Session
     std::shared_ptr<Insert> masterPlugins[TrackRT::kPlugins];   // plugins on the whole mix
     double gridOffset = 0.0;          // beats from the start of the song to the first bar line, 0 to 4
     std::vector<Section> sections;    // none: the song is one piece
+    Chords chords;                    // the chord row
+    // A piano that lets a chord be heard as it is chosen. It plays past the tracks and is never in an export.
+    std::shared_ptr<const Instrument> chordVoice;
+    std::shared_ptr<InstrumentShared> chordKeys;
     // The song's key (root 0 = C .. 11 = B; -1: not known) and the other keys it might be, most likely first.
     int keyRoot = -1;
     bool keyMinor = false;
@@ -188,6 +193,7 @@ struct Session
             for (const auto& r : t.regions) end = std::max(end, r.startBeat + (double) r.frames() / spb);
             for (const auto& r : t.noteRegions) end = std::max(end, r.startBeat + r.lengthBeats);
         }
+        if (!chords.empty()) end = std::max(end, gridOffset + chords.back().end());
         return std::ceil(end / 4.0 - 1e-6) * 4.0;
     }
 
@@ -199,6 +205,7 @@ struct Session
         const double songBeats = lengthBeats(sampleRate);
         s->loopLength = (int64_t) std::llround(songBeats * s->samplesPerBeat);
         s->gridOffset = gridOffset * s->samplesPerBeat;
+        s->chordVoice = chordVoice; s->chordKeys = chordKeys;
         for (const auto& t : tracks)
         {
             TrackRT rt;

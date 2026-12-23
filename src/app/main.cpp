@@ -38,6 +38,7 @@ int main(int argc, char** argv)
                      { "export", "Export the mix to this WAV file just before quitting (for tests).", "file" },
                      { "export-usual", "Export the mix and every track the way the Export buttons do (Music, and a copy in Dropbox) just before quitting (for tests)." },
                      { "screenshot", "Save the window to this PNG file (after --quit-after, or 600 ms) and quit.", "file" },
+                     { "show", "Open a window for a screenshot: songs, settings, about, chord, chords or ready.", "what" },
                      { "quit-after", "Quit after this many milliseconds (for tests).", "ms" } });
     cli.addPositionalArgument("files", "A song (a .musicbrew folder) to open, or audio files to add as tracks.", "[files...]");
     cli.process(app);
@@ -66,12 +67,13 @@ int main(int argc, char** argv)
         else files.append(QUrl::fromLocalFile(QFileInfo(f).absoluteFilePath()));
     }
     if (!files.isEmpty()) controller.addAudioFiles(files);
-    if (cli.isSet("play")) controller.setPlaying(true);
+    if (cli.isSet("play")) { controller.finishLoading(); controller.setPlaying(true); }
     if (cli.isSet("record"))
     {
         QTimer::singleShot(cli.value("record").toInt(), &app, [&controller] { controller.record(); });
         QTimer::singleShot(std::max(0, cli.value("quit-after").toInt() - 1000), &app, [&controller] { controller.setPlaying(false); });
     }
+    if (cli.isSet("show")) QTimer::singleShot(500, engine.rootObjects().first(), [&] { QMetaObject::invokeMethod(engine.rootObjects().first(), "show", Q_ARG(QVariant, cli.value("show"))); });
     const QString saveTo = cli.value("save-to"), exportTo = cli.value("export"), stemsTo = cli.value("export-stems");
     const bool exportUsual = cli.isSet("export-usual");
     if (cli.isSet("screenshot") || cli.isSet("quit-after"))

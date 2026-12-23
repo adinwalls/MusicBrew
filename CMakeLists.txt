@@ -42,7 +42,7 @@ set_target_properties(mbdsp PROPERTIES AUTOMOC OFF POSITION_INDEPENDENT_CODE ON)
 
 qt_add_executable(musicbrew
     src/app/main.cpp
-    src/app/AppController.cpp src/app/AppController.hpp
+    src/app/AppController.cpp src/app/AppController.hpp src/app/ChordRow.cpp
     src/audio/MidiInput.cpp src/audio/MidiInput.hpp
     src/app/Dropbox.cpp src/app/Dropbox.hpp
     src/app/Updater.cpp src/app/Updater.hpp
@@ -53,10 +53,10 @@ qt_add_executable(musicbrew
     src/engine/DrumKit.cpp src/engine/DrumKit.hpp
     src/engine/Drummer.cpp src/engine/Drummer.hpp
     src/engine/Instrument.cpp src/engine/Instrument.hpp
-    src/engine/Engine.hpp src/engine/Session.hpp)
+    src/engine/Engine.hpp src/engine/Session.hpp src/engine/Chords.hpp)
 
 set(MB_QML Main.qml Theme.qml Song.qml SideStrip.qml RoundButton.qml RecordButton.qml Knob.qml LevelMeter.qml Segment.qml
-    TrackHeader.qml UpdateBar.qml AutoLine.qml AutoMenu.qml SoundMenu.qml ArpMenu.qml SmallToggle.qml RegionItem.qml InstrumentPanel.qml PianoRoll.qml PillButton.qml DrummerEditor.qml SongMenu.qml PickList.qml SettingsMenu.qml AboutScreen.qml MixerView.qml Fader.qml VuMeter.qml TapeReels.qml MiniKnob.qml DriveTube.qml EffectRack.qml PluginStrip.qml PluginSheet.qml SunoCard.qml)
+    TrackHeader.qml UpdateBar.qml AutoLine.qml AutoMenu.qml SoundMenu.qml ArpMenu.qml SmallToggle.qml RegionItem.qml InstrumentPanel.qml PianoRoll.qml PillButton.qml DrummerEditor.qml SongMenu.qml PickList.qml ChordRow.qml ChordMenu.qml SettingsMenu.qml AboutScreen.qml MixerView.qml Fader.qml VuMeter.qml TapeReels.qml MiniKnob.qml DriveTube.qml EffectRack.qml PluginStrip.qml PluginSheet.qml SunoCard.qml)
 set(MB_QML_FILES "")
 foreach(f ${MB_QML})
     set_source_files_properties(src/ui/${f} PROPERTIES QT_RESOURCE_ALIAS ${f})

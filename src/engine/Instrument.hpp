@@ -86,6 +86,14 @@ struct InstrumentShared
         writeAt.store(w + 1, std::memory_order_release);
     }
 
+    // Audio thread: whether there is a key waiting or a note still ringing.
+    bool sounding() const noexcept
+    {
+        if (writeAt.load(std::memory_order_acquire) != readAt.load(std::memory_order_relaxed)) return true;
+        for (const auto& v : voices) if (v.on) return true;
+        return false;
+    }
+
     // ---- audio thread only ----
     struct Voice
     {

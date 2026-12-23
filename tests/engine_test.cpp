@@ -1530,6 +1530,28 @@ int main()
         check(!readMidi(wav, sizeof wav, song, error) && error == "This is not a MIDI file.", "a file that is not MIDI is turned away");
     }
 
+    {   // chords: the key they suggest, every progression in every key, and hearing one while the song stands still
+        const Chords minor { { 0, 4, 9, kMin }, { 4, 4, 5, kMaj }, { 8, 4, 0, kMaj }, { 12, 4, 7, kMaj } }, major { { 0, 4, 0, kMaj }, { 4, 4, 7, kMaj }, { 8, 4, 9, kMin }, { 12, 4, 5, kMaj } };
+        check(keyOfChords(minor).root == 9 && keyOfChords(minor).minor && keyOfChords(major).root == 0 && !keyOfChords(major).minor, "Am F C G is in A minor, C G Am F in C major");
+        bool fine = progressions().size() > 90;
+        for (const auto& p : progressions()) for (int k = 0; k < 24; ++k)
+        {
+            double at = 0.0;
+            for (const auto& c : inKey(p, { k / 2, k % 2 == 1 })) { fine = fine && std::fabs(c.beat - at) < 1e-9 && c.root >= 0 && c.root < 12 && c.kind >= 0 && c.kind < kChordKinds; at = c.end(); }
+            fine = fine && at == 4.0 * (double) p.bars.size();
+        }
+        check(fine, "every ready-made progression fits every key, bar by bar");
+        const double sr = 48000.0; Engine e; e.prepare(sr); Session s; s.chordVoice = Instrument::makePad(); s.chordKeys = std::make_shared<InstrumentShared>();
+        e.setMetronome(false); e.publish(s.makeSnapshot(sr));
+        auto loud = [&](int blocks) { float l[512], r[512], pk = 0.0f; for (int i = 0; i < blocks; ++i) { e.process(l, r, 512); for (float v : l) pk = std::max(pk, std::fabs(v)); } return pk; };
+        const float before = loud(20);
+        for (int n : chordNotes(0, kMaj7)) s.chordKeys->push((uint8_t) n, 78);
+        const float during = loud(90);
+        for (int n : chordNotes(0, kMaj7)) s.chordKeys->push((uint8_t) n, 0);
+        loud(900); const float after = loud(20);
+        check(before == 0.0f && during > 0.01f && during < 1.0f && after == 0.0f, "a chord is heard with the song stopped, and dies away when it is let go");
+    }
+
     std::printf(failures ? "%d FAILED\n" : "all passed\n", failures);
     return failures ? 1 : 0;
 }

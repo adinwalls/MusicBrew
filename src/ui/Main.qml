@@ -17,7 +17,9 @@ Window {
     readonly property real songBars: App.songBeats / 4
     // Zoom: 1 shows the whole song; turning it up widens the bars and the timeline scrolls sideways.
     property real zoom: 1
-    readonly property real fitBarWidth: Math.min(60, Math.max(2, (timeline.width - 6) / songBars))
+    readonly property int chordH: App.chordsShown ? Math.round(30 * Theme.unit) : 0     // the chord row, between the ruler and the tracks
+    readonly property real viewBars: songBars + (App.chordsShown ? 1 : 0)                // with room to add a chord after the last bar
+    readonly property real fitBarWidth: Math.min(60, Math.max(2, (timeline.width - 6) / viewBars))
     readonly property real maxZoom: Math.max(1, Math.min(12000 / Math.max(1, songBars * fitBarWidth), 256 / fitBarWidth))   // never wider than 12000 pixels, nor 64 to a beat
     readonly property real barWidth: fitBarWidth * Math.max(1, Math.min(maxZoom, zoom))   // pixels per bar
     readonly property real scrollX: lanes.contentX
@@ -46,7 +48,7 @@ Window {
     Connections { target: App; function onTick() { if (App.playing) win.showPlayhead() } }
     readonly property int barStep: Math.max(1, Math.pow(2, Math.ceil(Math.log(30 / barWidth) / Math.LN2)))   // number every bar, or every 2nd, 4th, 8th…
     property bool mixer: false            // the console instead of the timeline
-    function show(what) { if (what === "songs") songMenu.open(); else if (what === "settings") settingsMenu.open(); else if (what === "about") aboutScreen.open(); else drumList = what }      // for screenshots
+    function show(what) { if (what === "songs") songMenu.open(); else if (what === "settings") settingsMenu.open(); else if (what === "about") aboutScreen.open(); else if (what === "chord") openChord(20, 4, 0); else if (what === "chords") openChord(0, 4, 16); else if (what === "ready") { App.openReadyMade(-1); readyOpen = true } else drumList = what }      // for screenshots
     property bool playOpen: false         // tablet: the instrument to play lies over the song
 
     // The transport keys rest while the song menu is open, so they can be typed into the name.
@@ -147,6 +149,35 @@ Window {
         onPicked: (i) => { if (win.drumList === "kits") App.drumKit = i; else if (win.drumList === "grooves") App.pickGroove(items[i].index); else { App.moodFilter = items[i].mood; win.drumList = "" } }
     }
     Shortcut { sequence: "Escape"; enabled: drumPicker.shown; onActivated: win.drumList = "" }
+    // The window of one chord, or of a stretch of the row, and the ready-made ones.
+    property bool chordOpen: false
+    property bool readyOpen: false
+    function openChord(beat, length, to) {
+        chordMenu.beat = beat; chordMenu.length = length; chordMenu.markTo = to; chordOpen = true;
+        const x = beat / 4 * barWidth + gridX;       // bring it into view when "Next" has gone past the edge
+        if (zoom > 1 && (x < lanes.contentX || x + barWidth > lanes.contentX + lanes.width)) lanes.contentX = Math.max(0, Math.min(Math.max(0, lanes.contentWidth - lanes.width), x - 60));
+    }
+    function toggleChords() { chordOpen = false; readyOpen = false; App.chordsShown = !App.chordsShown }
+    ChordMenu {
+        id: chordMenu
+        x: 0; y: 0; width: win.width; height: parent.height - status.height
+        shown: win.chordOpen && App.chordsShown && !win.mixer && !win.playOpen
+        at: leftStrip.width + timeline.x + chordRow.originX + beat / 4 * win.barWidth
+        below: timeline.y + 30 + win.chordH + 6
+        onClosed: win.chordOpen = false
+        onMoved: (beat, length) => win.openChord(beat, length, 0)
+    }
+    PickList {
+        id: readyPicker      // under the row, which fills as they are tried
+        x: 0; y: timeline.y + 30 + win.chordH; width: win.width; height: parent.height - status.height - y
+        shown: win.readyOpen && App.chordsShown && !win.mixer && !win.playOpen
+        title: "READY-MADE CHORDS · " + App.readyMadeTitle.toUpperCase()
+        items: shown ? App.readyMade : []; current: App.readyMadeNow; columnWidth: 300
+        onClosed: win.readyOpen = false
+        onPicked: (i) => App.pickReadyMade(i)
+    }
+    Shortcut { sequence: "Escape"; enabled: chordMenu.shown; onActivated: win.chordOpen = false }
+    Shortcut { sequence: "Escape"; enabled: readyPicker.shown; onActivated: win.readyOpen = false }
     property bool arpOpen: false       // the arpeggiator, above the keyboard
     ArpMenu {
         x: 0; y: 0; width: win.width; height: parent.height - status.height - editor.height
@@ -174,7 +205,7 @@ Window {
     // A song with nothing in it, or nothing changed, just closes.
     property bool leaving: false       // "Don't save" was chosen: let the window go
     onClosing: (close) => {
-        if (App.modified && Song.tracks.length > 0 && !leaving) {
+        if (App.modified && (Song.tracks.length > 0 || App.chords.length > 0) && !leaving) {
             close.accepted = false
             settingsMenu.close(); aboutScreen.close()
             songMenu.open(); songMenu.closing = true
@@ -315,7 +346,7 @@ Window {
         Rectangle {
             id: heads
             anchors { left: parent.left; top: bar.bottom; bottom: editor.top }
-            width: 220; color: Theme.header; clip: true; visible: !win.mixer
+            width: 246; color: Theme.header; clip: true; visible: !win.mixer
             Rectangle { anchors.right: parent.right; width: 1; height: parent.height; color: Theme.border; z: 2 }
             WheelHandler {   // the wheel over the track names scrolls the tracks, as it does over the timeline
                 acceptedDevices: PointerDevice.AllDevices      // some desktops report a mouse wheel as a touchpad
@@ -330,10 +361,11 @@ Window {
                 Row {   // add a track
                     anchors { left: parent.left; leftMargin: 8; verticalCenter: parent.verticalCenter }
                     spacing: 4
+                    Text { text: "+"; color: Theme.subText; font.family: Theme.uiFont; font.pixelSize: 13; font.bold: true; anchors.verticalCenter: parent.verticalCenter }
                     Repeater {
-                        model: [{ t: "+ Drums", n: "Add a Drummer track" }, { t: "+ Audio", n: "Add an audio track to record onto" }, { t: "+ Instruments", n: "Add an instrument track: pianos, keys, strings, basses and more, or an instrument plugin" }, { t: "+ MIDI", n: "Add a MIDI file as instrument tracks" }, { t: "+ Suno", n: "Add stems downloaded from Suno" }].slice(0, App.tablet ? 3 : 5)
+                        model: [{ t: "Drums", n: "Add a Drummer track" }, { t: "Audio", n: "Add an audio track to record onto" }, { t: "Instruments", n: "Add an instrument track: pianos, keys, strings, basses and more, or an instrument plugin" }, { t: "MIDI", n: "Add a MIDI file as instrument tracks" }, { t: "Suno", n: "Add stems downloaded from Suno" }].slice(0, App.tablet ? 3 : 5)
                         Rectangle {
-                            height: 20; width: addText.width + 10; radius: 5; color: "transparent"; border.width: 1; border.color: Theme.border
+                            height: 20; width: addText.width + 8; radius: 5; color: "transparent"; border.width: 1; border.color: Theme.border
                             opacity: index === 0 && App.busy ? 0.5 : 1
                             Accessible.role: Accessible.Button; Accessible.name: modelData.n
                             Text { id: addText; anchors.centerIn: parent; text: modelData.t; color: Theme.text; font.family: Theme.uiFont; font.pixelSize: 10; font.bold: true }
@@ -343,8 +375,21 @@ Window {
                 }
                 Rectangle { anchors.bottom: parent.bottom; width: parent.width; height: 1; color: Theme.border }
             }
+            Rectangle {      // beside the chord row
+                y: 30; width: parent.width; height: win.chordH; visible: App.chordsShown; z: 1; color: Theme.header
+                Text { x: 12; anchors.verticalCenter: parent.verticalCenter; text: "Chords"; color: Theme.text; font.family: Theme.uiFont; font.pixelSize: 13; font.bold: true }
+                Rectangle {
+                    anchors { right: parent.right; rightMargin: 10; verticalCenter: parent.verticalCenter }
+                    height: parent.height - 9; width: readyText.width + 18; radius: 5; color: "transparent"; border.width: 1; border.color: Theme.border
+                    Accessible.role: Accessible.Button; Accessible.name: "Ready-made chords"
+                    Text { id: readyText; anchors.centerIn: parent; text: "Ready-made…"; color: Theme.text; font.family: Theme.uiFont; font.pixelSize: 11; font.bold: true }
+                    HoverHandler { cursorShape: Qt.PointingHandCursor }
+                    TapHandler { margin: 4; onTapped: { win.chordOpen = false; App.openReadyMade(-1); win.readyOpen = true } }
+                }
+                Rectangle { anchors.bottom: parent.bottom; width: parent.width; height: 1; color: Theme.border }
+            }
             Column {
-                y: 30 - lanes.contentY; width: parent.width - 1
+                y: 30 + win.chordH - lanes.contentY; width: parent.width - 1
                 Repeater {
                     model: Song.tracks.length      // not the list itself: a header must survive its own fader being dragged
                     TrackHeader { width: parent.width; index: model.index; track: Song.tracks[model.index] || ({}); level: App.trackLevels[model.index] || 0; onAutoAsked: win.autoMenuTrack = (win.autoMenuTrack === index ? -1 : index); onRenaming: (on) => { if (on) win.renameBox = editor; else if (win.renameBox === editor) win.renameBox = null } }
@@ -352,7 +397,7 @@ Window {
             }
             Column {   // empty state and the two ways to get audio in
                 visible: Song.tracks.length === 0
-                x: 12; y: 46; width: parent.width - 24; spacing: 12
+                x: 12; y: 46 + win.chordH; width: parent.width - 24; spacing: 12
                 Text {
                     width: parent.width; wrapMode: Text.WordWrap
                     text: App.tablet ? "Open a song, or start one with a Drummer. Songs come from Dropbox (sign in under the settings cog) or from a file on this tablet." : "No tracks yet. Add a Drummer to start a song, drop audio files anywhere on this window, or bring in stems from Suno."
@@ -370,8 +415,8 @@ Window {
             color: Theme.timeline; clip: true; visible: !win.mixer
             Flickable {
                 id: lanes
-                anchors { fill: parent; topMargin: 30 }
-                contentWidth: Math.max(width, win.zoom > 1 ? win.songBars * win.barWidth + 40 : width); contentHeight: Math.max(height, Song.tracks.length * Theme.trackHeight)
+                anchors { fill: parent; topMargin: 30 + win.chordH }
+                contentWidth: Math.max(width, win.zoom > 1 ? win.viewBars * win.barWidth + 40 : width); contentHeight: Math.max(height, Song.tracks.length * Theme.trackHeight)
                 boundsBehavior: Flickable.StopAtBounds; clip: true
                 DragHandler {   // the middle mouse button drags the whole view, also over a clip, and lets it glide on
                     id: panDrag
@@ -505,16 +550,33 @@ Window {
                     TapHandler { onTapped: App.seek(App.gridOffset + modelData.startBar * 4) }
                 }
             }
+            ChordRow {
+                id: chordRow
+                y: 30; width: parent.width; height: win.chordH; visible: App.chordsShown
+                barWidth: win.barWidth; originX: win.gridX - win.scrollX; songBars: win.songBars
+                openBeat: chordMenu.shown && !chordMenu.stretch ? chordMenu.beat : -1
+                markFrom: chordMenu.shown && chordMenu.stretch ? chordMenu.beat : 0; markTo: chordMenu.shown && chordMenu.stretch ? chordMenu.markTo : 0
+                onPicked: (beat, length, x) => win.openChord(beat, length, 0)
+                onMarked: (from, to, x) => win.openChord(from, 4, to)
+            }
             Rectangle { y: 30; width: parent.width; height: 1; color: Theme.border }
             Rectangle {   // the timeline sits below the bar: shadow under the ruler
-                y: 31; width: parent.width; height: 10
+                y: 31 + win.chordH; width: parent.width; height: 10
                 gradient: Gradient { GradientStop { position: 0; color: Theme.dark ? "#66000000" : "#22000000" } GradientStop { position: 1; color: "#00000000" } }
             }
             Rectangle { x: -win.scrollX; y: 26; width: win.songBars * win.barWidth; height: 4; color: Theme.accent; opacity: 0.55 }   // the length of the song
             Rectangle { x: win.songBars * win.barWidth - win.scrollX; y: 30; width: Math.max(0, parent.width - x); height: parent.height; color: Theme.dark ? "#55000000" : "#18000000" }   // beyond the cycle
             Rectangle { x: App.positionBeats / 4 * win.barWidth - win.scrollX; width: 2; height: parent.height; color: Theme.accent; visible: x >= 0 }   // playhead
-            Row {      // zoom
+            Row {      // the chord row on or off, and zoom
                 anchors { right: parent.right; bottom: parent.bottom; margins: 8 } spacing: 4; z: 5
+                Rectangle {
+                    width: chordsText.width + 20; height: Math.round(24 * Theme.unit); radius: 6; opacity: 0.95
+                    color: App.chordsShown ? Theme.accent : Theme.header; border.width: 1; border.color: App.chordsShown ? Theme.accent : Theme.border
+                    Accessible.role: Accessible.CheckBox; Accessible.name: "Chord row"; Accessible.checked: App.chordsShown
+                    Text { id: chordsText; anchors.centerIn: parent; text: "Chords"; color: App.chordsShown ? Theme.accentText : Theme.text; font.family: Theme.uiFont; font.pixelSize: 12; font.bold: true }
+                    HoverHandler { cursorShape: Qt.PointingHandCursor }
+                    TapHandler { onTapped: win.toggleChords() }
+                }
                 Repeater {
                     model: [{ t: "−", n: "Zoom out", f: 1 / 1.5 }, { t: "+", n: "Zoom in", f: 1.5 }]
                     Rectangle {

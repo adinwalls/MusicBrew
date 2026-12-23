@@ -138,6 +138,8 @@ struct Snapshot
     int64_t loopLength = 64 * 24000;
     double gridOffset = 0.0;                 // samples from the start of the song to a bar line (the click follows it)
     std::shared_ptr<Insert> masterPlugins[TrackRT::kPlugins];   // on the whole mix, after the console and tape and before the master fader
+    std::shared_ptr<const Instrument> chordVoice;               // plays a chord as it is chosen (see Session)
+    std::shared_ptr<InstrumentShared> chordKeys;
 };
 
 // Threads that share the making of one block. share() calls job(who, 0 .. count - 1), each once, on any of them and on the
@@ -407,6 +409,13 @@ public:
             for (int i = 0; i < frames; ++i) { left[i] = busL[i] + cleanL[i]; right[i] = busR[i] + cleanR[i]; }
         for (const auto& f : s.masterPlugins) if (f && f->enabled.load(std::memory_order_relaxed)) f->process(left, right, frames);
         renderClick(left, right, frames);
+        if (s.chordVoice && s.chordKeys && s.chordKeys->sounding())
+        {
+            std::fill(scratchL, scratchL + frames, 0.0f); std::fill(scratchR, scratchR + frames, 0.0f);
+            s.chordKeys->playNotes(*s.chordVoice, noNotes, noArp, pos, frames, false, s.samplesPerBeat, s.gridOffset);
+            s.chordKeys->sound(*s.chordVoice, scratchL, scratchR, frames, sr);
+            for (int i = 0; i < frames; ++i) { left[i] += 0.7f * scratchL[i]; right[i] += 0.7f * scratchR[i]; }
+        }
 
         const float target = TrackShared::faderToGain(volume.load(std::memory_order_relaxed));   // 0.8 is unity, like the track faders
         float pkL = 0.0f, pkR = 0.0f;
@@ -691,6 +700,8 @@ private:
     }
 
     static constexpr size_t kTrash = 64;
+    const std::vector<NoteRT> noNotes {};
+    const Arp noArp {};
     double sr = 48000.0, clickHz = 880.0;
     int64_t pos = 0, lastBeat = -1;
     long clickAge = -1;
