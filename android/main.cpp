@@ -118,6 +118,9 @@ int main(int argc, char* argv[])
             app.exit(ok ? 0 : 2);
         });
 
+#if defined(Q_OS_ANDROID)
+    QTimer::singleShot(0, &app, [] { QJniObject::callStaticMethod<void>("org/musicbrew/app/MainActivity", "nowRunning"); });
+#endif
     if (controller.updater->enabled() && !cli.isSet("quit-after")) controller.updater->check(true);
     return app.exec();
 }

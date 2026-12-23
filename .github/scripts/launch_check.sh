@@ -46,4 +46,34 @@ grep -q "MusicBrew: audio running" logcat.txt || { echo "::error::Android never 
 for want in "song opened" "song playing" "export done" "take done"; do
   grep -q "MusicBrew: $want" logcat.txt || { echo "::error::The song check did not get as far as: $want."; exit 1; }
 done
+# Android may remake an app's window while it is still starting, which once froze it for good. Changing the navigation bar
+# does that to every app: do it at several moments of the start, and once while MusicBrew is up. It must come up every time.
+bar=threebutton
+flip() {
+  if [ $bar = threebutton ]; then bar=gestural; else bar=threebutton; fi
+  adb shell cmd overlay enable-exclusive --category com.android.internal.systemui.navbar.$bar
+}
+up() {      # is there a MusicBrew process that has its sound and is still there?
+  n=0
+  while [ $n -lt 60 ]; do
+    p="$(adb shell pidof org.musicbrew.app | tr -d '\r')"
+    adb logcat -d > again.txt
+    [ -n "$p" ] && grep -E " $p .*MusicBrew: audio running" again.txt > /dev/null && return 0
+    sleep 3; n=$((n + 3))
+  done
+  return 1
+}
+for wait in 0.3 0.8 1.4 2.2; do
+  adb shell am force-stop org.musicbrew.app; adb logcat -c
+  adb shell am start -n org.musicbrew.app/org.qtproject.qt.android.bindings.QtActivity
+  sleep $wait; flip
+  if up; then echo "::notice::window remade after $wait s: came up ($(grep -c 'beginning again' again.txt) new starts)"
+  else cp again.txt logcat.txt; echo "::error::MusicBrew did not come up when its window was remade $wait s into the start."; exit 1; fi
+done
+adb logcat -c; flip; sleep 12
+p="$(adb shell pidof org.musicbrew.app | tr -d '\r')"
+[ -n "$p" ] || { adb logcat -d > logcat.txt; echo "::error::MusicBrew closed when its window was remade while it was running."; exit 1; }
+adb logcat -d > again.txt
+echo "::notice::window remade while running: still there ($(grep -c 'relaunch' again.txt) remade)"
+adb exec-out screencap -p > screen.png || true
 echo "MusicBrew is running (process $pid)."

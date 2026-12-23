@@ -21,19 +21,26 @@
         android:allowBackup="true"
         android:fullBackupOnly="false">
         <activity
-            android:name="org.qtproject.qt.android.bindings.QtActivity"
-            android:configChanges="orientation|uiMode|screenLayout|screenSize|smallestScreenSize|layoutDirection|locale|fontScale|keyboard|keyboardHidden|navigation|mcc|mnc|density"
+            android:name="org.musicbrew.app.MainActivity"
+            android:configChanges="orientation|uiMode|screenLayout|screenSize|smallestScreenSize|layoutDirection|locale|fontScale|keyboard|keyboardHidden|navigation|mcc|mnc|density|touchscreen|colorMode|fontWeightAdjustment|grammaticalGender"
             android:launchMode="singleTop"
             android:screenOrientation="sensorLandscape"
+            android:exported="false"
+            android:label="MusicBrew">
+            <meta-data android:name="android.app.lib_name" android:value="-- %%INSERT_APP_LIB_NAME%% --"/>
+            <meta-data android:name="android.app.arguments" android:value="-- %%INSERT_APP_ARGUMENTS%% --"/>
+        </activity>
+        <!-- The name the app was opened by up to 0.0.5, so its icon stays where it was put on the home screen. -->
+        <activity-alias
+            android:name="org.qtproject.qt.android.bindings.QtActivity"
+            android:targetActivity="org.musicbrew.app.MainActivity"
             android:exported="true"
             android:label="MusicBrew">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN"/>
                 <category android:name="android.intent.category.LAUNCHER"/>
             </intent-filter>
-            <meta-data android:name="android.app.lib_name" android:value="-- %%INSERT_APP_LIB_NAME%% --"/>
-            <meta-data android:name="android.app.arguments" android:value="-- %%INSERT_APP_ARGUMENTS%% --"/>
-        </activity>
+        </activity-alias>
         <receiver android:name="org.musicbrew.app.UpdateStatusReceiver" android:exported="false"/>
     </application>
 </manifest>
