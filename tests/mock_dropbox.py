@@ -74,6 +74,8 @@ class H(BaseHTTPRequestHandler):
             arg = json.loads(raw)
             if self.path == "/2/files/download":
                 if body: return self.reply(400, raw=b"download takes no body")
+                if os.path.exists(os.path.join(ROOT, ".drop-next")):       # the test asks for one connection to drop, as on shaky Wi-Fi
+                    os.remove(os.path.join(ROOT, ".drop-next")); self.close_connection = True; return
                 full = real(arg["path"])
                 return self.reply(200, raw=open(full, "rb").read()) if os.path.isfile(full) else self.fail("path/not_found/")
             def commit(c, data):
@@ -97,6 +99,8 @@ class H(BaseHTTPRequestHandler):
             if arg["path"] == "/": return self.reply(400, raw=b'root is "" not "/"')
             full = real(arg["path"])
             if not os.path.isdir(full): return self.fail("path/not_found/")
+            with open(os.path.join(ROOT, ".calls"), "a") as log:           # which folders were read, and how deep, for the test
+                log.write("%s %s\n" % ("recursive" if arg.get("recursive") else "flat", arg["path"] or "/"))
             found = []
             for d, dirs, files in os.walk(full):
                 found += [entry(os.path.join(d, x)) for x in dirs + files if not x.startswith(".")]

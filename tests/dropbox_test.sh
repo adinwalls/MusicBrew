@@ -61,6 +61,16 @@ check "a save on B adds its version on A and keeps the older ones" 'grep -q "\"v
 song A "Big" '{"big":1}'; head -c 140000000 /dev/zero > "$T/A/Big.musicbrew/Audio/long.wav"
 out=$(A sync); check "a 140 MB file goes up in pieces and arrives intact" 'cmp -s "$T/A/Big.musicbrew/Audio/long.wav" "$T/dropbox/Music/My Sóngs/Big.musicbrew/Audio/long.wav"'
 
+# A folder that holds much more than songs (even the whole Dropbox): only the song folders are read through.
+mkdir -p "$T/dropbox/Music/My Sóngs/Photos/2025"; for i in $(seq 1 30); do echo "$i" > "$T/dropbox/Music/My Sóngs/Photos/2025/p$i.jpg"; done
+: > "$T/dropbox/.calls"
+out=$(A sync); check "only song folders are read through, not everything else in the Dropbox folder" '[[ "$out" == *"In step"* ]] && grep -q "^flat /Music/My Sóngs$" "$T/dropbox/.calls" && ! grep -qi "photos" "$T/dropbox/.calls" && ! grep -q "^recursive /Music/My Sóngs$" "$T/dropbox/.calls"'
+
+# Shaky Wi-Fi: a download that is cut off is asked for again, and the song still arrives whole.
+song B "Dropped" '{"d":1}'; B sync > /dev/null
+touch "$T/dropbox/.drop-next"
+out=$(A fetch "Dropped"); check "a download cut off part of the way is asked for again and arrives whole" '[ ! -e "$T/dropbox/.drop-next" ] && cmp -s "$T/B/Dropped.musicbrew/Audio/take.wav" "$T/A/Dropped.musicbrew/Audio/take.wav" && cmp -s "$T/B/Dropped.musicbrew/project.json" "$T/A/Dropped.musicbrew/project.json"'
+
 kill $MOCK; sleep 0.3
 song A "Offline" '{"x":1}'
 out=$(A sync); check "with Dropbox unreachable it says so and leaves everything alone" '[[ "$out" == *PROBLEM*"Could not reach Dropbox"* ]] && [ -f "$T/A/Offline.musicbrew/project.json" ]'

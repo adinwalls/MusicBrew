@@ -21,6 +21,7 @@
 #include <QSaveFile>
 #include <QSettings>
 #include <QStandardPaths>
+#include <QTimer>
 #include <QUrl>
 #include <QUrlQuery>
 #include <map>
@@ -69,24 +70,51 @@ struct Dropbox::Client
 
     struct Answer { int status = 0; QByteArray body; QJsonObject json() const { return QJsonDocument::fromJson(body).object(); } bool ok() const { return status >= 200 && status < 300; } };
 
+    // Waits on this worker thread without blocking the interface.
+    static void pause(int ms) { QEventLoop loop; QTimer::singleShot(ms, &loop, &QEventLoop::quit); loop.exec(); }
+
+    // Whether a failed answer is worth asking again: the connection dropped or stalled, Dropbox is busy, or it asked us to slow down.
+    static bool worthRetrying(int status) { return status == 0 || status == 429 || status >= 500; }
+
+    // A request, asked again up to twice when the connection drops or Dropbox is briefly unavailable.
+    // A tablet on Wi-Fi loses a request now and then; one lost request should not stop a whole sync.
     Answer send(QNetworkRequest request, const QByteArray& body)
     {
-        request.setTransferTimeout(120000);
+        Answer a;
+        for (int attempt = 0; attempt < 3; ++attempt)
+        {
+            if (attempt > 0) pause(attempt * 3000);
+            a = sendOnce(request, body);
+            if (!worthRetrying(a.status)) break;
+        }
+        return a;
+    }
+
+    // `out` set: the answer's body is written to it as it arrives (a download) instead of being held in memory.
+    Answer sendOnce(QNetworkRequest request, const QByteArray& body, QIODevice* out = nullptr)
+    {
+        request.setTransferTimeout(120000);       // gives up only after two minutes with nothing arriving
         QNetworkReply* reply = net.post(request, body);
         QEventLoop loop;
         QObject::connect(reply, &QNetworkReply::finished, &loop, &QEventLoop::quit);
+        bool writeFailed = false;
+        if (out) QObject::connect(reply, &QNetworkReply::readyRead, &loop, [&] {
+            if (reply->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt() / 100 != 2) return;    // an error's text is read below
+            const QByteArray got = reply->readAll();
+            if (out->write(got) != got.size()) { writeFailed = true; reply->abort(); }
+        });
         loop.exec();
         Answer a;
         a.status = reply->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt();
-        a.body = reply->readAll();
-        if (a.status == 0) lastError = QStringLiteral("Could not reach Dropbox (%1).").arg(reply->errorString());
-        else if (!a.ok())
-        {
-            const QString summary = a.json().value("error_summary").toString(a.json().value("error_description").toString(QString::fromUtf8(a.body.left(200))));
-            lastError = a.status == 429 ? QStringLiteral("Dropbox asked us to slow down. Try again in a minute.")
-                      : summary.contains(QLatin1String("insufficient_space")) ? QStringLiteral("Your Dropbox is full.")
-                      : QStringLiteral("Dropbox said: %1").arg(summary);
-        }
+        const QByteArray rest = reply->readAll();
+        if (out && a.ok()) { if (out->write(rest) != rest.size()) writeFailed = true; }
+        else a.body = rest;
+        if (a.ok() && reply->error() != QNetworkReply::NoError) a.status = 0;    // cut off part of the way
+        if (writeFailed) { a.status = -1; lastError = QStringLiteral("The tablet could not save what Dropbox sent (is it full?)."); }
+        else if (a.status == 0) lastError = reply->error() == QNetworkReply::OperationCanceledError
+            ? QStringLiteral("Dropbox stopped answering for two minutes. Check the Wi-Fi and press Sync now.")
+            : QStringLiteral("Could not reach Dropbox (%1).").arg(reply->errorString());
+        else if (!a.ok()) explain(a);
         reply->deleteLater();
         return a;
     }
@@ -179,13 +207,54 @@ struct Dropbox::Client
         return content(QStringLiteral("/2/files/upload_session/finish"), QJsonObject { { "cursor", QJsonObject { { "session_id", session }, { "offset", (double) sent } } }, { "commit", commit } }, f.readAll()).ok();
     }
 
+    // Written to storage as it arrives, so a long recording never has to fit in memory, and swapped in only when complete.
     bool download(const QString& remotePath, const QString& localPath)
     {
-        const Answer a = content(QStringLiteral("/2/files/download"), QJsonObject { { "path", remotePath } }, QByteArray());
-        if (!a.ok()) return false;
         QDir().mkpath(QFileInfo(localPath).absolutePath());
-        QSaveFile out(localPath);                                 // written beside the file and swapped in only when complete
-        if (!out.open(QIODevice::WriteOnly) || out.write(a.body) != a.body.size() || !out.commit()) { lastError = QStringLiteral("Could not write %1.").arg(localPath); return false; }
+        for (int attempt = 0; attempt < 3; ++attempt)
+        {
+            if (attempt > 0) pause(attempt * 3000);
+            QSaveFile out(localPath);
+            if (!out.open(QIODevice::WriteOnly)) { lastError = QStringLiteral("Could not write %1.").arg(localPath); return false; }
+            const Answer a = withToken([&] {
+                out.seek(0); out.resize(0);
+                QNetworkRequest request(QUrl(contentBase() + QStringLiteral("/2/files/download")));
+                request.setRawHeader("Authorization", "Bearer " + access.toUtf8());
+                request.setRawHeader("Dropbox-API-Arg", headerJson(QJsonObject { { "path", remotePath } }));
+                request.setHeader(QNetworkRequest::ContentTypeHeader, QStringLiteral("application/octet-stream"));   // as for the other content calls
+                return sendOnce(request, QByteArray(), &out);
+            });
+            if (a.ok()) { if (out.commit()) return true; lastError = QStringLiteral("Could not write %1.").arg(localPath); return false; }
+            out.cancelWriting();
+            if (!worthRetrying(a.status)) { if (a.status > 0) explain(a); return false; }
+        }
+        return false;
+    }
+
+    // The message for a refused request, from Dropbox's own answer.
+    void explain(const Answer& a)
+    {
+        const QString summary = a.json().value("error_summary").toString(a.json().value("error_description").toString(QString::fromUtf8(a.body.left(200))));
+        lastError = a.status == 429 ? QStringLiteral("Dropbox asked us to slow down. Try again in a minute.")
+                  : summary.contains(QLatin1String("insufficient_space")) ? QStringLiteral("Your Dropbox is full.")
+                  : QStringLiteral("Dropbox said: %1").arg(summary);
+    }
+
+    // Every file of every song in a Dropbox folder, by lower-case path relative to it. Only the song folders
+    // (<name>.musicbrew) are looked inside, so a folder that holds much else, even the whole Dropbox, stays quick.
+    bool listSongs(const QString& folder, std::map<QString, RemoteFile>& files)
+    {
+        std::map<QString, RemoteFile> loose;
+        QStringList folders;
+        if (!list(folder, false, loose, &folders)) return false;
+        const QString base = folder == QLatin1String("/") ? QString() : folder;
+        for (const QString& name : folders)
+        {
+            if (!name.endsWith(QLatin1String(".musicbrew"), Qt::CaseInsensitive)) continue;
+            std::map<QString, RemoteFile> inside;
+            if (!list(base + QLatin1Char('/') + name, true, inside)) return false;
+            for (auto& [rel, f] : inside) files[name.toLower() + QLatin1Char('/') + rel] = f;
+        }
         return true;
     }
 };
@@ -428,7 +497,7 @@ void Dropbox::syncPass(Client& c)
     say(QStringLiteral("Checking Dropbox…"));
 
     std::map<QString, RemoteFile> remote;
-    if (!c.list(folder, true, remote)) { say(c.lastError.contains(QLatin1String("not_found")) ? QStringLiteral("The Dropbox folder “%1” is gone. Choose a folder again.").arg(folder) : c.lastError, true); return; }
+    if (!c.listSongs(folder, remote)) { say(c.lastError.contains(QLatin1String("not_found")) ? QStringLiteral("The Dropbox folder “%1” is gone. Choose a folder again.").arg(folder) : c.lastError, true); return; }
 
     QJsonObject state;
     { QFile f(stateFile()); if (f.open(QIODevice::ReadOnly)) state = QJsonDocument::fromJson(f.readAll()).object(); }
