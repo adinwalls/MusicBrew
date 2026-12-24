@@ -453,6 +453,7 @@ public:
     Q_INVOKABLE void pasteChords(double at);
     Q_INVOKABLE void openReadyMade(double at);                                     // at < 0: the first bar without a chord
     Q_INVOKABLE void pickReadyMade(int index);
+    Q_INVOKABLE void putChordsOnTrack(int style, bool replace);                    // as notes, on a new track or in place of the selected one's
     Q_INVOKABLE void hearChord(int root, int kind);
     Q_INVOKABLE void nextKey();                             // switches to the next key the song might be
     QString songKey() const;

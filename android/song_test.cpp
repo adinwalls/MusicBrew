@@ -160,6 +160,18 @@ int main(int argc, char** argv)
         QElapsedTimer t; t.start(); while (t.elapsed() < 1500) QCoreApplication::processEvents(QEventLoop::AllEvents, 10);
         c.hearChord(7, 2); const bool wrote = c.exportNow(place.filePath("silent.wav"));
         check(!wrote && c.message().contains("silent"), "a chord being heard is not in an export: " + c.message());
+        {   // The row as notes on a track.
+            auto clips = [&](int track) { QStringList l; for (const auto& v : c.lane(track).toList()) { const auto m = v.toMap(); l << QStringLiteral("%1+%2").arg(m["startBeat"].toDouble()).arg(m["lengthBeats"].toDouble()); } return l.join(' '); };
+            const int had = c.tracks().size(); const auto count = [&](int track) { int n = 0; for (const auto& v : c.lane(track).toList()) n += v.toMap()["notes"].toList().size() / 5; return n; };
+            c.putChordsOnTrack(0, false); const int t = c.selectedTrack();
+            check(c.tracks().size() == had + 1 && t == had && clips(t) == "4+2 10+8 22+2", "the chords go on a new track, a clip for each stretch without a gap: " + clips(t));
+            const int longs = count(t); c.putChordsOnTrack(1, true); const int beats = count(t); c.putChordsOnTrack(2, true); const int singles = count(t);
+            check(c.tracks().size() == had + 1 && longs > 0 && beats > longs && singles > 0, QStringLiteral("or in place of the selected track's notes (%1, %2, %3 notes)").arg(longs).arg(beats).arg(singles));
+            c.undoTake(); check(count(t) == beats, "undo brings back what was there"); c.undoTake(); c.undoTake();
+            check(c.tracks().size() == had, "and takes the new track away again");
+            c.putChordsOnTrack(3, false); check(c.instrumentSound() == "bass", "bass notes go on a Bass: " + c.message()); c.undoTake();
+            is(kept, "the row itself stays as it was");
+        }
         // Files from elsewhere may say anything.
         QJsonObject odd = read(project("Chords only")); odd["chords"] = QJsonArray { QJsonObject { { "beat", -4 }, { "kind", "maj" } }, QJsonObject { { "beat", 0 }, { "length", 1e9 }, { "kind", "maj" } }, QJsonObject { { "beat", 0 }, { "kind", "13b9" } }, 7, QJsonObject { { "beat", 8 }, { "length", 4 }, { "root", -3 }, { "kind", "m7" } } };
         write(project("Odd chords"), QJsonDocument(odd).toJson()); c.saveSong("Chords only"); c.openSong(songs + "/Odd chords.musicbrew"); c.finishLoading();

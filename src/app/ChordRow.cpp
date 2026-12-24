@@ -152,6 +152,56 @@ void AppController::pickReadyMade(int index)
     playQueuedChord();
 }
 
+// ---- as notes ----
+
+// A new track, or the selected instrument track with these notes in place of its own. A clip for each stretch without
+// a gap, cut where a section starts, so a verse can be moved or copied by itself.
+void AppController::putChordsOnTrack(int style, bool replace)
+{
+    if (taking || exporting) return;
+    if (session.chords.empty()) { say(QStringLiteral("Choose some chords first: tap a + in the chord row.")); return; }
+    musicbrew::Track* onto = replace ? instrumentTrack() : nullptr;
+    if (replace && !onto) return;
+    if (!replace && session.tracks.size() >= 32) { say(QStringLiteral("A song holds 32 tracks at most. Select an instrument track to put the chords on.")); return; }
+    if (replace) remember();
+    else
+    {
+        const size_t before = session.tracks.size();
+        addInstrument(style == musicbrew::kBassNotes ? QStringLiteral("bass") : QStringLiteral("piano"));       // remembers the song for Undo
+        if (session.tracks.size() == before) return;
+        onto = &session.tracks.back();
+    }
+    std::vector<double> cuts;
+    for (size_t i = 0; i < session.chords.size(); ++i) if (i == 0 || session.chords[i].beat > session.chords[i - 1].end() + 1e-6) cuts.push_back(session.chords[i].beat);
+    for (const auto& s : session.sections) if (s.startBar > 0) cuts.push_back(4.0 * s.startBar);
+    cuts.push_back(session.chords.back().end());
+    std::sort(cuts.begin(), cuts.end());
+    onto->noteRegions.clear();
+    if (style != musicbrew::kLong) onto->arp.pattern = musicbrew::Arp::Off;       // these have their own rhythm
+    std::vector<musicbrew::NoteRegion> clips;
+    musicbrew::Chords whole;                                                      // the chords, cut where the clips are, so no note runs out of one
+    for (size_t i = 0; i + 1 < cuts.size(); ++i)
+    {
+        const auto part = musicbrew::cutOut(session.chords, cuts[i], cuts[i + 1]);
+        if (part.empty()) continue;
+        for (Chord c : part) { c.beat += cuts[i]; whole.push_back(c); }
+        musicbrew::NoteRegion r;
+        r.name = onto->name; r.startBeat = session.gridOffset + cuts[i]; r.lengthBeats = part.back().end();
+        clips.push_back(std::move(r));
+    }
+    size_t at = 0;
+    for (const auto& n : musicbrew::chordsAsNotes(whole, style))
+    {
+        while (at + 1 < clips.size() && session.gridOffset + n.beat >= clips[at + 1].startBeat - 1e-6) ++at;
+        clips[at].notes.push_back({ session.gridOffset + n.beat - clips[at].startBeat, n.length, n.pitch, n.velocity });
+    }
+    onto->noteRegions = std::move(clips);
+    const QString name = QString::fromStdString(onto->name);
+    sessionChanged();
+    emit effectChanged();
+    say(QStringLiteral("The chords are on “%1”. Click its name below for another sound, or double-click a clip to change the notes.").arg(name));
+}
+
 // ---- hearing a chord ----
 
 // The piano is read in the background the first time the row is shown, so the first tap does not hold the screen up.

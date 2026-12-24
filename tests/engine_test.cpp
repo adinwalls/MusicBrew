@@ -1541,6 +1541,21 @@ int main()
             fine = fine && at == 4.0 * (double) p.bars.size();
         }
         check(fine, "every ready-made progression fits every key, bar by bar");
+        bool right = true; int most = 0;
+        for (const auto& p : progressions()) for (int k = 0; k < 24; ++k) for (int style = 0; style < kChordStyles; ++style)
+        {
+            const Chords line = inKey(p, { k / 2, k % 2 == 1 });
+            const auto notes = chordsAsNotes(line, style);
+            for (const auto& c : line)
+            {
+                std::set<int> got, want; for (int i = 0; i < chordKind(c.kind).count; ++i) want.insert((c.root + chordKind(c.kind).steps[(size_t) i]) % 12);
+                for (const auto& n : notes) if (n.beat >= c.beat - 1e-6 && n.beat < c.end() - 1e-6) { got.insert(n.pitch % 12); right = right && want.count(n.pitch % 12) && n.beat + n.length <= c.end() && n.pitch >= 28 && n.pitch <= 84; }
+                right = right && (style == kBassNotes ? got == std::set<int> { c.root } : got == want);
+            }
+            std::vector<int> hand; for (const auto& c : line) { const auto v = nearVoicing(c, hand); if (!hand.empty()) most = std::max(most, std::abs(v.front() - hand.front())); hand = v; }
+        }
+        std::printf("      the hand moves at most %d semitones\n", most);
+        check(right && most <= 9, "as notes, every chord has its own notes and no others, and none runs into the next");
         const double sr = 48000.0; Engine e; e.prepare(sr); Session s; s.chordVoice = Instrument::makePad(); s.chordKeys = std::make_shared<InstrumentShared>();
         e.setMetronome(false); e.publish(s.makeSnapshot(sr));
         auto loud = [&](int blocks) { float l[512], r[512], pk = 0.0f; for (int i = 0; i < blocks; ++i) { e.process(l, r, 512); for (float v : l) pk = std::max(pk, std::fabs(v)); } return pk; };

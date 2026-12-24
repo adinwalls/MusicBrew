@@ -48,7 +48,7 @@ Window {
     Connections { target: App; function onTick() { if (App.playing) win.showPlayhead() } }
     readonly property int barStep: Math.max(1, Math.pow(2, Math.ceil(Math.log(30 / barWidth) / Math.LN2)))   // number every bar, or every 2nd, 4th, 8th…
     property bool mixer: false            // the console instead of the timeline
-    function show(what) { if (what === "songs") songMenu.open(); else if (what === "settings") settingsMenu.open(); else if (what === "about") aboutScreen.open(); else if (what === "chord") openChord(20, 4, 0); else if (what === "chords") openChord(0, 4, 16); else if (what === "ready") { App.openReadyMade(-1); readyOpen = true } else drumList = what }      // for screenshots
+    function show(what) { if (what === "songs") songMenu.open(); else if (what === "settings") settingsMenu.open(); else if (what === "about") aboutScreen.open(); else if (what === "chord") openChord(20, 4, 0); else if (what === "chords") openChord(0, 4, 16); else if (what === "put") putOpen = true; else if (what === "ready") { App.openReadyMade(-1); readyOpen = true } else drumList = what }      // for screenshots
     property bool playOpen: false         // tablet: the instrument to play lies over the song
 
     // The transport keys rest while the song menu is open, so they can be typed into the name.
@@ -152,12 +152,14 @@ Window {
     // The window of one chord, or of a stretch of the row, and the ready-made ones.
     property bool chordOpen: false
     property bool readyOpen: false
+    property bool putOpen: false
     function openChord(beat, length, to) {
+        putOpen = false; readyOpen = false;
         chordMenu.beat = beat; chordMenu.length = length; chordMenu.markTo = to; chordOpen = true;
         const x = beat / 4 * barWidth + gridX;       // bring it into view when "Next" has gone past the edge
         if (zoom > 1 && (x < lanes.contentX || x + barWidth > lanes.contentX + lanes.width)) lanes.contentX = Math.max(0, Math.min(Math.max(0, lanes.contentWidth - lanes.width), x - 60));
     }
-    function toggleChords() { chordOpen = false; readyOpen = false; App.chordsShown = !App.chordsShown }
+    function toggleChords() { chordOpen = false; readyOpen = false; putOpen = false; App.chordsShown = !App.chordsShown }
     ChordMenu {
         id: chordMenu
         x: 0; y: 0; width: win.width; height: parent.height - status.height
@@ -177,6 +179,15 @@ Window {
         onPicked: (i) => App.pickReadyMade(i)
     }
     Shortcut { sequence: "Escape"; enabled: chordMenu.shown; onActivated: win.chordOpen = false }
+    ChordPut {
+        id: chordPut
+        x: 0; y: 0; width: win.width; height: parent.height - status.height
+        shown: win.putOpen && App.chordsShown && !win.mixer && !win.playOpen
+        below: timeline.y + 30 + win.chordH + 6
+        onClosed: win.putOpen = false
+        onPut: (replace) => { win.putOpen = false; win.rollTrack = -1; win.rollClip = -1; win.selRegionIndex = -1; App.putChordsOnTrack(style, replace) }
+    }
+    Shortcut { sequence: "Escape"; enabled: chordPut.shown; onActivated: win.putOpen = false }
     Shortcut { sequence: "Escape"; enabled: readyPicker.shown; onActivated: win.readyOpen = false }
     property bool arpOpen: false       // the arpeggiator, above the keyboard
     ArpMenu {
@@ -377,14 +388,23 @@ Window {
             }
             Rectangle {      // beside the chord row
                 y: 30; width: parent.width; height: win.chordH; visible: App.chordsShown; z: 1; color: Theme.header
-                Text { x: 12; anchors.verticalCenter: parent.verticalCenter; text: "Chords"; color: Theme.text; font.family: Theme.uiFont; font.pixelSize: 13; font.bold: true }
+                Text { x: 10; anchors.verticalCenter: parent.verticalCenter; text: "Chords"; color: Theme.text; font.family: Theme.uiFont; font.pixelSize: 12; font.bold: true }
                 Rectangle {
-                    anchors { right: parent.right; rightMargin: 10; verticalCenter: parent.verticalCenter }
-                    height: parent.height - 9; width: readyText.width + 18; radius: 5; color: "transparent"; border.width: 1; border.color: Theme.border
+                    id: putButton
+                    anchors { right: parent.right; rightMargin: 7; verticalCenter: parent.verticalCenter }
+                    height: parent.height - 9; width: putText.width + 14; radius: 5; color: "transparent"; border.width: 1; border.color: Theme.border; opacity: App.chords.length > 0 ? 1 : 0.5
+                    Accessible.role: Accessible.Button; Accessible.name: "Put the chords on a track"
+                    Text { id: putText; anchors.centerIn: parent; text: "Put on a track"; color: Theme.text; font.family: Theme.uiFont; font.pixelSize: 11; font.bold: true }
+                    HoverHandler { cursorShape: Qt.PointingHandCursor }
+                    TapHandler { onTapped: { win.chordOpen = false; win.readyOpen = false; if (App.chords.length > 0) win.putOpen = !win.putOpen; else App.putChordsOnTrack(0, false) } }
+                }
+                Rectangle {
+                    anchors { right: putButton.left; rightMargin: 5; verticalCenter: parent.verticalCenter }
+                    height: parent.height - 9; width: readyText.width + 14; radius: 5; color: "transparent"; border.width: 1; border.color: Theme.border
                     Accessible.role: Accessible.Button; Accessible.name: "Ready-made chords"
                     Text { id: readyText; anchors.centerIn: parent; text: "Ready-made…"; color: Theme.text; font.family: Theme.uiFont; font.pixelSize: 11; font.bold: true }
                     HoverHandler { cursorShape: Qt.PointingHandCursor }
-                    TapHandler { margin: 4; onTapped: { win.chordOpen = false; App.openReadyMade(-1); win.readyOpen = true } }
+                    TapHandler { onTapped: { win.chordOpen = false; win.putOpen = false; App.openReadyMade(-1); win.readyOpen = true } }
                 }
                 Rectangle { anchors.bottom: parent.bottom; width: parent.width; height: 1; color: Theme.border }
             }

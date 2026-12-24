@@ -128,6 +128,61 @@ inline SongKey keyOfChords(const Chords& c)
     return best;
 }
 
+// ---- the row as notes ----
+
+enum ChordStyle : int { kLong, kOnBeats, kOneByOne, kBassNotes, kChordStyles };
+struct ChordNote { double beat = 0.0, length = 1.0; int pitch = 60; float velocity = 0.7f; };
+
+// The right hand: the notes of the chord around middle C, in the order nearest to the ones before, so the hand moves little.
+inline std::vector<int> nearVoicing(const Chord& c, const std::vector<int>& before)
+{
+    const auto& k = chordKind(c.kind);
+    std::vector<int> best; double least = 1e9;
+    for (int low = 52; low < 64; ++low)
+    {
+        std::vector<int> v;
+        for (int i = 0; i < k.count; ++i) v.push_back(low + (((c.root + k.steps[(size_t) i] - low) % 12) + 12) % 12);
+        std::sort(v.begin(), v.end());
+        double middle = 0.0, cost = 0.0;
+        for (int n : v) middle += n / (double) v.size();
+        for (int n : v) { double d = before.empty() ? 0.0 : 99.0; for (int b : before) d = std::min(d, (double) std::abs(n - b)); cost += d; }
+        cost += 0.4 * std::fabs(middle - 62.0);           // and does not wander off
+        if (v.front() != low) continue;
+        if (cost < least - 1e-9) { least = cost; best = v; }
+    }
+    return best;
+}
+
+// Beats are counted like the row's own.
+inline std::vector<ChordNote> chordsAsNotes(const Chords& chords, int style)
+{
+    std::vector<ChordNote> out;
+    std::vector<int> hand;
+    for (const auto& c : chords)
+    {
+        hand = nearVoicing(c, hand);
+        const int bass = 28 + (c.root + 8) % 12, low = bass + 12;           // from the bass guitar's low E, and an octave above
+        auto steps = [&](double every, auto&& play) { int i = 0; for (double b = 0.0; b < c.length - 1e-6; b += every) play(i++, c.beat + b, std::min(every, c.length - b)); };
+        auto strong = [](double beat) { const double in = std::fmod(beat + 1e-6, 4.0); return in < 0.01 ? 0.78f : std::fabs(in - 2.0) < 0.01 ? 0.7f : 0.62f; };
+        if (style == kOnBeats)
+            steps(1.0, [&](int i, double at, double len) { if (i == 0) out.push_back({ at, c.length * 0.97, low, 0.72f }); for (int n : hand) out.push_back({ at, len * 0.9, n, strong(at) }); });
+        else if (style == kOneByOne)
+        {
+            std::vector<int> run = hand; run.push_back(hand.front() + 12);
+            const int up = (int) run.size() - 1;
+            steps(0.5, [&](int i, double at, double len) { const int p = i % (2 * up); out.push_back({ at, len * 0.95, run[(size_t) (p <= up ? p : 2 * up - p)], strong(at) }); });
+        }
+        else if (style == kBassNotes)
+            steps(2.0, [&](int, double at, double len) { out.push_back({ at, len * 0.92, bass, strong(at) + 0.05f }); });
+        else
+        {
+            out.push_back({ c.beat, c.length * 0.98, low, 0.7f });
+            for (int n : hand) out.push_back({ c.beat, c.length * 0.98, n, 0.66f });
+        }
+    }
+    return out;
+}
+
 struct Progression { bool minor; const char* mood; std::vector<std::pair<int, int>> bars; };      // (semitones above the key note, kind), one a bar
 inline const std::vector<Progression>& progressions()
 {
