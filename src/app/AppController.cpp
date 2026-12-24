@@ -306,23 +306,6 @@ void AppController::record()
         + (hearsItself() ? QStringLiteral(" With headphones the song would stay out of the recording.") : QString()));
 }
 
-void AppController::recordInstrument(const QString& sound, int pattern, int speed, int octaves)
-{
-    if (taking) { record(); return; }
-    if (exporting || loading) return;
-    const auto* t = instrumentTrack();
-    const bool same = t && !t->player && t->keptInstrument.empty() && instrumentSound() == sound
-                      && (t->noteRegions.empty() || (t->arp.pattern == pattern && (pattern == 0 || (t->arp.speed == speed && t->arp.octaves == octaves))));
-    if (!same)
-    {
-        const size_t before = session.tracks.size();
-        addInstrument(sound);
-        if (session.tracks.size() == before) { if (before >= 32) say(QStringLiteral("A song has room for 32 tracks, and this one is full.")); return; }
-    }
-    setArp(pattern, speed, octaves);
-    record();
-}
-
 void AppController::allowMicrophone()
 {
 #if defined(MB_TABLET)
@@ -4420,6 +4403,17 @@ void AppController::renameForSound(musicbrew::Track& t, const std::string& to)
     for (auto& r : t.noteRegions) if (follows(r.name)) r.name = to;
 }
 
+// A sound read by the instrument to play, so that a track can have it at once.
+void AppController::keepSound(const QString& id, std::shared_ptr<const musicbrew::Instrument> sound) { instruments.try_emplace(id, std::move(sound)); }
+
+// One of several tried in a row on the same track: a single Undo brings back the one there was.
+void AppController::trySound(const QString& id)
+{
+    trying = true;
+    chooseSound(id);
+    trying = false;
+}
+
 void AppController::chooseSound(const QString& id)
 {
     auto* t = instrumentTrack();
@@ -4427,7 +4421,8 @@ void AppController::chooseSound(const QString& id)
     if (!t || !what || taking || exporting || id == instrumentSound()) return;
     auto sound = instrumentFor(id);
     if (!sound) return;
-    remember();
+    const QString tag = trying ? QStringLiteral("sound %1").arg(selected) : QString();
+    if (!trying || lastUndoTag != tag) remember(tag);
     renameForSound(*t, what->name.toStdString());
     const auto was = t->instrument;
     t->instrument = sound; t->instrumentId = id.toStdString();
@@ -4436,6 +4431,9 @@ void AppController::chooseSound(const QString& id)
     t->player.reset();               // a plugin that played it is let go (Undo brings it back); its window closes by itself
     if (sheet.value("mode").toString() == QLatin1String("knobs") && sheet.value("target").toInt() == 2) sheet.clear();
     sessionChanged();
+#if defined(MB_TABLET)
+    std::erase_if(instruments, [&](const auto& it) { return it.second.use_count() == 1 && it.first != id; });      // there is less memory here
+#endif
 }
 
 QString AppController::instrumentPlugin() const

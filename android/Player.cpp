@@ -91,8 +91,10 @@ void Player::chooseSound(const QString& id)
             waiting = false; wrong = error;
             // .github/scripts/launch_check.sh looks for these lines on a simulated tablet.
             if (*patch) qInfo("MusicBrew: sound ready: %s", qPrintable(chosen)); else qWarning("MusicBrew: sound failed: %s", qPrintable(error));
+            const auto made = *patch ? (*patch)->instrument : nullptr;
             if (*patch) adopt(std::move(*patch));
             emit soundChanged();
+            if (made) { emit loaded(chosen, made); emit ready(chosen); }
         }, Qt::QueuedConnection);
     });
 }

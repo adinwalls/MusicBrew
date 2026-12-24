@@ -76,14 +76,14 @@ int main(int argc, char** argv)
     a.awake(true); run(0.3);
 
     // The instrument's notes.
-    a.setTempo(120); a.rewind(); a.recordInstrument("felt", 1, 2, 2);
+    a.setTempo(120); a.rewind(); a.addInstrument("felt"); a.setArp(1, 2, 2); a.record();
     check(a.takingNotes() && a.tracks().size() == 4, "playing the instrument records onto a track of its own: " + a.message());
-    run(2.6); a.playNote(60, 0.8); run(0.4); a.playNote(60, 0.0); a.playNote(64, 0.6); run(0.5); a.recordInstrument("felt", 1, 2, 2); run(0.2);
+    run(2.6); a.playNote(60, 0.8); run(0.4); a.playNote(60, 0.0); a.playNote(64, 0.6); run(0.5); a.record(); run(0.2);
     QJsonObject t = song()["tracks"][3].toObject();
     const QJsonArray notes = t.value("instrument")["clips"][0]["notes"].toArray();
     check(!a.takingNotes() && notes.size() == 2 && notes[0][2] == 60 && notes[1][2] == 64, "both notes are there: " + a.message());
     check(t.value("instrument")["sound"] == "felt" && t.value("instrument")["arp"]["octaves"] == 2, "with the sound and the arpeggiator they were played with");
-    a.seek(8.0); a.recordInstrument("felt", 1, 2, 2); run(2.4); a.playNote(67, 0.8); run(0.3); a.record(); run(0.2);
+    a.seek(8.0); a.record(); run(2.4); a.playNote(67, 0.8); run(0.3); a.record(); run(0.2);
     check(a.tracks().size() == 4 && song()["tracks"][3]["instrument"]["clips"].toArray().size() == 2, "again with the same sound: the same track");
 
     // A tablet whose sound arrives later than it says, and the button that finds out.

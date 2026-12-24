@@ -151,6 +151,12 @@ int main(int argc, char** argv)
         c.openReadyMade(64); c.pickReadyMade(3); const QString one = line(); c.pickReadyMade(5);
         check(ok && one.startsWith(kept) && one != line() && line().startsWith(kept), QStringLiteral("ready-made ones are tried one after another, each in place of the last: ") + ready[3].toMap()["name"].toString() + " (" + ready[3].toMap()["about"].toString() + ")");
         c.undoTake(); is(kept, "one undo takes them away again");
+        {
+            AppController k(false); auto fit = [&] { QStringList l; for (const auto& v : k.fittingChords()) l << v.toMap()["name"].toString(); return l.join(' '); };
+            k.setChord(0, 4, 11, 0); k.setChord(4, 4, 6, 0); k.setChord(8, 4, 11, 0); const QString b = fit(); k.newSong();
+            k.setChord(0, 4, 3, 0); k.setChord(4, 4, 10, 0); k.setChord(8, 4, 3, 0);
+            check(b == "B C♯m D♯m E F♯ G♯m F♯7" && fit() == "E♭ Fm Gm A♭ B♭ Cm B♭7", "chords are spelt as their key is written: " + b + ", " + fit());
+        }
         c.setTempo(90); c.saveSong("Chords only"); const bool saved = !c.modified();
         c.newSong(); check(saved && !c.chordsShown() && c.chords().isEmpty(), "a new song starts without them");
         c.openSong(songs + "/Chords only.musicbrew"); c.finishLoading();
@@ -177,6 +183,21 @@ int main(int argc, char** argv)
         write(project("Odd chords"), QJsonDocument(odd).toJson()); c.saveSong("Chords only"); c.openSong(songs + "/Odd chords.musicbrew"); c.finishLoading();
         is("Am7@8+4", "chords that make no sense in a file are left out");
         c.newSong(); c.deleteSong(songs + "/Chords only.musicbrew"); c.deleteSong(songs + "/Odd chords.musicbrew");
+    }
+
+    {   // Sounds tried one after another on the big keyboard.
+        AppController c(false);
+        c.addInstrument("piano"); const int t = c.selectedTrack();
+        std::string why; int read = 0;
+        for (const char* id : { "felt", "vibraphone", "chapel-organ" })
+        {
+            Shelf::bringSound(id); auto made = musicbrew::Instrument::load(Shelf::path(QStringLiteral("instruments/") + id).toStdString(), 48000, why);
+            read += made != nullptr; c.keepSound(id, made); c.trySound(id);
+            if (c.instrumentSound() != id) read = -9;
+        }
+        check(read == 3 && c.tracks()[t].toMap()["name"].toString() != "Piano", "the track takes each sound that is tried: " + c.tracks()[t].toMap()["name"].toString());
+        c.undoTake(); check(c.instrumentSound() == "piano" && c.tracks().size() == t + 1, "one undo brings back the one it had");
+        c.undoTake(); check(c.tracks().size() == t, "and the next takes the track away");
     }
 
     // Android closes the app while it is out of sight.

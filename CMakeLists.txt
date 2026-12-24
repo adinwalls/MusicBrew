@@ -64,7 +64,7 @@ foreach(f ${MB_QML})
 endforeach()
 set_source_files_properties(src/ui/Theme.qml src/ui/Song.qml PROPERTIES QT_QML_SINGLETON_TYPE TRUE)
 
-set(MB_FONTS RedHatDisplay-Regular.ttf RedHatDisplay-Bold.ttf ShareTechMono-Regular.ttf)
+set(MB_FONTS RedHatDisplay-Regular.ttf RedHatDisplay-Bold.ttf ShareTechMono-Regular.ttf MusicBrewSymbols.ttf)
 set(MB_FONT_FILES "")
 foreach(f ${MB_FONTS})
     set_source_files_properties(resources/fonts/${f} PROPERTIES QT_RESOURCE_ALIAS fonts/${f})

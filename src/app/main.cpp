@@ -1,5 +1,6 @@
 // MusicBrew - application entry point.
 //   musicbrew [audio files...] [--demo] [--demo-stems] [--no-audio] [--theme dark|light] [--touch] [--play] [--screenshot file.png] [--quit-after ms]
+#include "Fonts.hpp"
 #include "AppController.hpp"
 #include "Updater.hpp"
 #include <QProcess>
@@ -43,8 +44,7 @@ int main(int argc, char** argv)
     cli.addPositionalArgument("files", "A song (a .musicbrew folder) to open, or audio files to add as tracks.", "[files...]");
     cli.process(app);
 
-    for (const char* f : { "RedHatDisplay-Regular.ttf", "RedHatDisplay-Bold.ttf", "ShareTechMono-Regular.ttf" })
-        QFontDatabase::addApplicationFont(QStringLiteral(":/MusicBrew/fonts/") + QLatin1String(f));
+    loadFonts();
 
     AppController controller(!cli.isSet("no-audio"));
     if (cli.isSet("theme")) controller.setDark(cli.value("theme") != "light");

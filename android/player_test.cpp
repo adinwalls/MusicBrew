@@ -47,6 +47,14 @@ int main(int argc, char** argv)
         std::printf("      %-14s loads in %4.0f ms, loudness %.3f, peak %.2f, %.1f%% of the time\n", qPrintable(id), last, h.rms, h.peak, 100 * cost);
         check(p.problem().isEmpty() && h.rms > 0.03 && h.peak < 1.0 && after.rms < 0.01, id + " plays, does not clip, and falls silent");
     }
+    {   // The song takes over a sound that was read here, and plays what cannot be made here.
+        QString given, ready; int keys = 0; auto a = QObject::connect(&p, &Player::loaded, [&](const QString& id, std::shared_ptr<const musicbrew::Instrument> s) { if (s && ready.isEmpty()) given = id; });
+        auto b = QObject::connect(&p, &Player::ready, [&](const QString& id) { ready = id; }); auto k = QObject::connect(&p, &Player::key, [&](int, int) { ++keys; });
+        p.chooseSound("vibraphone"); loaded(); check(given == "vibraphone" && ready == "vibraphone", "a sound that has been read is handed to the song");
+        check(p.has("vibraphone") && !p.has("pad") && !p.has(""), "it knows which sounds it can make");
+        p.setToSong(true); p.press(60, 0.8); p.release(60); p.setToSong(false); check(keys == 2 && listen(0.3).rms < 0.01, "or the keys go to the song, and are silent here");
+        QObject::disconnect(a); QObject::disconnect(b); QObject::disconnect(k);
+    }
     p.chooseSound("string-cloud"); loaded(); listen(0.3);
     p.press(60, 0.7); p.press(67, 0.7); listen(1.5); const Heard steady = listen(0.5);
     p.chooseSound("strings"); loaded(); const Heard change = listen(0.05);

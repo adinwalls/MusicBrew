@@ -10,6 +10,7 @@ Rectangle {
     color: Theme.header
     signal drawAsked()          // open the piano roll
     signal arpAsked()           // open the arpeggiator
+    signal playAsked()          // tablet: open the big keyboard
     signal soundsAsked()        // open the list of sounds
     readonly property var sound: { var all = App.instrumentSounds; for (var i = 0; i < all.length; ++i) if (all[i].id === App.instrumentSound) return all[i]; return null }
     property int shift: 0                                     // octaves up or down from where the instrument sits
@@ -30,6 +31,7 @@ Rectangle {
                 Accessible.name: root.sound ? "Sound: " + root.sound.name + ". Choose another" : "Choose one of MusicBrew's own sounds"
                 onClicked: root.soundsAsked()
             }
+            PillButton { visible: App.tablet; anchors.verticalCenter: parent.verticalCenter; text: "Play instrument"; onClicked: root.playAsked() }
             // An instrument plugin plays the track: its name opens its window (or its knobs); Change picks another.
             readonly property string plugin: App.instrumentPlugin
             PillButton {

@@ -4,18 +4,23 @@
 
 using musicbrew::Chord;
 
-static QString named(int root, int kind)
+// Chords are spelt the way their key is written: G♯m in B major, A♭ in E♭ major.
+static QString named(int root, int kind, musicbrew::SongKey key)
 {
-    QString n = QString::fromStdString(musicbrew::chordName(root, kind));
-    if (n.size() > 1 && n[1] == QLatin1Char('#')) n[1] = QChar(0x266F);
-    if (n.size() > 1 && n[1] == QLatin1Char('b')) n[1] = QChar(0x266D);
-    return n;
+    static const char* const plain[12] = { "C", "C♯", "D", "E♭", "E", "F", "F♯", "G", "A♭", "A", "B♭", "B" };
+    static const char* const sharp[12] = { "C", "C♯", "D", "D♯", "E", "F", "F♯", "G", "G♯", "A", "A♯", "B" };
+    static const char* const flat[12] = { "C", "D♭", "D", "E♭", "E", "F", "G♭", "G", "A♭", "A", "B♭", "B" };
+    const int home = key.minor ? (key.root + 3) % 12 : key.root;                       // the major key with the same notes
+    const bool sharps = home == 7 || home == 2 || home == 9 || home == 4 || home == 11 || home == 6;
+    return QString::fromUtf8((home == 0 ? plain : sharps ? sharp : flat)[((root % 12) + 12) % 12]) + QString::fromUtf8(musicbrew::chordKind(kind).suffix);
 }
+static QString namedKey(musicbrew::SongKey k) { return named(k.root, 0, k) + (k.minor ? QStringLiteral(" minor") : QStringLiteral(" major")); }
 
 QVariantList AppController::chords() const
 {
     QVariantList out;
-    for (const auto& c : session.chords) out << QVariantMap { { "beat", c.beat }, { "length", c.length }, { "root", c.root }, { "kind", c.kind }, { "name", named(c.root, c.kind) } };
+    const auto key = chordKey();
+    for (const auto& c : session.chords) out << QVariantMap { { "beat", c.beat }, { "length", c.length }, { "root", c.root }, { "kind", c.kind }, { "name", named(c.root, c.kind, key) } };
     return out;
 }
 
@@ -24,16 +29,17 @@ musicbrew::SongKey AppController::chordKey() const
     return session.keyRoot >= 0 ? musicbrew::SongKey { session.keyRoot, session.keyMinor } : musicbrew::keyOfChords(session.chords);
 }
 
-QString AppController::chordKeyName() const { const auto k = chordKey(); return named(k.root, 0) + (k.minor ? QStringLiteral(" minor") : QStringLiteral(" major")); }
+QString AppController::chordKeyName() const { return namedKey(chordKey()); }
 
 QVariantList AppController::fittingChords() const
 {
     QVariantList out;
-    for (const auto& [root, kind] : musicbrew::chordsOfKey(chordKey())) out << QVariantMap { { "root", root }, { "kind", kind }, { "name", named(root, kind) } };
+    const auto key = chordKey();
+    for (const auto& [root, kind] : musicbrew::chordsOfKey(key)) out << QVariantMap { { "root", root }, { "kind", kind }, { "name", named(root, kind, key) } };
     return out;
 }
 
-QStringList AppController::chordRoots() const { QStringList out; for (int r = 0; r < 12; ++r) out << named(r, 0); return out; }
+QStringList AppController::chordRoots() const { QStringList out; const auto key = chordKey(); for (int r = 0; r < 12; ++r) out << named(r, 0, key); return out; }
 QStringList AppController::chordKinds() const { QStringList out; for (int k = 0; k < musicbrew::kChordKinds; ++k) out << QString::fromUtf8(musicbrew::chordKind(k).label); return out; }
 
 void AppController::setChordsShown(bool on)
@@ -128,13 +134,13 @@ QVariantList AppController::readyMade() const
     {
         const auto& p = musicbrew::progressions()[(size_t) i];
         QStringList names;
-        for (const auto& c : musicbrew::inKey(p, readyKey)) for (double b = 0.0; b < c.length - 1e-6; b += 4.0) names << named(c.root, c.kind);
+        for (const auto& c : musicbrew::inKey(p, readyKey)) for (double b = 0.0; b < c.length - 1e-6; b += 4.0) names << named(c.root, c.kind, readyKey);
         out << QVariantMap { { "name", names.join(QStringLiteral("   ")) }, { "about", QString::fromUtf8(p.mood) } };
     }
     return out;
 }
 
-QString AppController::readyMadeTitle() const { return QStringLiteral("%1, from bar %2").arg(named(readyKey.root, 0) + (readyKey.minor ? QStringLiteral(" minor") : QStringLiteral(" major"))).arg((int) std::floor(readyAt / 4.0 + 1e-6) + 1); }
+QString AppController::readyMadeTitle() const { return QStringLiteral("%1, from bar %2").arg(namedKey(readyKey)).arg((int) std::floor(readyAt / 4.0 + 1e-6) + 1); }
 
 void AppController::pickReadyMade(int index)
 {

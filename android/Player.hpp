@@ -24,6 +24,7 @@ class Player : public QObject
     Q_PROPERTY(int arpOctaves READ arpOctaves NOTIFY arpChanged)
     Q_PROPERTY(int tempo READ tempo WRITE setTempo NOTIFY arpChanged)
     Q_PROPERTY(bool hold READ hold WRITE setHold NOTIFY arpChanged)  // the keys go on sounding when the fingers leave them
+    Q_PROPERTY(bool viaSong READ viaSong WRITE setViaSong NOTIFY arpChanged)      // the track plays the keys: it has a sound that is not made here
     Q_PROPERTY(QVariantList heldNotes READ heldNotes NOTIFY heldChanged)
     Q_PROPERTY(double delayMs READ delayMs NOTIFY measured)
     Q_PROPERTY(int dropouts READ dropouts NOTIFY measured)
@@ -44,6 +45,9 @@ public:
     void setTempo(int v);
     bool hold() const { return holding; }
     void setHold(bool on);
+    bool viaSong() const { return bySong; }
+    void setViaSong(bool on) { if (on == bySong) return; bySong = on; emit arpChanged(); }
+    Q_INVOKABLE bool has(const QString& id) const { for (const auto& v : list) if (v.toMap().value("id") == id) return true; return false; }
     QVariantList heldNotes() const;
     double delayMs() const { return TabletAudio::out() ? TabletAudio::out()->delayMs() : 0.0; }
     int dropouts() const { return TabletAudio::dropouts(); }
@@ -63,6 +67,8 @@ public:
     void render(float* interleaved, int frames) noexcept;       // the audio thread
 
 signals:
+    void loaded(const QString& id, std::shared_ptr<const musicbrew::Instrument> sound);      // before ready(): the song can have it too
+    void ready(const QString& id);
     void key(int note, int velocity);            // only while the keys play the song's track; velocity 0 lets go
     void soundChanged();
     void arpChanged();
@@ -70,6 +76,7 @@ signals:
     void measured();
 
 private:
+    bool bySong = false;
     // What the audio thread plays: never changed once handed over.
     struct Patch { std::shared_ptr<const musicbrew::Instrument> instrument; std::unique_ptr<musicbrew::SpaceInsert> space; };
     void adopt(std::unique_ptr<Patch> patch);

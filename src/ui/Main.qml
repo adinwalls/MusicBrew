@@ -49,7 +49,12 @@ Window {
     readonly property int barStep: Math.max(1, Math.pow(2, Math.ceil(Math.log(30 / barWidth) / Math.LN2)))   // number every bar, or every 2nd, 4th, 8th…
     property bool mixer: false            // the console instead of the timeline
     function show(what) { if (what === "songs") songMenu.open(); else if (what === "settings") settingsMenu.open(); else if (what === "about") aboutScreen.open(); else if (what === "chord") openChord(20, 4, 0); else if (what === "chords") openChord(0, 4, 16); else if (what === "put") putOpen = true; else if (what === "ready") { App.openReadyMade(-1); readyOpen = true } else drumList = what }      // for screenshots
-    property bool playOpen: false         // tablet: the instrument to play lies over the song
+    property bool playOpen: false         // tablet: the big keyboard of the selected instrument track lies over the timeline
+    readonly property bool playShown: playOpen && App.instrumentShown && !mixer && !rollOpen
+    onMixerChanged: if (mixer) playOpen = false
+    onRollOpenChanged: if (rollOpen) playOpen = false
+    Connections { target: App; function onSelectedTrackChanged() { if (!App.instrumentShown) win.playOpen = false } }
+    function newInstrument() { const had = Song.tracks.length; App.addInstrument("piano"); if (App.tablet && Song.tracks.length > had) playOpen = true }
 
     // The transport keys rest while the song menu is open, so they can be typed into the name.
     Shortcut { sequence: "Space"; enabled: !win.menuOpen; onActivated: App.togglePlay() }
@@ -159,11 +164,15 @@ Window {
         const x = beat / 4 * barWidth + gridX;       // bring it into view when "Next" has gone past the edge
         if (zoom > 1 && (x < lanes.contentX || x + barWidth > lanes.contentX + lanes.width)) lanes.contentX = Math.max(0, Math.min(Math.max(0, lanes.contentWidth - lanes.width), x - 60));
     }
-    function toggleChords() { chordOpen = false; readyOpen = false; putOpen = false; App.chordsShown = !App.chordsShown }
+    function toggleChords() {
+        chordOpen = false; readyOpen = false; putOpen = false; App.chordsShown = !App.chordsShown;
+        const least = 44 * Theme.unit;      // a long song seen whole has bars too narrow to tap: come closer, at the playhead
+        if (App.chordsShown && barWidth < least) zoomAtPlayhead(least / barWidth);
+    }
     ChordMenu {
         id: chordMenu
         x: 0; y: 0; width: win.width; height: parent.height - status.height
-        shown: win.chordOpen && App.chordsShown && !win.mixer && !win.playOpen
+        shown: win.chordOpen && App.chordsShown && !win.mixer && !win.playShown
         at: leftStrip.width + timeline.x + chordRow.originX + beat / 4 * win.barWidth
         below: timeline.y + 30 + win.chordH + 6
         onClosed: win.chordOpen = false
@@ -172,7 +181,7 @@ Window {
     PickList {
         id: readyPicker      // under the row, which fills as they are tried
         x: 0; y: timeline.y + 30 + win.chordH; width: win.width; height: parent.height - status.height - y
-        shown: win.readyOpen && App.chordsShown && !win.mixer && !win.playOpen
+        shown: win.readyOpen && App.chordsShown && !win.mixer && !win.playShown
         title: "READY-MADE CHORDS · " + App.readyMadeTitle.toUpperCase()
         items: shown ? App.readyMade : []; current: App.readyMadeNow; columnWidth: 300
         onClosed: win.readyOpen = false
@@ -182,7 +191,7 @@ Window {
     ChordPut {
         id: chordPut
         x: 0; y: 0; width: win.width; height: parent.height - status.height
-        shown: win.putOpen && App.chordsShown && !win.mixer && !win.playOpen
+        shown: win.putOpen && App.chordsShown && !win.mixer && !win.playShown
         below: timeline.y + 30 + win.chordH + 6
         onClosed: win.putOpen = false
         onPut: (replace) => { win.putOpen = false; win.rollTrack = -1; win.rollClip = -1; win.selRegionIndex = -1; App.putChordsOnTrack(style, replace) }
@@ -245,15 +254,16 @@ Window {
                 anchors { left: parent.left; leftMargin: 20; verticalCenter: parent.verticalCenter }
                 spacing: 18
                 Column {
-                    width: 128; anchors.verticalCenter: parent.verticalCenter
+                    width: 128; spacing: App.tablet ? 7 : 0; anchors.verticalCenter: parent.verticalCenter
                     Text { text: "MusicBrew"; color: Theme.text; font.family: Theme.uiFont; font.pixelSize: 16; font.bold: true }
                     Text {   // the song: click to save, open or start a new one
-                        width: parent.width; elide: Text.ElideRight
+                        width: parent.width; elide: Text.ElideRight; leftPadding: App.tablet ? 8 : 0; rightPadding: leftPadding
                         text: (App.songName || "Untitled song") + (App.modified ? " •" : "") + "  ▾"
                         color: songHover.hovered ? Theme.text : Theme.subText; font.family: Theme.uiFont; font.pixelSize: 12
                         Accessible.role: Accessible.Button; Accessible.name: "Song: " + (App.songName || "untitled") + (App.modified ? ", not saved" : "") + ". Save, open or new."
                         HoverHandler { id: songHover; cursorShape: Qt.PointingHandCursor }
-                        TapHandler { onTapped: songMenu.open() }
+                        TapHandler { margin: App.tablet ? 12 : 0; onTapped: songMenu.open() }
+                        Rectangle { visible: App.tablet; anchors { fill: parent; topMargin: -5; bottomMargin: -5 } z: -1; radius: 7; color: "#22000000"; border.width: 1; border.color: Theme.dark ? "#50F6EBD0" : "#40000000" }      // the way to the songs: it has to look like one
                     }
                 }
                 Row {
@@ -328,8 +338,7 @@ Window {
                     LevelMeter { level: App.levelLeft }
                     LevelMeter { level: App.levelRight }
                 }
-                PillButton { visible: App.tablet; anchors.verticalCenter: parent.verticalCenter; text: "Songs"; onClicked: songMenu.open() }
-                PillButton { visible: App.tablet; anchors.verticalCenter: parent.verticalCenter; text: "Play an instrument"; onClicked: win.playOpen = true }
+                PillButton { visible: App.tablet; anchors.verticalCenter: parent.verticalCenter; text: App.chordsShown ? "Hide chords" : "Chords"; Accessible.name: App.chordsShown ? "Hide the chord row" : "Show the chord row"; onClicked: { win.playOpen = false; win.mixer = false; win.toggleChords() } }
                 Segment { visible: !App.tablet; anchors.verticalCenter: parent.verticalCenter; labels: ["Light", "Dark"]; current: App.dark ? 1 : 0; onPicked: (i) => App.dark = (i === 1) }
                 Segment { visible: !App.tablet; anchors.verticalCenter: parent.verticalCenter; labels: ["Mouse", "Touch"]; current: App.touch ? 1 : 0; onPicked: (i) => App.touch = (i === 1) }
                 Shape {      // settings: a drawn cog, because Android turns the character for one into a blue picture
@@ -380,7 +389,7 @@ Window {
                             opacity: index === 0 && App.busy ? 0.5 : 1
                             Accessible.role: Accessible.Button; Accessible.name: modelData.n
                             Text { id: addText; anchors.centerIn: parent; text: modelData.t; color: Theme.text; font.family: Theme.uiFont; font.pixelSize: 10; font.bold: true }
-                            TapHandler { onTapped: index === 0 ? App.addDrummer(-1) : index === 1 ? App.addAudioTrack() : index === 2 ? App.addInstrument("piano") : index === 3 ? App.chooseMidiFile() : App.suno.look() }
+                            TapHandler { onTapped: index === 0 ? App.addDrummer(-1) : index === 1 ? App.addAudioTrack() : index === 2 ? win.newInstrument() : index === 3 ? App.chooseMidiFile() : App.suno.look() }
                         }
                     }
                 }
@@ -590,6 +599,7 @@ Window {
             Row {      // the chord row on or off, and zoom
                 anchors { right: parent.right; bottom: parent.bottom; margins: 8 } spacing: 4; z: 5
                 Rectangle {
+                    visible: !App.tablet       // there it is in the bar
                     width: chordsText.width + 20; height: Math.round(24 * Theme.unit); radius: 6; opacity: 0.95
                     color: App.chordsShown ? Theme.accent : Theme.header; border.width: 1; border.color: App.chordsShown ? Theme.accent : Theme.border
                     Accessible.role: Accessible.CheckBox; Accessible.name: "Chord row"; Accessible.checked: App.chordsShown
@@ -627,9 +637,19 @@ Window {
             height: App.drummerShown ? Math.round(250 * Theme.unit) : App.effectsShown ? Math.round(210 * Theme.unit) + keysHeight : 0
             visible: height > 0 && !win.mixer
             DrummerEditor { anchors.fill: parent; visible: App.drummerShown; listOpen: drumPicker.shown ? win.drumList : ""; onListAsked: (which) => win.drumList = win.drumList === which ? "" : which; section: win.drumSectionTrack === App.selectedTrack ? win.drumSection : -1 }
-            InstrumentPanel { anchors { left: parent.left; right: parent.right; top: parent.top } height: editor.keysHeight; visible: App.instrumentShown && !win.rollOpen; onDrawAsked: win.drawNotes(); onSoundsAsked: { win.arpOpen = false; win.soundsOpen = !win.soundsOpen } onArpAsked: { win.soundsOpen = false; win.arpOpen = !win.arpOpen } }
+            InstrumentPanel { anchors { left: parent.left; right: parent.right; top: parent.top } height: editor.keysHeight; visible: App.instrumentShown && !win.rollOpen; onPlayAsked: win.playOpen = true; onDrawAsked: win.drawNotes(); onSoundsAsked: { win.arpOpen = false; win.soundsOpen = !win.soundsOpen } onArpAsked: { win.soundsOpen = false; win.arpOpen = !win.arpOpen } }
             EffectRack { anchors { fill: parent; topMargin: editor.keysHeight } visible: App.effectsShown && !App.drummerShown && !win.rollOpen }
             PianoRoll { id: pianoRoll; anchors.fill: parent; visible: win.rollOpen; trackIndex: win.rollTrack; clipIndex: win.rollClip; onDone: { win.rollTrack = -1; win.rollClip = -1 } }
+        }
+
+        Loader {      // the big keyboard (android/PlayScreen.qml), kept once opened
+            anchors { left: parent.left; right: parent.right; top: bar.bottom; bottom: status.top }
+            z: 30
+            active: App.tablet && (win.playShown || item !== null); visible: win.playShown
+            source: App.tablet ? "PlayScreen.qml" : ""
+            Binding { target: playScreen.item; property: "shown"; value: win.playShown; when: playScreen.item !== null }
+            id: playScreen
+            Connections { target: playScreen.item; ignoreUnknownSignals: true; function onClosed() { win.playOpen = false } }
         }
 
         SunoCard {       // stems downloaded from Suno, offered as they arrive; then Play and Undo
@@ -672,12 +692,5 @@ Window {
         }
     }
 
-    Loader {      // the instrument to play (android/PlayScreen.qml), kept once opened so its keys and sound stay as they were
-        id: playScreen
-        anchors.fill: parent; z: 150
-        active: App.tablet && (win.playOpen || item !== null); visible: win.playOpen
-        source: App.tablet ? "PlayScreen.qml" : ""
-        Connections { target: playScreen.item; ignoreUnknownSignals: true; function onSongsAsked() { win.playOpen = false } }
-    }
     Loader { id: songPicker; active: App.tablet; source: App.tablet ? "SongPicker.qml" : "" }      // Android's own file chooser
 }

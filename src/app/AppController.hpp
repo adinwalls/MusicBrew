@@ -92,10 +92,10 @@ class AppController : public QObject
     Q_PROPERTY(QString songKeyShort READ songKeyShort NOTIFY keyChanged)   // "A min"
     // The chord row above the tracks. Beats are counted from the first bar line.
     Q_PROPERTY(bool chordsShown READ chordsShown WRITE setChordsShown NOTIFY chordsShownChanged)
-    Q_PROPERTY(QVariantList chords READ chords NOTIFY chordsChanged)              // [{beat, length, root, kind, name}]
+    Q_PROPERTY(QVariantList chords READ chords NOTIFY fittingChordsChanged)              // [{beat, length, root, kind, name}]
     Q_PROPERTY(QVariantList fittingChords READ fittingChords NOTIFY fittingChordsChanged)    // the chords of the song's key: [{root, kind, name}]
     Q_PROPERTY(QString chordKeyName READ chordKeyName NOTIFY fittingChordsChanged)
-    Q_PROPERTY(QStringList chordRoots READ chordRoots CONSTANT)
+    Q_PROPERTY(QStringList chordRoots READ chordRoots NOTIFY fittingChordsChanged)
     Q_PROPERTY(QStringList chordKinds READ chordKinds CONSTANT)
     Q_PROPERTY(double copiedChordBeats READ copiedChordBeats NOTIFY chordsChanged)          // how long the copied chords are (0: none)
     Q_PROPERTY(QVariantList readyMade READ readyMade NOTIFY readyMadeChanged)     // progressions in the song's key: [{name, about}]
@@ -253,9 +253,9 @@ public:
     void checkUp();                              // opens, saves, plays and exports the demo, and says in the log how it went (the Android check)
     void finishLoading();                        // waits for a song or kit that is being loaded (command line and tests)
     bool takingNotes() const { return taking && noteTaking; }
-    // Tablet: records what is played on the instrument (android/PlayScreen.qml), onto the selected track if it has that sound,
-    // or a new one. While recording: stops.
-    Q_INVOKABLE void recordInstrument(const QString& sound, int arpPattern, int arpSpeed, int arpOctaves);
+    // Tablet, for the instrument to play (android/PlayScreen.qml).
+    void keepSound(const QString& id, std::shared_ptr<const musicbrew::Instrument> sound);
+    Q_INVOKABLE void trySound(const QString& id);
     Q_INVOKABLE void allowMicrophone();
     // Tablet: plays a few clicks through the speaker, hears them with the microphone, and remembers how late they arrive on
     // top of what Android says, for every take after it.
@@ -663,6 +663,7 @@ private:
         std::shared_ptr<musicbrew::Insert> masterPlugins[musicbrew::TrackRT::kPlugins];
     };
     std::vector<UndoState> undoStack, redoStack;
+    bool trying = false;
     // The chord row (ChordRow.cpp).
     bool chordsOn = false;
     musicbrew::Chords chordClip, readyBase;                // copied chords; the row as it was before a ready-made one was tried
