@@ -168,6 +168,7 @@ class AppController : public QObject
     Q_PROPERTY(QString midiStatus READ midiStatus NOTIFY midiChanged)            // which MIDI keyboards are being listened to
     Q_PROPERTY(QVariantList heldNotes READ heldNotes NOTIFY heldNotesChanged)    // the keys held down right now
     Q_PROPERTY(bool dark READ dark WRITE setDark NOTIFY darkChanged)
+    Q_PROPERTY(bool clipCopied READ clipCopied NOTIFY clipCopiedChanged)      // there is something to paste
     Q_PROPERTY(bool touch READ touch WRITE setTouch NOTIFY touchChanged)
 
 public:
@@ -476,7 +477,10 @@ public:
     Q_INVOKABLE void splitAtPlayhead(int track = -1, int index = -1);
     Q_INVOKABLE void setRegionFade(int track, int index, double inBeats, double outBeats);
     Q_INVOKABLE void copyRegion(int track, int index, bool cut = false);
-    Q_INVOKABLE void pasteRegion();                         // at the playhead, on the selected audio track
+    // At the playhead on the selected track, or at the given place. Gives the new clip's number on the track that is now selected (-1: none).
+    Q_INVOKABLE int pasteRegion(int track = -1, double beat = -1.0);
+    Q_INVOKABLE int repeatRegion(int track, int index);     // a copy straight after the clip; gives its number
+    bool clipCopied() const { return notesCopied || copied.clip; }
     Q_INVOKABLE void redo();
     Q_INVOKABLE void undoTake();                            // removes the last recording
     double songBeats() const { return songLength; }
@@ -526,6 +530,7 @@ signals:
     void heldNotesChanged();
     void darkChanged();
     void touchChanged();
+    void clipCopiedChanged();
     void tick();
 
 private:

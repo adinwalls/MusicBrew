@@ -12,6 +12,8 @@ Rectangle {
     property int trackIndex: -1
     property int regionIndex: -1
     property bool selected: false
+    signal tapped()           // before picked(), when it was a tap and not a drag
+    signal menuAsked()        // right click, before picked()
     signal picked()
     signal editAsked()        // a clip of notes double-clicked: open the piano roll
     readonly property bool editable: !!region.audio || !!region.midi
@@ -96,7 +98,8 @@ Rectangle {
         }
     }
 
-    TapHandler { onTapped: root.picked(); onDoubleTapped: if (root.region.midi) root.editAsked() }
+    TapHandler { acceptedButtons: Qt.RightButton; onTapped: { root.menuAsked(); root.picked() } }
+    TapHandler { onTapped: { root.tapped(); root.picked() } onDoubleTapped: if (root.region.midi) root.editAsked() }
     HoverHandler { enabled: root.grabbable; cursorShape: mover.active ? Qt.ClosedHandCursor : Qt.OpenHandCursor }
     DragHandler {   // the body: move in time, and up or down onto another track
         id: mover

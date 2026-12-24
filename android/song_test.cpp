@@ -185,6 +185,27 @@ int main(int argc, char** argv)
         c.newSong(); c.deleteSong(songs + "/Chords only.musicbrew"); c.deleteSong(songs + "/Odd chords.musicbrew");
     }
 
+    {   // Clips copied, pasted and repeated.
+        AppController c(false);
+        c.setTempo(120); c.addInstrument("piano"); const int t = c.selectedTrack();
+        auto clips = [&](int track) { QStringList l; for (const auto& v : c.lane(track).toList()) { const auto m = v.toMap(); l << QStringLiteral("%1+%2:%3").arg(m["startBeat"].toDouble()).arg(m["lengthBeats"].toDouble()).arg(m["notes"].toList().size() / 5); } return l.join(' '); };
+        for (int bar : { 0, 1 }) c.setChord(bar * 4, 4, bar * 5, 0);
+        c.putChordsOnTrack(0, true); const QString one = clips(t);
+        check(!c.clipCopied() && c.pasteRegion() == -1, "nothing to paste at first: " + c.message());
+        const int two = c.repeatRegion(t, 0), three = c.repeatRegion(t, two);
+        check(one == "0+8:8" && two == 1 && three == 2 && clips(t) == "0+8:8 8+8:8 16+8:8", "Repeat, twice, puts a copy after each: " + clips(t) + ". " + c.message());
+        check(c.repeatRegion(t, 0) == -1 && c.lane(t).toList().size() == 3, "not on top of the next clip: " + c.message());
+        c.undoTake(); check(clips(t) == "0+8:8 8+8:8", "each is one step of undo");
+        c.trimRegion(t, 1, 8, 13.3); const int odd = c.repeatRegion(t, 1); check(odd == 2 && clips(t).section(' ', 2).startsWith("16+5.3"), "a clip of odd length is repeated from the next bar: " + clips(t));
+        c.undoTake(); c.undoTake();
+        c.copyRegion(t, 0); check(c.clipCopied(), "copied: " + c.message());
+        c.rewind(); check(c.pasteRegion() == -1, "not pasted on top of itself: " + c.message());
+        check(c.pasteRegion(t, 32) == 2 && clips(t) == "0+8:8 8+8:8 32+8:8", "pasted where it was tapped: " + clips(t));
+        c.addInstrument("felt"); const int other = c.selectedTrack(); c.seek(4); c.pasteRegion(); check(clips(other) == "4+8:8", "or at the playhead, on the selected track: " + clips(other));
+        c.addAudioTrack(); const int voice = c.selectedTrack(); check(c.pasteRegion(voice, 0) == -1 && c.lane(voice).toList().isEmpty(), "notes do not go on an audio track: " + c.message());
+        c.copyRegion(t, 2, true); check(clips(t) == "0+8:8 8+8:8" && c.pasteRegion(t, 16) == 2, "cut and put elsewhere: " + clips(t));
+    }
+
     {   // Sounds tried one after another on the big keyboard.
         AppController c(false);
         c.addInstrument("piano"); const int t = c.selectedTrack();

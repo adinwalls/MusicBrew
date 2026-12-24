@@ -65,7 +65,38 @@ Window {
     Shortcut { sequence: StandardKey.Save; onActivated: App.songName.length > 0 ? App.saveSong() : songMenu.open() }
     property int selRegionTrack: -1
     property int selRegionIndex: -1
-    Connections { target: App; function onTracksChanged() { win.selRegionTrack = -1; win.selRegionIndex = -1 } }
+    Connections { target: App; function onTracksChanged() { win.selRegionTrack = -1; win.selRegionIndex = -1; win.pasteTrack = -1 } }
+    // The row of buttons beside the selected clip (ClipBar.qml), or beside an empty stretch of a track once a clip is copied.
+    property bool clipBarOpen: false
+    property bool clipBarNext: false      // set by a tap, just before the clip is picked
+    property int pasteTrack: -1
+    property real pasteBeat: 0
+    readonly property var selClip: selRegionTrack >= 0 && selRegionIndex >= 0 ? App.lane(selRegionTrack)[selRegionIndex] || null : null
+    function pickClip(track, index) {
+        selRegionTrack = track; selRegionIndex = index;
+        const c = selClip;
+        if (!c || zoom <= 1) return;      // bring it into view
+        const a = c.startBeat / 4 * barWidth, b = a + c.lengthBeats / 4 * barWidth;
+        if (b > lanes.contentX + lanes.width || a < lanes.contentX) lanes.contentX = Math.max(0, Math.min(lanes.contentWidth - lanes.width, b - a > lanes.width ? a - 40 : b - lanes.width * 0.8));
+    }
+    function repeatClip() { const t = selRegionTrack, bar = clipBarOpen, n = App.repeatRegion(t, selRegionIndex); if (n >= 0) { pickClip(t, n); clipBarOpen = bar } }
+    function pasteClip(track, beat) { const bar = clipBarOpen, n = App.pasteRegion(track, beat); if (n >= 0) { pickClip(App.selectedTrack, n); clipBarOpen = bar } }
+    function clipAsked(what) {
+        const t = selRegionTrack, i = selRegionIndex;
+        if (what === "copy") App.copyRegion(t, i, false); else if (what === "cut") App.copyRegion(t, i, true);
+        else if (what === "paste") pasteClip(-1, -1); else if (what === "here") { clipBarOpen = false; pasteClip(pasteTrack, pasteBeat) }      // closed: Delete would come up under the finger
+       
+        else if (what === "repeat") repeatClip(); else if (what === "split") App.splitAtPlayhead(t, i); else if (what === "delete") App.removeRegion(t, i);
+        else { clipBarOpen = false; pasteTrack = -1 }
+    }
+    function laneTapped(track, x, right) {      // clips see to themselves; this is the empty stretch
+        const list = App.lane(track), at = x / barWidth * 4;
+        for (let i = 0; i < list.length; ++i) if (!list[i].muted && at >= list[i].startBeat && at <= list[i].startBeat + list[i].lengthBeats) return;
+        if (!App.touch && !right) return;
+        selRegionTrack = -1; selRegionIndex = -1;
+        pasteBeat = App.snapBeat(at, right ? barWidth / 4 : 1, false);      // a finger goes to the nearest bar
+        pasteTrack = App.clipCopied ? track : -1;
+    }
     // The section of a Drummer track picked on the timeline: its kit pieces switch there only (-1: in the whole track).
     // It stays picked while the pieces change (unlike a clip), until it is tapped again or another clip or track is picked.
     property int drumSection: -1
@@ -111,7 +142,8 @@ Window {
     Shortcut { sequences: ["S", "Ctrl+T"]; enabled: !win.menuOpen; onActivated: App.splitAtPlayhead(win.selRegionTrack >= 0 ? win.selRegionTrack : -1, win.selRegionIndex) }
     Shortcut { sequences: [StandardKey.Copy]; enabled: !win.menuOpen; onActivated: App.copyRegion(win.selRegionTrack, win.selRegionIndex, false) }
     Shortcut { sequences: [StandardKey.Cut]; enabled: !win.menuOpen; onActivated: App.copyRegion(win.selRegionTrack, win.selRegionIndex, true) }
-    Shortcut { sequences: [StandardKey.Paste]; enabled: !win.menuOpen; onActivated: App.pasteRegion() }
+    Shortcut { sequences: [StandardKey.Paste]; enabled: !win.menuOpen; onActivated: win.pasteClip(-1, -1) }
+    Shortcut { sequence: "Ctrl+D"; enabled: !win.menuOpen; onActivated: win.repeatClip() }
     Shortcut { sequence: "Ctrl+,"; onActivated: settingsMenu.visible ? settingsMenu.close() : settingsMenu.open() }
     Shortcut { sequence: "Ctrl+Shift+E"; enabled: !win.menuOpen; onActivated: App.exportStems() }
     Shortcut { sequence: "Ctrl+E"; enabled: !win.menuOpen; onActivated: App.exportMix() }
@@ -493,6 +525,10 @@ Window {
                             readonly property int trackIndex: index
                             z: laneRegions.count > 0 && win.selRegionTrack === index ? 2 : 0   // a region dragged to another track stays on top
                             opacity: lane.track.mute ? 0.45 : 1.0
+                            TapHandler {
+                                enabled: lane.kind !== "drums" && !lane.track.auto; acceptedButtons: Qt.LeftButton | Qt.RightButton
+                                onTapped: (pt, button) => win.laneTapped(lane.trackIndex, pt.position.x, button === Qt.RightButton)
+                            }
                             Rectangle { anchors.bottom: parent.bottom; width: parent.width; height: 1; color: Theme.border }
                             Repeater {
                                 id: laneRegions
@@ -503,7 +539,9 @@ Window {
                                     trackIndex: lane.trackIndex; regionIndex: index
                                     selected: (win.selRegionTrack === lane.trackIndex && win.selRegionIndex === index)
                                               || (modelData.section !== undefined && win.drumSectionTrack === lane.trackIndex && win.drumSection === modelData.section)
-                                    onPicked: { App.selectedTrack = lane.trackIndex; win.selRegionTrack = lane.trackIndex; win.selRegionIndex = index; win.pickDrumSection(lane.trackIndex, modelData.section); if (win.rollOpen && modelData.midi) win.rollClip = index }
+                                    onTapped: win.clipBarNext = App.touch && !(win.clipBarOpen && win.selRegionTrack === lane.trackIndex && win.selRegionIndex === index)
+                                    onMenuAsked: win.clipBarNext = true
+                                    onPicked: { win.clipBarOpen = win.clipBarNext; win.clipBarNext = false; win.pasteTrack = -1; App.selectedTrack = lane.trackIndex; win.selRegionTrack = lane.trackIndex; win.selRegionIndex = index; win.pickDrumSection(lane.trackIndex, modelData.section); if (win.rollOpen && modelData.midi) win.rollClip = index }
                                     onEditAsked: win.openRoll(lane.trackIndex, index)
                                 }
                             }
@@ -596,6 +634,22 @@ Window {
             Rectangle { x: -win.scrollX; y: 26; width: win.songBars * win.barWidth; height: 4; color: Theme.accent; opacity: 0.55 }   // the length of the song
             Rectangle { x: win.songBars * win.barWidth - win.scrollX; y: 30; width: Math.max(0, parent.width - x); height: parent.height; color: Theme.dark ? "#55000000" : "#18000000" }   // beyond the cycle
             Rectangle { x: App.positionBeats / 4 * win.barWidth - win.scrollX; width: 2; height: parent.height; color: Theme.accent; visible: x >= 0 }   // playhead
+            Rectangle { visible: clipBar.visible && clipBar.place; x: win.pasteBeat / 4 * win.barWidth - win.scrollX; y: clipBar.laneY + 2; width: 2; height: Theme.trackHeight - 4; color: "#ffffff"; opacity: 0.8 }   // where Paste here goes
+            ClipBar {
+                id: clipBar
+                readonly property int onTrack: place ? win.pasteTrack : win.selRegionTrack
+                readonly property real head: 30 + win.chordH
+                readonly property real laneY: head + onTrack * Theme.trackHeight - lanes.contentY
+                readonly property real from: (place ? win.pasteBeat : win.selClip ? win.selClip.startBeat : 0) / 4 * win.barWidth - win.scrollX
+                readonly property real to: from + (win.selClip ? win.selClip.lengthBeats / 4 * win.barWidth : 0)
+                readonly property real under: laneY + Theme.trackHeight + 3
+                place: win.pasteTrack >= 0
+                visible: (place || (win.clipBarOpen && !!win.selClip && (!!win.selClip.audio || !!win.selClip.midi))) && App.recordState === 0
+                         && to >= 0 && from <= timeline.width && laneY + Theme.trackHeight > head && laneY < timeline.height
+                z: 8
+                x: Math.max(8, Math.min(timeline.width - width - 8, from)); y: under + height <= timeline.height - 4 ? under : Math.max(head + 2, laneY - height - 3)
+                onAsked: (what) => win.clipAsked(what)
+            }
             Row {      // the chord row on or off, and zoom
                 anchors { right: parent.right; bottom: parent.bottom; margins: 8 } spacing: 4; z: 5
                 Rectangle {
@@ -614,7 +668,7 @@ Window {
                         opacity: (index === 0 ? win.zoom > 1 : win.zoom < win.maxZoom) ? 0.95 : 0.4
                         Accessible.role: Accessible.Button; Accessible.name: modelData.n
                         Text { anchors.centerIn: parent; text: modelData.t; color: Theme.text; font.family: Theme.uiFont; font.pixelSize: 15; font.bold: true }
-                        TapHandler { onTapped: win.zoomAtPlayhead(modelData.f) }
+                        MouseArea { anchors.fill: parent; onClicked: win.zoomAtPlayhead(modelData.f) }      // and not the track under it
                     }
                 }
             }

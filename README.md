@@ -65,7 +65,7 @@ Your songs are not touched.
 | **Instruments** | **+ Instruments** adds a track with 72 sounds to choose from (pianos, electric keys, organs, warm layered pads, strings, mallets, basses, winds, and 27 synths with real instruments layered inside) you play from a MIDI keyboard (just plug it in) or from keys on the screen, record as notes, and draw or fix in a piano roll. An **arpeggiator** turns a held chord into a pattern in time with the song. **+ Add instrument** lets any LV2 instrument plugin on your computer play the track instead. **+ MIDI** (or dropping a `.mid` file on the window) brings in a MIDI file, one track per part. |
 | **Automation** | Press A on a track, pick volume, pan, reverb or an effect knob, and draw how it changes through the song as a line with points you drag. |
 | **Recording** | Count-in, takes stacked on one clip, punch in over a mistake, and a choice of input with a level bar. |
-| **Editing** | Move, trim, split, copy and fade clips. Snap to the beat. Undo and redo for nearly everything. |
+| **Editing** | Move, trim, split, copy, repeat and fade clips: right-click a clip (on a tablet, tap it) for the buttons. Snap to the beat. Undo and redo for nearly everything. |
 | **Vocals** | **TuneBrew** tunes a voice with one knob, from gentle to robot. **VoxBrew** adds harmonies in key. **LevelBrew** evens out a take. **Doubles** line a second take up with the lead. |
 | **Guitar** | **AmpBrew**: two small valve amps side by side, a guitar amp and a bass amp, in a tweed cabinet. |
 | **Mixing** | EQ with a de-esser, a compressor, **SpaceBrew** reverb and echo, and an analog-style desk with tape, a tube Drive and a Loud knob on the master. |
@@ -84,6 +84,8 @@ Your songs are not touched.
 | **M** | Metronome |
 | **S** | Split the clip at the playhead |
 | **Ctrl+Z** / **Ctrl+Shift+Z** | Undo / redo |
+| **Ctrl+C** / **Ctrl+X** / **Ctrl+V** | Copy / cut the selected clip / paste it at the playhead |
+| **Ctrl+D** | Repeat the selected clip straight after itself |
 | **Ctrl+S** | Save |
 | **Ctrl+E** | Export the mix |
 | **+** / **−** | Zoom in and out |

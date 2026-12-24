@@ -1270,6 +1270,7 @@ void AppController::copyRegion(int track, int index, bool cut)
     {
         if (index < 0 || index >= (int) notes.size()) { say(QStringLiteral("Click a clip first, then copy it.")); return; }
         copiedNotes = notes[(size_t) index]; notesCopied = true; copied = {};
+        emit clipCopiedChanged();
         if (cut) { remember(); notes.erase(notes.begin() + index); sessionChanged(); }
         say(QStringLiteral("%1 “%2”. Click the ruler where it should go, select an instrument track, and press Ctrl+V.").arg(cut ? QStringLiteral("Cut") : QStringLiteral("Copied"), QString::fromStdString(copiedNotes.name)));
         return;
@@ -1279,6 +1280,7 @@ void AppController::copyRegion(int track, int index, bool cut)
     notesCopied = false;
     copied = list[(size_t) index];
     copiedFrom = session.tracks[(size_t) track].shared;
+    emit clipCopiedChanged();
     const QString clipName = QString::fromStdString(copied.clip->name);
     if (cut)
     {
@@ -1289,36 +1291,95 @@ void AppController::copyRegion(int track, int index, bool cut)
     say(QStringLiteral("%1 “%2”. Click the ruler where it should go, select a track, and press Ctrl+V.").arg(cut ? QStringLiteral("Cut") : QStringLiteral("Copied"), clipName));
 }
 
-// Pastes at the playhead. It goes on the selected track if that is an audio track, otherwise on the track it came from.
-void AppController::pasteRegion()
+// Pastes at the playhead, or where it was asked. It goes on the selected track if that is an audio track, otherwise on the track it came from.
+int AppController::pasteRegion(int track, double beat)
 {
-    if (taking || exporting) return;
+    if (taking || exporting) return -1;
+    const bool asked = track >= 0 && track < (int) session.tracks.size();
+    const double at = std::max(0.0, beat >= 0.0 ? beat : editBeat());
+    const QString again = QStringLiteral("That clip is already there. Click the ruler where the copy should go, or use Repeat.");
     if (notesCopied)
     {
-        int onto = instrumentTrack() ? selected : -1;
-        for (int i = 0; onto < 0 && i < (int) session.tracks.size(); ++i) if (session.tracks[(size_t) i].synth) onto = i;
-        if (onto < 0) { say(QStringLiteral("Select an instrument track to paste onto.")); return; }
+        auto plays = [this](int i) { return i >= 0 && i < (int) session.tracks.size() && session.tracks[(size_t) i].synth != nullptr; };
+        int onto = asked ? (plays(track) ? track : -1) : instrumentTrack() ? selected : -1;
+        for (int i = 0; !asked && onto < 0 && i < (int) session.tracks.size(); ++i) if (plays(i)) onto = i;
+        if (onto < 0) { say(asked ? QStringLiteral("“%1” is notes: it goes on an instrument track.").arg(QString::fromStdString(copiedNotes.name)) : QStringLiteral("Select an instrument track to paste onto.")); return -1; }
+        auto& list = session.tracks[(size_t) onto].noteRegions;
+        for (const auto& r : list)
+            if (std::fabs(r.startBeat - at) < 0.01 && r.lengthBeats == copiedNotes.lengthBeats && r.name == copiedNotes.name && r.notes.size() == copiedNotes.notes.size()) { say(again); return -1; }
         remember();
         musicbrew::NoteRegion r = copiedNotes;
-        r.startBeat = std::max(0.0, editBeat());
-        session.tracks[(size_t) onto].noteRegions.push_back(r);
+        r.startBeat = at;
+        list.push_back(r);
+        const int made = (int) list.size() - 1;
         setSelectedTrack(onto);
         sessionChanged();
         say(QStringLiteral("Pasted “%1” onto “%2”.").arg(QString::fromStdString(r.name), QString::fromStdString(session.tracks[(size_t) onto].name)));
-        return;
+        return made;
     }
-    if (!copied.clip) { say(QStringLiteral("Nothing to paste. Click a clip and press Ctrl+C first.")); return; }
+    if (!copied.clip) { say(QStringLiteral("Nothing to paste. Click a clip and press Ctrl+C first.")); return -1; }
     auto audio = [this](int i) { return i >= 0 && i < (int) session.tracks.size() && session.tracks[(size_t) i].groove < 0 && !session.tracks[(size_t) i].kit && !session.tracks[(size_t) i].synth; };
-    int to = audio(selected) ? selected : -1;
-    if (to < 0) for (int i = 0; i < (int) session.tracks.size(); ++i) if (audio(i) && session.tracks[(size_t) i].shared == copiedFrom.lock()) to = i;
-    if (to < 0) { say(QStringLiteral("Select an audio track to paste onto.")); return; }
+    int to = asked ? (audio(track) ? track : -1) : audio(selected) ? selected : -1;
+    if (!asked && to < 0) for (int i = 0; i < (int) session.tracks.size(); ++i) if (audio(i) && session.tracks[(size_t) i].shared == copiedFrom.lock()) to = i;
+    if (to < 0) { say(asked ? QStringLiteral("“%1” is audio: it goes on an audio track.").arg(QString::fromStdString(copied.clip->name)) : QStringLiteral("Select an audio track to paste onto.")); return -1; }
+    auto& list = session.tracks[(size_t) to].regions;
+    for (const auto& r : list)
+        if (!r.muted && r.clip == copied.clip && std::fabs(r.startBeat - at) < 0.01 && r.offset == copied.offset && r.frames() == copied.frames()) { say(again); return -1; }
     remember();
     musicbrew::Region r = copied;
-    r.startBeat = std::max(0.0, returnBeat >= 0.0 && !engine.isPlaying() ? returnBeat : engine.positionBeats());
-    session.tracks[(size_t) to].regions.push_back(r);
+    r.startBeat = at;
+    r.aligned.reset(); r.alignedFor = 0;      // a double is lined up where it now is
+    list.push_back(r);
+    const int made = (int) list.size() - 1;
     setSelectedTrack(to);
     sessionChanged();
     say(QStringLiteral("Pasted “%1” onto “%2”.").arg(QString::fromStdString(r.clip->name), QString::fromStdString(session.tracks[(size_t) to].name)));
+    return made;
+}
+
+// A copy straight after the clip, so that a part can be looped by asking again. With snap on it stays in time: a clip that
+// is a hair off whole beats counts as whole, and one that stops in the middle of nowhere is repeated from its next bar.
+int AppController::repeatRegion(int track, int index)
+{
+    if (taking || exporting) return -1;
+    const QString first = QStringLiteral("Click a clip first, then repeat it.");
+    if (track < 0 || track >= (int) session.tracks.size()) { say(first); return -1; }
+    auto& t = session.tracks[(size_t) track];
+    if (index < 0 || index >= (int) (t.synth ? t.noteRegions.size() : t.regions.size())) { say(first); return -1; }
+    const double spb = engine.sampleRate() * 60.0 / session.tempo;
+    auto beats = [&](const musicbrew::Region& r) { return (double) r.frames() / spb; };
+    const double start = t.synth ? t.noteRegions[(size_t) index].startBeat : t.regions[(size_t) index].startBeat;
+    const double length = t.synth ? t.noteRegions[(size_t) index].lengthBeats : beats(t.regions[(size_t) index]);
+    double step = length;
+    if (snapOn)
+    {
+        const double whole = std::round(length);
+        step = whole >= 1.0 && std::fabs(length - whole) < 0.15 ? whole : std::ceil(length / 4.0) * 4.0;
+    }
+    const double at = start + step, end = at + length;
+    auto inTheWay = [&](double a, double len) { return a < end - 0.15 && a + len > at + 0.15; };
+    bool taken = false;
+    for (int i = 0; i < (int) t.noteRegions.size() && t.synth; ++i) taken = taken || (i != index && inTheWay(t.noteRegions[(size_t) i].startBeat, t.noteRegions[(size_t) i].lengthBeats));
+    for (int i = 0; i < (int) t.regions.size() && !t.synth; ++i) taken = taken || (i != index && !t.regions[(size_t) i].muted && inTheWay(t.regions[(size_t) i].startBeat, beats(t.regions[(size_t) i])));
+    if (taken) { say(QStringLiteral("There is no room to repeat it: another clip comes right after. Move that one first, or repeat the last one.")); return -1; }
+    remember();
+    QString name;
+    int made = -1;
+    if (t.synth)
+    {
+        musicbrew::NoteRegion r = t.noteRegions[(size_t) index];
+        r.startBeat = at; name = QString::fromStdString(r.name);
+        t.noteRegions.push_back(r); made = (int) t.noteRegions.size() - 1;
+    }
+    else
+    {
+        musicbrew::Region r = t.regions[(size_t) index];
+        r.startBeat = at; r.aligned.reset(); r.alignedFor = 0; name = QString::fromStdString(r.clip->name);
+        t.regions.push_back(r); made = (int) t.regions.size() - 1;
+    }
+    sessionChanged();
+    say(QStringLiteral("Repeated “%1”. Again for one more; Ctrl+Z takes it away.").arg(name));
+    return made;
 }
 
 // ---------------- export ----------------
@@ -2300,7 +2361,9 @@ void AppController::say(const QString& text)
 {
     msg = text;
     if (tablet())      // there is no keyboard and no mouse
-        for (const auto& [desk, glass] : { std::pair { "or Ctrl+Z", "or the curved arrow" }, { "Ctrl+Z", "The curved arrow" }, { "Double-click", "Double-tap" }, { "(click the ruler)", "(tap the ruler)" }, { "Press R:", "Tap the red button:" }, { "Press Space or the record button", "Tap the red button" }, { "R records what you play.", "The red button records what you play." },
+        for (const auto& [desk, glass] : { std::pair { "or Ctrl+Z", "or the curved arrow" }, { "; Ctrl+Z", "; the curved arrow" }, { "Ctrl+Z", "The curved arrow" }, { " Ctrl+Shift+Z puts it back.", "" },
+                                           { "Click the ruler where it should go, select an instrument track, and press Ctrl+V.", "Tap an empty spot on a track, then Paste here." }, { "Click the ruler where it should go, select a track, and press Ctrl+V.", "Tap an empty spot on a track, then Paste here." },
+                                           { "Click the ruler", "Tap the ruler" }, { "Click a clip and press Ctrl+C first.", "Tap a clip, then Copy." }, { "Click a clip first", "Tap a clip first" }, { "Double-click", "Double-tap" }, { "(click the ruler)", "(tap the ruler)" }, { "Press R:", "Tap the red button:" }, { "Press Space or the record button", "Tap the red button" }, { "R records what you play.", "The red button records what you play." },
                                            { "Click the keys below to play it, or its name", "Tap the keys below to play it, or its name" }, { " A MIDI keyboard is picked up as soon as it is plugged in.", "" }, { "Check the input in your system's sound settings.", "Check the microphone under the settings cog." } })
             msg.replace(QLatin1String(desk), QLatin1String(glass));
     emit messageChanged();
