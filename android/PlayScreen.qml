@@ -22,7 +22,10 @@ Rectangle {
     property int shift: 0
     property string group: ""             // whose sounds are on show
     readonly property var groups: { const out = []; for (let i = 0; i < sounds.length; ++i) if (out.indexOf(sounds[i].group) < 0) out.push(sounds[i].group); return out }
-    readonly property int octaves: Math.max(1, Math.min(5, Math.floor(keysFrame.width / (7 * 52 * Math.min(u, 1)))))
+    // How wide a white key is at least: Narrower and Wider choose, and the tablet remembers.
+    readonly property var keyWidths: [54, 70, 86, 110]
+    readonly property int whites: Math.max(8, Math.min(36, Math.floor(keysFrame.width / (keyWidths[Player.keySize] * Math.min(u, 1)))))
+    readonly property int octaves: Math.ceil((whites - 1) / 7)
     readonly property int lowest: Math.max(12, Math.min(108 - octaves * 12, start + shift * 12))
     // The list says where a five-octave keyboard starts. Fewer keys fit here, so the pianos and pads start in the middle.
     readonly property int start: App.instrumentLow === 36 && octaves < 4 ? 48 : App.instrumentLow
@@ -138,6 +141,8 @@ Rectangle {
             PillButton { id: lower; text: "◄ Lower"; enabled: win.lowest > 12; opacity: enabled ? 1 : 0.5; onClicked: win.shift -= 1 }
             PillButton { text: "Higher ►"; enabled: win.lowest + win.octaves * 12 < 108; opacity: enabled ? 1 : 0.5; onClicked: win.shift += 1 }
             PillButton { text: Player.hold ? "Hold is on" : "Hold"; onClicked: Player.hold = !Player.hold }
+            PillButton { text: "Narrower"; Accessible.name: "Narrower keys"; enabled: Player.keySize > 0; opacity: enabled ? 1 : 0.5; onClicked: Player.keySize -= 1 }
+            PillButton { text: "Wider"; Accessible.name: "Wider keys"; enabled: Player.keySize < win.keyWidths.length - 1; opacity: enabled ? 1 : 0.5; onClicked: Player.keySize += 1 }
         }
         Label {
             anchors { right: parent.right; verticalCenter: parent.verticalCenter }
@@ -149,7 +154,7 @@ Rectangle {
         id: keysFrame
         anchors { left: parent.left; right: parent.right; top: keyBar.bottom; topMargin: 10 * win.u; bottom: parent.bottom }
         Rectangle { anchors.fill: parent; color: "#0a0d0c" }
-        Keyboard { anchors { fill: parent; margins: 4; bottomMargin: 8 } lowest: win.lowest; octaves: win.octaves }
+        Keyboard { anchors { fill: parent; margins: 4; bottomMargin: 8 } lowest: win.lowest; whites: win.whites }
     }
 
     component Label: Text { color: Theme.text; font.family: Theme.uiFont }

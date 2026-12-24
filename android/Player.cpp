@@ -25,6 +25,7 @@ Player::Player(bool sounding, QObject* parent) : QObject(parent), withOutput(sou
             list.append(QVariantMap { { "id", id }, { "group", c[1].trimmed() }, { "name", c[2].trimmed() }, { "about", c[3].trimmed() }, { "low", c[4].trimmed().toInt() } });
         }
     QSettings s;
+    keys = std::clamp(s.value("keySize", 1).toInt(), 0, 3);
     speed = std::clamp(s.value("arp/speed", 2).toInt(), 0, Arp::kSpeeds - 1);
     octaves = std::clamp(s.value("arp/octaves", 1).toInt(), 1, 3);
     pattern = std::clamp(s.value("arp/pattern", 0).toInt(), 0, (int) Arp::kPatterns - 1);
@@ -126,6 +127,15 @@ void Player::setArp(int p, int s, int o)
     arpNow = pattern << 8 | speed << 4 | octaves;
     QSettings q; q.setValue("arp/pattern", pattern); q.setValue("arp/speed", speed); q.setValue("arp/octaves", octaves);
     emit arpChanged();
+}
+
+void Player::setKeySize(int size)
+{
+    size = std::clamp(size, 0, 3);
+    if (size == keys) return;
+    keys = size;
+    QSettings().setValue("keySize", size);
+    emit keySizeChanged();
 }
 
 void Player::setTempo(int v)

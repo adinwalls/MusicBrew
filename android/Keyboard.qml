@@ -7,8 +7,7 @@ import MusicBrew.Backend
 Item {
     id: root
     property int lowest: 48               // the C it starts on
-    property int octaves: 2
-    readonly property int whites: octaves * 7 + 1
+    property int whites: 15               // how many white keys fit
     readonly property real keyW: width / whites
     readonly property var whiteSteps: [0, 2, 4, 5, 7, 9, 11]
     readonly property var blackAfter: [0, 1, 3, 4, 5]
@@ -42,7 +41,9 @@ Item {
         }
     }
     // The keys moved from under the fingers: those notes are let go (Hold keeps them), and a finger that moves plays afresh.
-    onLowestChanged: { const was = under; under = ({}); for (const finger in was) Player.release(was[finger]) }
+    onLowestChanged: letGo()
+    onWhitesChanged: letGo()
+    function letGo() { const was = under; under = ({}); for (const finger in was) Player.release(was[finger]) }
 
     Repeater {
         model: root.whites
