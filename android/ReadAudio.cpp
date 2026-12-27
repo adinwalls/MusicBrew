@@ -66,6 +66,8 @@ bool readAudio(const std::string& path, AudioData& d, std::string& error)
         drwav_uninit(&x);
         return ok;
     }
+    // M4A, WebM, AAC and AMR: the MP3 reader would look for something to play in them, and may find noise.
+    if ((n >= 8 && std::memcmp(head + 4, "ftyp", 4) == 0) || is("\x1a\x45\xdf\xa3") || is("#!AM") || (n >= 2 && head[0] == 0xff && (head[1] & 0xf6) == 0xf0)) { error = "This kind of file cannot be read."; return false; }
     drmp3 x;
     if (!drmp3_init_file(&x, path.c_str(), nullptr)) { error = "This kind of file cannot be read."; return false; }
     const uint64_t frames = drmp3_get_pcm_frame_count(&x);

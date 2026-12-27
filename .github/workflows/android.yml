@@ -227,7 +227,7 @@ jobs:
           token: ${{ secrets.ENGINES_TOKEN }}
       - name: Compile src/app/Updater.cpp for the desktop
         run: |
-          sudo apt-get update && sudo apt-get install -y qt6-base-dev g++ ninja-build libgl-dev libxkbcommon-dev
+          sudo apt-get update && sudo apt-get install -y qt6-base-dev g++ ninja-build libgl-dev libxkbcommon-dev ffmpeg
           g++ -std=c++20 -fPIC -fsyntax-only -Wall $(pkg-config --cflags Qt6Core Qt6Network) src/app/Updater.cpp
       - name: Install Qt (desktop, the same version as the Android build)
         uses: jurplel/install-qt-action@v4

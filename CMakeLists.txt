@@ -11,7 +11,7 @@ if(NOT CMAKE_BUILD_TYPE)
     set(CMAKE_BUILD_TYPE Release)
 endif()
 
-find_package(Qt6 6.4 REQUIRED COMPONENTS Core Gui Qml Quick Network)
+find_package(Qt6 6.4 REQUIRED COMPONENTS Core Gui Qml Quick Network DBus)
 
 # Dropbox sync needs the app key from Dropbox's developer site (see docs/BUILDING.md). Without one it can be typed into Settings.
 set(MB_DROPBOX_APP_KEY "" CACHE STRING "The Dropbox app key for built-in sync")
@@ -43,6 +43,7 @@ set_target_properties(mbdsp PROPERTIES AUTOMOC OFF POSITION_INDEPENDENT_CODE ON)
 qt_add_executable(musicbrew
     src/app/main.cpp
     src/app/AppController.cpp src/app/AppController.hpp src/app/ChordRow.cpp
+    src/app/ImportFiles.cpp src/app/ConvertAudio.cpp src/app/ConvertAudio.hpp src/app/FileChooser.cpp src/app/FileChooser.hpp
     src/audio/MidiInput.cpp src/audio/MidiInput.hpp
     src/app/Dropbox.cpp src/app/Dropbox.hpp
     src/app/Updater.cpp src/app/Updater.hpp
@@ -86,7 +87,7 @@ qt_add_qml_module(musicbrew
 
 target_compile_definitions(musicbrew PRIVATE MB_VERSION="${PROJECT_VERSION}")
 target_compile_definitions(musicbrew PRIVATE MB_DROPBOX_APP_KEY="${MB_DROPBOX_APP_KEY}")
-target_link_libraries(musicbrew PRIVATE mbdsp Qt6::Core Qt6::Gui Qt6::Qml Qt6::Quick Qt6::Network PkgConfig::PIPEWIRE PkgConfig::SNDFILE PkgConfig::SAMPLERATE PkgConfig::LILV PkgConfig::ALSA PkgConfig::X11 ${CMAKE_DL_LIBS})
+target_link_libraries(musicbrew PRIVATE mbdsp Qt6::Core Qt6::Gui Qt6::Qml Qt6::Quick Qt6::Network Qt6::DBus PkgConfig::PIPEWIRE PkgConfig::SNDFILE PkgConfig::SAMPLERATE PkgConfig::LILV PkgConfig::ALSA PkgConfig::X11 ${CMAKE_DL_LIBS})
 target_compile_definitions(musicbrew PRIVATE MB_DEMO_DIR="${CMAKE_SOURCE_DIR}/resources/demo" MB_KITS_DIR="${CMAKE_SOURCE_DIR}/resources/kits" MB_DRUMMER_DIR="${CMAKE_SOURCE_DIR}/resources/drummer" MB_INSTRUMENTS_DIR="${CMAKE_SOURCE_DIR}/resources/instruments")
 
 # Headless engine test (no Qt, no audio device).
@@ -158,5 +159,6 @@ set(CPACK_DEBIAN_PACKAGE_SECTION sound)
 set(CPACK_DEBIAN_PACKAGE_SHLIBDEPS ON)      # works out the libraries it needs from the program itself
 # What that cannot see: the pieces Qt loads while running, and PipeWire itself.
 set(CPACK_DEBIAN_PACKAGE_DEPENDS "python3, qml6-module-qtquick, qml6-module-qtquick-window, qml6-module-qtquick-shapes, qml6-module-qtqml-workerscript, qt6-qpa-plugins, qt6-wayland, pipewire")
+set(CPACK_DEBIAN_PACKAGE_RECOMMENDS "ffmpeg")      # reads M4A and other kinds libsndfile does not
 set(CPACK_STRIP_FILES ON)
 include(CPack)

@@ -54,6 +54,7 @@ Window {
     onMixerChanged: if (mixer) playOpen = false
     onRollOpenChanged: if (rollOpen) playOpen = false
     Connections { target: App; function onSelectedTrackChanged() { if (!App.instrumentShown) win.playOpen = false } }
+    function importFiles() { if (!App.tablet) App.importFiles(); else if (songPicker.item) songPicker.item.askFiles() }
     function newInstrument() { const had = Song.tracks.length; App.addInstrument("piano"); if (App.tablet && Song.tracks.length > had) playOpen = true }
 
     // The transport keys rest while the song menu is open, so they can be typed into the name.
@@ -415,13 +416,13 @@ Window {
                     spacing: 4
                     Text { text: "+"; color: Theme.subText; font.family: Theme.uiFont; font.pixelSize: 13; font.bold: true; anchors.verticalCenter: parent.verticalCenter }
                     Repeater {
-                        model: [{ t: "Drums", n: "Add a Drummer track" }, { t: "Audio", n: "Add an audio track to record onto" }, { t: "Instruments", n: "Add an instrument track: pianos, keys, strings, basses and more, or an instrument plugin" }, { t: "MIDI", n: "Add a MIDI file as instrument tracks" }, { t: "Suno", n: "Add stems downloaded from Suno" }].slice(0, App.tablet ? 3 : 5)
+                        model: [{ t: "Drums", n: "Add a Drummer track" }, { t: "Audio", n: "Add an audio track to record onto" }, { t: "Instruments", n: "Add an instrument track: pianos, keys, strings, basses and more, or an instrument plugin" }, { t: "Import", n: "Import audio or MIDI files as new tracks" }, { t: "Suno", n: "Add stems downloaded from Suno" }].slice(0, App.tablet ? 4 : 5)
                         Rectangle {
                             height: 20; width: addText.width + 8; radius: 5; color: "transparent"; border.width: 1; border.color: Theme.border
-                            opacity: index === 0 && App.busy ? 0.5 : 1
+                            opacity: (index === 0 || index === 3) && App.busy ? 0.5 : 1
                             Accessible.role: Accessible.Button; Accessible.name: modelData.n
                             Text { id: addText; anchors.centerIn: parent; text: modelData.t; color: Theme.text; font.family: Theme.uiFont; font.pixelSize: 10; font.bold: true }
-                            TapHandler { onTapped: index === 0 ? App.addDrummer(-1) : index === 1 ? App.addAudioTrack() : index === 2 ? win.newInstrument() : index === 3 ? App.chooseMidiFile() : App.suno.look() }
+                            TapHandler { onTapped: index === 0 ? App.addDrummer(-1) : index === 1 ? App.addAudioTrack() : index === 2 ? win.newInstrument() : index === 3 ? win.importFiles() : App.suno.look() }
                         }
                     }
                 }
@@ -461,7 +462,7 @@ Window {
                 x: 12; y: 46 + win.chordH; width: parent.width - 24; spacing: 12
                 Text {
                     width: parent.width; wrapMode: Text.WordWrap
-                    text: App.tablet ? "Open a song, or start one with a Drummer. Songs come from Dropbox (sign in under the settings cog) or from a file on this tablet." : "No tracks yet. Add a Drummer to start a song, drop audio files anywhere on this window, or bring in stems from Suno."
+                    text: App.tablet ? "Open a song, or start one with a Drummer. Songs come from Dropbox (sign in under the settings cog) or from a file on this tablet. Import brings in audio and MIDI files." : "No tracks yet. Add a Drummer to start a song, use Import (or drop files anywhere on this window), or bring in stems from Suno."
                     color: Theme.subText; font.family: Theme.uiFont; font.pixelSize: 12
                 }
                 PillButton { visible: App.tablet; text: "Open a song"; onClicked: songMenu.open() }

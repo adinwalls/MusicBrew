@@ -9,8 +9,10 @@
 #include "SunoInbox.hpp"
 #include "../engine/TrackEffects.hpp"
 #include "../engine/Amp.hpp"
+#include <QFileInfo>
 #include <QJsonArray>
 #include <QObject>
+#include <QSet>
 #include <QString>
 #include <QStringList>
 #include <QTimer>
@@ -334,7 +336,6 @@ public:
     Q_INVOKABLE void addInstrument(const QString& id = QStringLiteral("piano"));   // a track that plays notes: a sound from instrumentSounds
     Q_INVOKABLE void playNote(int pitch, double velocity);     // a key on the screen pressed (velocity 0: let go)
     Q_INVOKABLE void chooseInstrument();                       // the list of instrument plugins on this computer, to play the selected track
-    Q_INVOKABLE void chooseMidiFile();                         // the MIDI files in Downloads, Music, Desktop and Documents, newest first
     // Adds the parts of a MIDI file (.mid) as instrument tracks, starting on the playhead's bar. One undo step.
     Q_INVOKABLE bool importMidi(const QString& path);
     // The piano roll: notes of one clip, by their number in the clip's "notes" list (beat, length, pitch, velocity, number).
@@ -345,6 +346,8 @@ public:
     Q_INVOKABLE void removeNote(int track, int clip, int note);
     Q_INVOKABLE void fixTiming(int track, int clip, double grid);   // moves every note's start to the nearest grid line
     Q_INVOKABLE void loadKeysDemo();                            // a few bars of piano, bass and pad
+    Q_INVOKABLE void importFiles();                             // the system's file chooser, for audio and MIDI files (a tablet has its own: SongPicker.qml)
+    // Audio files become audio tracks and MIDI files instrument tracks, once they are read (busy until then).
     Q_INVOKABLE void addAudioFiles(const QList<QUrl>& files);
     // A Drummer track: Big Rusty Drums playing an 8-bar rock groove, at the groove's own tempo.
     Q_INVOKABLE void loadDemo();
@@ -554,6 +557,15 @@ private:
     int selected = -1;
     bool loading = false;
     std::thread loader;
+    struct Imported;                                      // what an import has read
+    void addImported(const std::shared_ptr<Imported>& got);
+    void listImportFiles();
+    void tidyImports();
+    class FileChooser* chooser = nullptr;
+    std::map<QString, std::shared_ptr<const musicbrew::AudioClip>> readAlready;      // Suno stems that came in with an import
+    void addClip(const std::shared_ptr<const musicbrew::AudioClip>& clip, const QString& kind, double startBeat, int repeatEveryBeats);
+    bool sameAudio(const QFileInfo& a, const QFileInfo& b);
+    QSet<QString> sameFiles;
     std::shared_ptr<const musicbrew::DrummerLibrary> library;
     std::map<QString, std::shared_ptr<const musicbrew::DrumKit>> kits;   // loaded on first use, shared by every Drummer track
     QString mood;

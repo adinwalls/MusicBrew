@@ -35,7 +35,7 @@ if grep -E "contains no type named|could not be loaded|ReferenceError|TypeError|
   echo "::error::MusicBrew reported an error or closed while opening."; exit 1
 fi
 # Running is still not playing: the first sound must have been unpacked and loaded, and Android must be asking for audio.
-sed -n 's/.*MusicBrew: \(sound\|audio\|demo\|song\|export\|take\|screen\) /\1 /p' logcat.txt | sort -u | while read -r line; do echo "::notice::$line"; done
+sed -n 's/.*MusicBrew: \(sound\|audio\|demo\|song\|export\|import\|take\|screen\) /\1 /p' logcat.txt | sort -u | while read -r line; do echo "::notice::$line"; done
 if ! grep -q "MusicBrew: sound ready" logcat.txt || ! grep -q "MusicBrew: audio running" logcat.txt; then
   # What the app and Android said about it, where it can be read without downloading the log.
   adb shell "ps -A -o PID,ETIME,TIME,S,NAME | grep musicbrew" | while read -r line; do echo "::notice::$line"; done
@@ -43,7 +43,7 @@ if ! grep -q "MusicBrew: sound ready" logcat.txt || ! grep -q "MusicBrew: audio 
 fi
 grep -q "MusicBrew: sound ready" logcat.txt || { echo "::error::The first sound did not load."; exit 1; }
 grep -q "MusicBrew: audio running" logcat.txt || { echo "::error::Android never asked MusicBrew for sound."; exit 1; }
-for want in "song opened" "song playing" "export done" "take done"; do
+for want in "song opened" "song playing" "export done" "import done" "take done"; do
   grep -q "MusicBrew: $want" logcat.txt || { echo "::error::The song check did not get as far as: $want."; exit 1; }
 done
 # Android may remake an app's window while it is still starting, which once froze it for good. Changing the navigation bar

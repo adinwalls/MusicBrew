@@ -89,6 +89,7 @@ AppController::AppController(bool startAudio, QObject* parent) : QObject(parent)
         say(QStringLiteral("“%1” was changed here and on another computer. Both are kept: the other one is “%2”.").arg(n, copy));
     });
     QTimer::singleShot(1500, cloud, &Dropbox::syncNow);
+    tidyImports();
     connect(&autosaveTimer, &QTimer::timeout, this, &AppController::autosave);
     followTimer.setSingleShot(true); followTimer.setInterval(450);
     connect(&followTimer, &QTimer::timeout, this, &AppController::followTempo);
@@ -569,7 +570,7 @@ void AppController::closePluginSheet()
 void AppController::addPlugin(int target, const QString& uri)
 {
     if (target == 2) { setInstrumentPlugin(uri); return; }
-    if (target == 3) { sheet.clear(); emit pluginsChanged(); importMidi(uri); return; }
+    if (target == 3) { sheet.clear(); emit pluginsChanged(); addAudioFiles({ QUrl::fromLocalFile(uri) }); return; }
     auto* held = pluginSlots(target);
     if (!held || taking || exporting) return;
     int at = 0;
@@ -2494,6 +2495,12 @@ bool AppController::addFile(const QString& path, const QString& kind, double sta
         say(QStringLiteral("Could not load %1: %2").arg(QFileInfo(path).fileName(), QString::fromStdString(error)));
         return false;
     }
+    addClip(clip, kind, startBeat, repeatEveryBeats);
+    return true;
+}
+
+void AppController::addClip(const std::shared_ptr<const musicbrew::AudioClip>& clip, const QString& kind, double startBeat, int repeatEveryBeats)
+{
     musicbrew::Track t;
     t.name = clip->name;
     t.kind = kind.toStdString();
@@ -2504,73 +2511,9 @@ bool AppController::addFile(const QString& path, const QString& kind, double sta
         t.regions.push_back({ clip, startBeat });
     guessSound(t);
     session.tracks.push_back(std::move(t));
-    return true;
 }
 
-static bool isMidiFile(const QString& path)
-{
-    const QString ext = QFileInfo(path).suffix().toLower();
-    return ext == QLatin1String("mid") || ext == QLatin1String("midi") || ext == QLatin1String("smf") || ext == QLatin1String("kar");
-}
-
-void AppController::addAudioFiles(const QList<QUrl>& dropped)
-{
-    // MIDI files become instrument tracks; everything else is audio.
-    QList<QUrl> files;
-    for (const QUrl& u : dropped)
-        if (u.isLocalFile() && isMidiFile(u.toLocalFile())) importMidi(u.toLocalFile());
-        else files << u;
-    if (files.isEmpty()) return;
-    // A Suno zip, or stems from Suno, go in as one song: named, coloured together and tempo-matched.
-    QStringList local;
-    for (const QUrl& u : files) if (u.isLocalFile()) local << u.toLocalFile();
-    if (!taking && !exporting && inbox->take(local)) return;
-    remember();
-    int added = 0;
-    for (const QUrl& u : files)
-        if (u.isLocalFile() && session.tracks.size() < 32 && addFile(u.toLocalFile(), "audio", 0.0, 0)) ++added;
-    if (added == 0) return;
-    say(added == 1 ? QStringLiteral("Added 1 track.") : QStringLiteral("Added %1 tracks.").arg(added));
-    sessionChanged();
-    // The first long file dropped on an empty song sets the song's tempo and grid.
-    if ((int) session.tracks.size() == added && !session.tracks[0].regions.empty()
-        && session.tracks[0].regions[0].clip->frames() > (long) (30.0 * engine.sampleRate())) matchTempo(0);
-}
-
-// ---------------- MIDI files ----------------
-
-void AppController::chooseMidiFile()
-{
-    // The places a downloaded or exported MIDI file usually ends up, looked through a few folders deep.
-    struct Found { QString path; QDateTime when; QString where; };
-    std::vector<Found> found;
-    const QString home = QDir::homePath();
-    const QStandardPaths::StandardLocation places[] = { QStandardPaths::DownloadLocation, QStandardPaths::MusicLocation, QStandardPaths::DesktopLocation, QStandardPaths::DocumentsLocation };
-    QStringList seen;
-    for (auto place : places)
-    {
-        const QString root = QStandardPaths::writableLocation(place);
-        if (root.isEmpty() || root == home || seen.contains(root) || !QDir(root).exists()) continue;
-        seen << root;
-        std::function<void(const QString&, int)> look = [&](const QString& dir, int depth) {
-            const QFileInfoList entries = QDir(dir).entryInfoList(QDir::Files | QDir::Dirs | QDir::NoDotAndDotDot | QDir::Readable, QDir::Name);
-            for (const QFileInfo& f : entries)
-            {
-                if (found.size() >= 500) return;
-                if (f.isDir()) { if (depth < 3 && !f.fileName().startsWith(QLatin1Char('.')) && !f.fileName().endsWith(QLatin1String(".musicbrew"))) look(f.filePath(), depth + 1); }
-                else if (isMidiFile(f.filePath())) found.push_back({ f.filePath(), f.lastModified(), QDir(home).relativeFilePath(f.path()) });
-            }
-        };
-        look(root, 0);
-    }
-    std::sort(found.begin(), found.end(), [](const Found& a, const Found& b) { return a.when > b.when; });
-    QVariantList list;
-    for (const auto& f : found)
-        list.append(QVariantMap { { "uri", f.path }, { "name", QFileInfo(f.path).completeBaseName() }, { "maker", f.where + QStringLiteral(" · ") + QLocale().toString(f.when.date(), QLocale::ShortFormat) } });
-    sheet = { { "mode", QStringLiteral("choose") }, { "target", 3 }, { "list", list }, { "title", QStringLiteral("Add a MIDI file") }, { "hint", QStringLiteral("Type to find a MIDI file") },
-              { "empty", QStringLiteral("No MIDI files (.mid) were found in Downloads, Music, Desktop or Documents. You can also drag one onto the window from the Files app.") } };
-    emit pluginsChanged();
-}
+// ---------------- MIDI files (ImportFiles.cpp calls this) ----------------
 
 bool AppController::importMidi(const QString& path)
 {
@@ -2648,7 +2591,7 @@ void AppController::addSunoStems(const QStringList& files, const QString& title)
     {
         if (!SunoInbox::isAudio(f)) continue;       // Suno's zip can hold a MIDI file too; not used yet
         std::string error;
-        auto clip = musicbrew::AudioClip::load(f.toStdString(), engine.sampleRate(), error);
+        auto clip = readAlready.count(f) ? readAlready[f] : musicbrew::AudioClip::load(f.toStdString(), engine.sampleRate(), error);
         if (!clip || clip->frames() == 0) { unread << QFileInfo(f).fileName(); continue; }
         all.push_back({ musicbrew::suno::readName(QFileInfo(f).completeBaseName().toStdString(), title.toStdString()), clip, f });
     }
@@ -3115,6 +3058,23 @@ bool AppController::recover()
     return true;
 }
 
+// Whether two files hold the same audio. Read through once and then remembered, so saving stays quick.
+static QString pairOf(const QFileInfo& a, const QFileInfo& b)
+{
+    return QStringLiteral("%1|%2|%3|%4|%5").arg(a.absoluteFilePath(), b.absoluteFilePath()).arg(a.size()).arg(a.lastModified().toMSecsSinceEpoch()).arg(b.lastModified().toMSecsSinceEpoch());
+}
+bool AppController::sameAudio(const QFileInfo& a, const QFileInfo& b)
+{
+    if (a.size() != b.size()) return false;
+    const QString key = pairOf(a, b);
+    if (sameFiles.contains(key)) return true;
+    QFile x(a.filePath()), y(b.filePath());
+    if (!x.open(QIODevice::ReadOnly) || !y.open(QIODevice::ReadOnly)) return !x.exists();      // the original is gone: the song's own copy is all there is
+    while (!x.atEnd()) { const QByteArray p = x.read(1 << 20); if (p.isEmpty() || p != y.read(1 << 20)) return false; }
+    sameFiles.insert(key);
+    return true;
+}
+
 bool AppController::saveTo(const QString& folder, bool recovery)
 {
     catchUp();
@@ -3134,12 +3094,16 @@ bool AppController::saveTo(const QString& folder, bool recovery)
                 bool taken = false;
                 for (const auto& [other, used] : stored) taken = taken || used == file;
                 const QFileInfo there(QDir(audioDir).filePath(file));
-                // the same name on disk is fine if it is the same file from an earlier save
-                if (!taken && (!there.exists() || there.size() == src.size())) break;
+                // the same name on disk is fine if it is the same file from an earlier save (a newer export of a part has its name, and often its size)
+                if (!taken && (!there.exists() || sameAudio(src, there))) break;
                 file = src.completeBaseName() + QStringLiteral(" %1.").arg(n) + src.suffix();
             }
             const QString target = QDir(audioDir).filePath(file);
-            if (!QFile::exists(target) && !QFile::copy(src.filePath(), target)) return QString();
+            if (!QFile::exists(target))
+            {
+                if (!QFile::copy(src.filePath(), target)) return QString();
+                sameFiles.insert(pairOf(src, QFileInfo(target)));
+            }
         }
         stored[source] = file;
         return file;
@@ -3787,6 +3751,14 @@ void AppController::checkUp()
         setPlaying(false);
         const bool ok = exportNow(QString());
         qInfo("MusicBrew: export %s: %s", ok ? "done" : "failed", qPrintable(msg));
+#if defined(__ANDROID__)
+        const size_t before = session.tracks.size();       // an M4A, through Android's own decoder
+        addAudioFiles({ QUrl(QStringLiteral("assets:/check/tone.m4a")) });
+        finishLoading();
+        const auto* in = session.tracks.size() == before + 1 && !session.tracks.back().regions.empty() ? session.tracks.back().regions[0].clip.get() : nullptr;
+        const double loud = in ? *std::max_element(in->left.begin(), in->left.end()) : 0.0;
+        qInfo("MusicBrew: import %s, %.2f s, peak %.2f: %s", in && in->frames() > 0.9 * in->sampleRate && in->frames() < 1.2 * in->sampleRate && loud > 0.05 ? "done" : "failed", in ? (double) in->frames() / in->sampleRate : 0.0, loud, qPrintable(msg));
+#endif
         addAudioTrack();
         record();
         QTimer::singleShot(8000, this, [this] {      // the count-in takes 2.5 seconds of it

@@ -81,6 +81,44 @@ int main(int argc, char** argv)
     a.exportStemsNow(place.filePath("tracks"));
     check(QDir(place.filePath("tracks")).entryList({ "*.wav" }).size() == 4, "every track exports, instruments too: " + a.message());
 
+    {   // Importing: audio files, an M4A, a MIDI file, and what cannot be read, all chosen together.
+        a.newSong();
+        const QString in = place.filePath("chosen");
+        write(in + "/vocal.wav", tone(2.0, 44100));
+        QFile::copy(QStringLiteral(MB_LIBRARY "/check/tone.m4a"), in + "/voice memo.m4a");
+        const QByteArray midi = QByteArray::fromHex("4d546864000000060000000101e0" "4d54726b0000001400903c64" "8360803c00" "00904064" "8360804000" "00ff2f00");
+        write(in + "/tune.mid", midi); write(in + "/no ending", midi);
+        write(in + "/notes.txt", "shopping"); write(in + "/song.zip", "PK");
+        QList<QUrl> urls;
+        for (const char* f : { "vocal.wav", "voice memo.m4a", "tune.mid", "no ending", "notes.txt", "song.zip" }) urls << QUrl::fromLocalFile(in + "/" + f);
+        a.addAudioFiles(urls);
+        check(a.busy(), "importing does not hold the screen up");
+        wait();
+        QStringList kinds; for (const QVariant& v : a.tracks()) kinds << v.toMap()["name"].toString();
+        check(a.tracks().size() == 4, "two audio and two MIDI files give four tracks: " + kinds.join(", ") + " | " + a.message());
+        check(a.message().contains("notes.txt") && a.message().contains("song.zip") && !a.message().contains("Ctrl"), "and the other two are named");
+        QDir(in).removeRecursively();
+        check(a.saveSong("Imported"), "it saves after the originals are gone: " + a.message());
+        const QStringList kept = QDir(songs + "/Imported.musicbrew/Audio").entryList(QDir::Files);
+        check(kept == QStringList({ "vocal.wav", "voice memo.wav" }), "the song holds its own copies, the M4A as a WAV: " + kept.join(", "));
+        // The same name and size, but another recording: it must not be taken for the one the song already has.
+        QByteArray other = tone(2.0, 44100); for (int i = 44; i < other.size(); ++i) other[i] = 0;
+        write(in + "/vocal.wav", other);
+        a.addAudioFiles({ QUrl::fromLocalFile(in + "/vocal.wav") }); wait(); a.saveSong();
+        QFile second(songs + "/Imported.musicbrew/Audio/vocal 2.wav");
+        check(second.open(QIODevice::ReadOnly) && second.readAll() == other, "a newer file of the same name and size is kept beside the old one");
+        a.saveSong();
+        check(QDir(songs + "/Imported.musicbrew/Audio").entryList(QDir::Files).size() == 3, "and saving again copies nothing more");
+        a.newSong(); a.openSong(songs + "/Imported.musicbrew"); wait();
+        check(a.tracks().size() == 5 && a.message().startsWith("Opened") && !a.message().contains("could not"), "it opens again: " + a.message());
+        for (const char* f : { "Drums", "Bass", "Vocals" }) write(in + "/" + QString::number(f[0] % 7) + " " + f + ".wav", tone(1.0, 44100));
+        a.newSong(); urls.clear();
+        for (const QFileInfo& f : QDir(in).entryInfoList({ "? *.wav" }, QDir::Files)) urls << QUrl::fromLocalFile(f.filePath());
+        a.addAudioFiles(urls); wait();
+        check(a.tracks().size() == 3, "stems from Suno go in as one song: " + a.message());
+        a.newSong();
+    }
+
     // A song from the desktop with things the tablet cannot load.
     const QJsonObject plug { { "uri", "urn:example:verb" }, { "name", "Verb" }, { "enabled", true }, { "state", "abc" } };
     const QJsonObject synth { { "uri", "urn:example:synth" }, { "name", "Big Synth" }, { "state", "xyz" } };

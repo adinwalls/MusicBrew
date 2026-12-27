@@ -34,6 +34,8 @@ foreach(part instruments kits drummer)
     file(COPY ${MB_ROOT}/resources/${part} DESTINATION ${MB_PACKAGE}/assets)
 endforeach()
 
+file(COPY ${CMAKE_CURRENT_SOURCE_DIR}/check DESTINATION ${MB_PACKAGE}/assets)       # one second of a tone, for the self-check on simulated devices
+
 # The sound engine, the same files the Pop!_OS app is made from.
 include(Airwindows.cmake)
 set(MB_ARM ${CMAKE_CURRENT_BINARY_DIR}/airwindows)
@@ -57,7 +59,7 @@ set_target_properties(mbdsp PROPERTIES AUTOMOC OFF POSITION_INDEPENDENT_CODE ON)
 
 # The studio, without its own main(): the app and song-test are both made from it.
 set(MB_STUDIO
-    ${MB_SRC}/app/AppController.cpp ${MB_SRC}/app/AppController.hpp ${MB_SRC}/app/ChordRow.cpp ${MB_SRC}/app/Dropbox.cpp ${MB_SRC}/app/Dropbox.hpp
+    ${MB_SRC}/app/AppController.cpp ${MB_SRC}/app/AppController.hpp ${MB_SRC}/app/ChordRow.cpp ${MB_SRC}/app/ImportFiles.cpp ${MB_SRC}/app/ConvertAudio.cpp ${MB_SRC}/app/ConvertAudio.hpp ${MB_SRC}/app/Dropbox.cpp ${MB_SRC}/app/Dropbox.hpp
     ${MB_SRC}/app/Updater.cpp ${MB_SRC}/app/Updater.hpp ${MB_SRC}/app/SunoInbox.cpp ${MB_SRC}/app/SunoInbox.hpp
     Shelf.cpp TabletAudio.cpp AudioOut.cpp AudioIn.cpp Microphone.cpp NoPlugins.cpp BringSong.cpp)
 set(MB_DROPBOX_APP_KEY "" CACHE STRING "The Dropbox app key for built-in sync")
@@ -105,7 +107,7 @@ if(ANDROID)
 endif()
 target_link_libraries(musicbrew PRIVATE mbstudio Qt6::Quick)
 if(ANDROID)
-    target_link_libraries(musicbrew PRIVATE aaudio)
+    target_link_libraries(musicbrew PRIVATE aaudio mediandk)
 else()
     # Plays every sound through the same code as the tablet, without a screen or a speaker.
     qt_add_executable(player-test player_test.cpp Player.cpp Player.hpp ${MB_STUDIO})

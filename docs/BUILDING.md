@@ -15,6 +15,8 @@ sudo apt install build-essential cmake ninja-build pkg-config \
   qml6-module-qtquick qml6-module-qtquick-window qml6-module-qtquick-shapes qml6-module-qtqml-workerscript
 ```
 
+`ffmpeg` is optional: with it, M4A files can be imported.
+
 ## 2. Get the code and build
 
 First time:
