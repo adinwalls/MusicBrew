@@ -65,6 +65,12 @@ Rectangle {
             Text { anchors.verticalCenter: parent.verticalCenter; text: "Grid"; color: Theme.subText; font.family: Theme.uiFont; font.pixelSize: 11; leftPadding: 8 }
             Segment { anchors.verticalCenter: parent.verticalCenter; height: Math.round(28 * Theme.unit); labels: ["1/4", "1/8", "1/16"]; current: root.gridChoice; onPicked: (i) => root.gridChoice = i }
             PillButton { anchors.verticalCenter: parent.verticalCenter; height: Math.round(28 * Theme.unit); text: "Fix timing"; onClicked: App.fixTiming(root.trackIndex, root.clipIndex, root.grid) }
+            Row {       // the whole clip, a semitone at a time
+                anchors.verticalCenter: parent.verticalCenter; spacing: 6; visible: !root.chosen
+                Text { anchors.verticalCenter: parent.verticalCenter; text: "Semitone"; color: Theme.subText; font.family: Theme.uiFont; font.pixelSize: 11; leftPadding: 8 }
+                PillButton { anchors.verticalCenter: parent.verticalCenter; height: Math.round(28 * Theme.unit); text: "▼"; Accessible.name: "Every note a semitone lower"; onClicked: App.shiftNotes(root.trackIndex, root.clipIndex, -1) }
+                PillButton { anchors.verticalCenter: parent.verticalCenter; height: Math.round(28 * Theme.unit); text: "▲"; Accessible.name: "Every note a semitone higher"; onClicked: App.shiftNotes(root.trackIndex, root.clipIndex, 1) }
+            }
             Row {       // the selected note: how hard it is played, and a way to remove it
                 anchors.verticalCenter: parent.verticalCenter; spacing: 8; visible: !!root.chosen
                 Text { anchors.verticalCenter: parent.verticalCenter; text: "Soft"; color: Theme.subText; font.family: Theme.uiFont; font.pixelSize: 11; leftPadding: 8 }
@@ -90,7 +96,7 @@ Rectangle {
         }
         Text {
             anchors { right: doneButton.left; rightMargin: 14; verticalCenter: parent.verticalCenter }
-            visible: !root.chosen && bar.width > 900
+            visible: !root.chosen && bar.width > 1060
             text: "Click to add a note · drag to move · drag its end to stretch"
             color: Theme.subText; font.family: Theme.uiFont; font.pixelSize: 11
         }

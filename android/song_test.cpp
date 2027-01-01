@@ -315,6 +315,39 @@ int main(int argc, char** argv)
         a.seek(48); a.splitSection(); wait(); check(a.drumHits(0, 0, 200).size() == 300 && a.songBeats() == 100.0, "and keeps its length when it is cut into sections");
     }
 
+    // ---- MIDI from Suno Studio: under its audio second for second, whatever the bars, the tempo or the playhead; and its key ----
+    {
+        // Seven chords' worth of B flat major, a note every half second at 120 BPM, as Suno names its files.
+        const int scale[] = { 58, 62, 65, 58, 60, 62, 63, 65, 67, 69, 70, 65, 62, 58 };
+        QByteArray track; auto ev = [&](int wait, std::initializer_list<int> b) { if (wait > 127) track.append((char) (0x80 | wait >> 7)); track.append((char) (wait & 127)); for (int x : b) track.append((char) x); };
+        ev(0, { 0xff, 0x51, 3, 0x07, 0xa1, 0x20 }); ev(0, { 0xff, 3, 12 }); track += "Synth MIDI 2";
+        for (int k = 0; k < 70; ++k) { ev(k ? 80 : 0, { 0x90, scale[k % 14], 90 }); ev(400, { 0x80, scale[k % 14], 0 }); }
+        ev(0, { 0xff, 0x2f, 0 });
+        QByteArray mid("MThd\0\0\0\6\0\0\0\1\1\xe0MTrk", 18); const quint32 n = (quint32) track.size(); for (int k = 3; k >= 0; --k) mid.append((char) (n >> (8 * k))); mid += track;
+        write(place.filePath("My song synth.mid"), mid); write(place.filePath("My song.wav"), tone(40.0, 8000));
+        const QUrl synth = QUrl::fromLocalFile(place.filePath("My song synth.mid")), audio = QUrl::fromLocalFile(place.filePath("My song.wav"));
+        const auto notes = [&](int t) { a.saveSong("Suno midi"); return read(project("Suno midi"))["tracks"].toArray()[t].toObject()["instrument"].toObject()["clips"].toArray()[0].toObject(); };
+
+        a.newSong(); a.addAudioFiles({ synth }); wait(); wait();
+        check(a.tempo() == 120.0 && a.songKey().startsWith(QString::fromUtf8("B\u266d")) && a.offer().isEmpty(), "an empty song takes its tempo and key: " + a.songKey() + ". " + a.message());
+
+        a.newSong(); a.addAudioFiles({ synth, audio }); wait(); wait();
+        check(a.tempo() == 120.0 && a.tracks().size() == 2, QStringLiteral("imported with its audio, the file's tempo counts (%1 BPM)").arg(a.tempo()));
+
+        a.newSong(); a.addAudioTrack(); a.setTempo(100); a.addAudioFiles({ audio }); wait(); a.setTempo(100); wait(); a.seek(21); a.addAudioFiles({ synth }); wait(); wait();
+        const double at = a.tempo() / 60.0;      // beats in a second
+        const QJsonObject c = notes(2);
+        check(std::fabs(c["startBeat"].toDouble() + c["notes"].toArray()[20].toArray()[0].toDouble() - 10.0 * at) < 0.01, QStringLiteral("with its audio there, a note 10 s in stays 10 s in (beat %1 at %2 BPM)").arg(c["startBeat"].toDouble() + c["notes"].toArray()[20].toArray()[0].toDouble()).arg(a.tempo()));
+
+        // A song in F sharp major already: the offer, and what it does.
+        QJsonObject o = read(project("Suno midi")); o["key"] = 6; o["keyMinor"] = false; write(project("Suno midi"), QJsonDocument(o).toJson());
+        a.newSong(); a.openSong(songs + "/Suno midi.musicbrew"); wait(); a.addAudioFiles({ synth }); wait(); wait();
+        check(!a.offer().isEmpty(), "notes in another key are pointed out: " + a.message() + " [" + a.offer() + "]");
+        const int was = notes(3)["notes"].toArray()[0].toArray()[2].toInt(); a.addAudioFiles({ synth }); wait(); wait(); a.takeOffer();
+        check(was == 58 && notes(4)["notes"].toArray()[0].toArray()[2].toInt() == 54 && notes(3)["notes"].toArray()[0].toArray()[2].toInt() == 58 && a.offer().isEmpty(), "and moved when asked, only the new ones: " + a.message());
+        a.undoTake(); check(notes(4)["notes"].toArray()[0].toArray()[2].toInt() == 58, "undo puts them back");
+    }
+
     // ---- Share ----
     {
         QDir().mkpath(place.filePath("share")); const QDir out(place.filePath("share"));

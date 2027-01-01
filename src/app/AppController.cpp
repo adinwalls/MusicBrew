@@ -2615,7 +2615,44 @@ bool AppController::importMidi(const QString& path)
         const double g = session.gridOffset, at = std::max(0.0, engine.positionBeats());
         start = at <= g ? g : g + std::floor((at - g) / 4.0 + 1e-6) * 4.0;
     }
-    const std::string group = "midi:" + std::to_string(QDateTime::currentMSecsSinceEpoch());
+    // Suno's MIDI counts from the first moment of the song's audio, wherever its bar lines are. It goes exactly under that
+    // audio, second for second, or on the song's first bar when there is none.
+    double stretch = 1.0;
+    const bool suno = musicbrew::fromSuno(midi);
+    if (suno)
+    {
+        start = session.gridOffset;
+        const musicbrew::Region* under = nullptr; bool stem = false;
+        for (const auto& t : session.tracks)
+            for (const auto& r : t.regions)
+            {
+                const bool its = t.group.rfind("suno:", 0) == 0;
+                if (!r.clip || (!its && (r.clip->name.rfind("take-", 0) == 0 ||          // (a take recorded here can start anywhere)
+                                         (double) r.clip->frames() < 30.0 * engine.sampleRate()))) continue;
+                if (!under || (its && !stem) || (its == stem && r.startBeat < under->startBeat)) { under = &r; stem = its; }
+            }
+        if (under)
+        {
+            // `now`: the tempo the audio is in time with at the moment; `its`: the one it came with, before it was re-timed.
+            const double now = under->follows && under->tempo > 0.0 ? under->tempo : session.tempo, its = now * (under->follows ? under->rate : 1.0);
+            start = under->startBeat * now / session.tempo - (double) under->offset / engine.sampleRate() * now / 60.0;
+            if (midi.tempo > 0.0) stretch = its / midi.tempo;
+        }
+        for (auto& part : midi.parts)
+        {
+            for (auto& n : part.notes) { n.beat *= stretch; n.length *= stretch; }
+            if (start < 0.0)      // the audio was moved to begin before the song: what lies before it is left out
+            {
+                part.notes.erase(std::remove_if(part.notes.begin(), part.notes.end(), [&](const musicbrew::Note& n) { return n.beat + start < 0.0; }), part.notes.end());
+                for (auto& n : part.notes) n.beat += start;
+            }
+            double last = 0.0;
+            for (const auto& n : part.notes) last = std::max(last, n.beat + n.length);
+            part.lengthBeats = std::max(4.0, std::ceil(last / 4.0 - 1e-6) * 4.0);
+        }
+        start = std::max(0.0, start);
+    }
+    const std::string group = (suno ? "sunomidi:" : "midi:") + std::to_string(QDateTime::currentMSecsSinceEpoch());
     std::map<std::string, int> used;
     for (const auto& t : session.tracks) ++used[t.name];
     QStringList names;
@@ -2680,6 +2717,24 @@ bool AppController::importMidi(const QString& path)
     if (drums) emit drummerChanged();
     QString note = names.size() == 1 ? (drums ? QStringLiteral("Added “%1” on a drum kit. “Edit notes” shows its strokes.") : QStringLiteral("Added “%1” as an instrument track.")).arg(title)
                                      : QStringLiteral("Added “%1” as %2 tracks: %3.").arg(title).arg(names.size()).arg(names.join(QStringLiteral(", ")));
+    importKeyNote.clear();
+    if (const auto key = musicbrew::keyOfNotes(midi.parts); key.root >= 0)
+    {
+        if (session.keyRoot < 0)
+        {
+            session.keyRoot = key.root; session.keyMinor = key.minor; session.keyChoices = { { key.root, key.minor } };
+            applySongKey(); emit keyChanged();
+            importKeyNote = QStringLiteral(" It is in %1.").arg(songKey());
+        }
+        else if (const int by = musicbrew::shiftToKey(midi.parts, { session.keyRoot, session.keyMinor }); by != 0)
+        {
+            importKeyNote = QStringLiteral(" “%1” is written in %2, but the song is in %3.").arg(title, keyName(key.root, key.minor), songKey());
+            if (importOfferShift != by) importOfferTracks.clear();
+            importOfferShift = by; importOffer = QStringLiteral("Move it to %1").arg(songKey());
+            for (size_t i = (size_t) firstNew; i < session.tracks.size(); ++i) if (!session.tracks[i].noteRegions.empty()) importOfferTracks.push_back(session.tracks[i].shared);
+        }
+    }
+    note += importKeyNote;
     if (empty && midi.tempo > 0.0) note += QStringLiteral(" The song is now at %1 BPM, the file's tempo.").arg(session.tempo, 0, 'f', session.tempo == std::round(session.tempo) ? 0 : 2);
     if (midi.tempoChanges) note += QStringLiteral(" The file changes tempo later on; the song keeps one tempo, so the notes stay on their beats.");
     if (unlike > 0) note += QStringLiteral(" %1 stroke%2 for percussion the kit does not have %3 left out.").arg(unlike).arg(unlike == 1 ? QString() : QStringLiteral("s"), unlike == 1 ? QStringLiteral("was") : QStringLiteral("were"));
@@ -2688,6 +2743,32 @@ bool AppController::importMidi(const QString& path)
     note += QStringLiteral(" Ctrl+Z takes it out again.");
     say(note);
     return true;
+}
+
+void AppController::takeOffer()
+{
+    if (offer().isEmpty() || taking || exporting) return;
+    remember();
+    int moved = 0;
+    for (auto& t : session.tracks)
+        if (std::any_of(importOfferTracks.begin(), importOfferTracks.end(), [&](const auto& w) { return w.lock() == t.shared; }))
+        {
+            for (auto& r : t.noteRegions) for (auto& n : r.notes) n.pitch = std::clamp(n.pitch + importOfferShift, 0, 127);
+            ++moved;
+        }
+    importOfferTracks.clear();
+    sessionChanged();
+    say(QStringLiteral("Moved the notes %1 semitone%2 %3, into %4. Ctrl+Z puts them back.").arg(std::abs(importOfferShift)).arg(std::abs(importOfferShift) == 1 ? QString() : QStringLiteral("s"), importOfferShift < 0 ? QStringLiteral("down") : QStringLiteral("up"), songKey()));
+}
+
+void AppController::shiftNotes(int track, int clip, int semitones)
+{
+    if (taking || exporting || track < 0 || track >= (int) session.tracks.size() || clip < 0 || clip >= (int) session.tracks[(size_t) track].noteRegions.size()) return;
+    auto& r = session.tracks[(size_t) track].noteRegions[(size_t) clip];
+    for (const auto& n : r.notes) if (n.pitch + semitones < 0 || n.pitch + semitones > 127) return;
+    remember(QStringLiteral("shift %1 %2").arg(track).arg(clip));
+    for (auto& n : r.notes) n.pitch += semitones;
+    sessionChanged();
 }
 
 void AppController::addSunoStems(const QStringList& files, const QString& title)
@@ -2749,6 +2830,9 @@ void AppController::addSunoStems(const QStringList& files, const QString& title)
         const double bar = at <= g ? g : g + std::floor((at - g) / 4.0 + 1e-6) * 4.0;
         start = musicbrew::suno::startBeat(bar, downbeat, bpm > 0.0 ? bpm : session.tempo);
         if (bpm > 0.0) clipTempo = bpm;
+        // Suno's MIDI is there already: the stems go exactly over it.
+        const auto isMidi = [](const musicbrew::Track& t) { return t.group.rfind("sunomidi:", 0) == 0; };
+        if (std::any_of(session.tracks.begin(), session.tracks.end(), isMidi) && std::none_of(session.tracks.begin(), session.tracks.end(), [](const musicbrew::Track& t) { return !t.regions.empty(); })) start = g;
     }
 
     const std::string group = "suno:" + std::to_string(QDateTime::currentMSecsSinceEpoch());

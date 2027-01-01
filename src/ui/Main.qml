@@ -740,7 +740,7 @@ Window {
             // One slim line: what just happened on the left, the audio status on the right.
             Text {
                 id: said
-                anchors { left: parent.left; leftMargin: 20; right: audioRow.left; rightMargin: shareNow.visible ? shareNow.width + 36 : 24; verticalCenter: parent.verticalCenter }
+                anchors { left: parent.left; leftMargin: 20; right: audioRow.left; rightMargin: shareNow.visible ? shareNow.width + 36 : offerNow.visible ? offerNow.width + 36 : 24; verticalCenter: parent.verticalCenter }
                 elide: Text.ElideRight
                 text: App.message.length > 0 ? App.message : (App.touch ? "" : "Space: play   Enter: start   R: record   X: mixer   M: click   Ctrl+S: save")
                 color: App.message.length > 0 ? Theme.text : Theme.subText; font.family: Theme.uiFont; font.pixelSize: 12
@@ -750,6 +750,12 @@ Window {
                 visible: App.justExported; text: "Share"; height: parent.height - 6
                 x: Math.min(20 + said.implicitWidth + 12, audioRow.x - width - 24); anchors.verticalCenter: parent.verticalCenter
                 onClicked: shareSheet.open()
+            }
+            PillButton {       // notes that came in another key than the song's
+                id: offerNow
+                visible: App.offer.length > 0; text: App.offer; height: parent.height - 6
+                x: Math.min(20 + said.implicitWidth + 12, audioRow.x - width - 24); anchors.verticalCenter: parent.verticalCenter
+                onClicked: App.takeOffer()
             }
             Row {
                 id: audioRow

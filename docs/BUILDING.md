@@ -353,6 +353,8 @@ Any LV2 effect plugin on the computer (in `~/.lv2` or `/usr/lib/lv2`) can go on 
    there. The recorded ones are built from public recordings by `tools/instruments/build_sampled.py`,
    the synths by `synth_sounds.py` beside it. The synth basses and leads play one note at a time; Glide lead, Soft lead, Fold growl
    and Reese slide when the next key goes down before the last is let go. **Chords and strum** strums by itself while a chord is held.
+   MIDI from Suno Studio is placed exactly under the song's audio. If it was written in another key than the song, a
+   button beside the message moves it into the song's key. *Semitone ▼ ▲* above the notes moves a clip by hand.
 3. **Play it.** A MIDI keyboard is listened to as soon as it is plugged in: there is nothing to set up, and the line
    above the keys names the keyboard it hears. Without one, click or slide along the keys on the screen (lower
    down on a key plays it harder; **Lower** and **Higher** move the keyboard by an octave). The keyboard always

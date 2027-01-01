@@ -2,6 +2,7 @@
 #include "MidiFile.hpp"
 
 #include <algorithm>
+#include <array>
 #include <cctype>
 #include <cmath>
 #include <fstream>
@@ -64,6 +65,66 @@ bool MidiPart::drums() const
     for (char& c : n) c = (char) std::tolower((unsigned char) c);
     if ((n.find("drum") == std::string::npos && n.find("percussion") == std::string::npos) || n.find("steel") != std::string::npos || n.find("bass") != std::string::npos) return false;
     return std::all_of(notes.begin(), notes.end(), [](const Note& x) { return x.pitch >= 35 && x.pitch <= 81; });
+}
+
+bool fromSuno(const MidiSong& song)
+{
+    for (const auto& p : song.parts)
+    {
+        std::string n = p.name;
+        while (!n.empty() && std::isdigit((unsigned char) n.back())) n.pop_back();
+        while (!n.empty() && n.back() == ' ') n.pop_back();
+        if (n.size() < 6 || n.compare(n.size() - 5, 5, " MIDI") != 0) return false;
+    }
+    return !song.parts.empty();
+}
+
+static std::array<double, 12> sounding(const std::vector<MidiPart>& parts, int& count)
+{
+    std::array<double, 12> c {};
+    count = 0;
+    for (const auto& p : parts)
+        if (!p.drums()) for (const auto& n : p.notes) { c[(size_t) (((n.pitch % 12) + 12) % 12)] += std::clamp(n.length, 0.05, 4.0); ++count; }
+    return c;
+}
+
+NotesKey keyOfNotes(const std::vector<MidiPart>& parts)
+{
+    static const double kMajor[12] = { 6.35, 2.23, 3.48, 2.33, 4.38, 4.09, 2.52, 5.19, 2.39, 3.66, 2.29, 2.88 }, kMinor[12] = { 6.33, 2.68, 3.52, 5.38, 2.60, 3.53, 2.54, 4.75, 3.98, 2.69, 3.34, 3.17 };
+    int count = 0;
+    const auto c = sounding(parts, count);
+    if (count < 16) return {};
+    NotesKey best; double most = -2.0;
+    for (int minor = 0; minor < 2; ++minor)
+        for (int root = 0; root < 12; ++root)
+        {
+            const double* p = minor ? kMinor : kMajor;
+            double mc = 0, mp = 0, cp = 0, cc = 0, pp = 0;
+            for (int k = 0; k < 12; ++k) { mc += c[(size_t) k] / 12.0; mp += p[k] / 12.0; }
+            for (int k = 0; k < 12; ++k) { const double a = c[(size_t) ((k + root) % 12)] - mc, b = p[k] - mp; cp += a * b; cc += a * a; pp += b * b; }
+            const double r = cc > 0.0 ? cp / std::sqrt(cc * pp) : -1.0;
+            if (r > most) { most = r; best = { root, minor == 1 }; }
+        }
+    return most > 0.5 ? best : NotesKey {};
+}
+
+double fitsKey(const std::vector<MidiPart>& parts, NotesKey key)
+{
+    if (key.root < 0) return 1.0;
+    int count = 0;
+    const auto c = sounding(parts, count);
+    const int major = (key.root + (key.minor ? 3 : 0)) % 12;      // a minor key has the notes of the major key three semitones up
+    double in = 0.0, all = 0.0;
+    for (int k = 0; k < 12; ++k) { all += c[(size_t) ((k + major) % 12)]; if (k == 0 || k == 2 || k == 4 || k == 5 || k == 7 || k == 9 || k == 11) in += c[(size_t) ((k + major) % 12)]; }
+    return all > 0.0 ? in / all : 1.0;
+}
+
+int shiftToKey(const std::vector<MidiPart>& parts, NotesKey song)
+{
+    const NotesKey own = keyOfNotes(parts);
+    if (own.root < 0 || song.root < 0 || fitsKey(parts, song) >= 0.85 || fitsKey(parts, own) < 0.9) return 0;
+    const int by = ((song.root + (song.minor ? 3 : 0)) - (own.root + (own.minor ? 3 : 0)) + 24) % 12;
+    return by > 6 ? by - 12 : by;
 }
 
 int drumOfMidi(int pitch)

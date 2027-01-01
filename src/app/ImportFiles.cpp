@@ -19,7 +19,7 @@
 
 struct AppController::Imported
 {
-    struct File { QString path, title; bool midi = false, drums = false; std::shared_ptr<const musicbrew::AudioClip> clip; };
+    struct File { QString path, title; bool midi = false, drums = false, suno = false; double tempo = 0.0; std::shared_ptr<const musicbrew::AudioClip> clip; };
     std::vector<File> files;
     std::vector<std::pair<QString, QString>> failed;                                       // its name, and why
     std::map<QString, std::shared_ptr<const musicbrew::Instrument>> sounds;                // what the MIDI files play
@@ -126,7 +126,8 @@ void AppController::addAudioFiles(const QList<QUrl>& given)
                     f.midi = true;
                     musicbrew::MidiSong midi; std::string bad;
                     if (!musicbrew::readMidiFile(path.toStdString(), midi, bad)) error = QString::fromStdString(bad);
-                    else for (const auto& part : midi.parts)      // read here rather than while the screen waits
+                    f.suno = error.isEmpty() && musicbrew::fromSuno(midi); f.tempo = midi.tempo;
+                    if (error.isEmpty()) for (const auto& part : midi.parts)      // read here rather than while the screen waits
                     {
                         f.drums = f.drums || part.drums();
                         const QString id = QLatin1String(part.sound());
@@ -184,9 +185,11 @@ void AppController::addImported(const std::shared_ptr<Imported>& got)
     for (const auto& [id, sound] : got->sounds) if (sound && !instruments.count(id)) instruments[id] = sound;
     const int had = (int) session.tracks.size();
     QStringList said, audio;
+    QString keys;
+    importOfferTracks.clear();
     std::vector<const Imported::File*> clips;
     for (const auto& f : got->files)
-        if (f.midi) { importMidi(f.path); said << msg; }
+        if (f.midi) { if (!f.suno) { importMidi(f.path); said << msg; keys += importKeyNote; } }
         else { clips.push_back(&f); audio << f.path; }
 
     // Stems from Suno go in as one song: named, coloured together and tempo-matched.
@@ -212,13 +215,24 @@ void AppController::addImported(const std::shared_ptr<Imported>& got)
             said << (added == 1 ? QStringLiteral("Added “%1” as an audio track. Ctrl+Z takes it out again.").arg(QString::fromStdString(session.tracks.back().name))
                                 : QStringLiteral("Added %1 audio tracks. Ctrl+Z takes them out again.").arg(added));
             // The first long file in an empty song sets the song's tempo and grid.
-            if (firstNew == 0 && clips[0]->clip->frames() > (long) (30.0 * engine.sampleRate())) { matchTempo(0); said << msg; }
+            // Suno's MIDI beside it knows the tempo; otherwise it is listened for.
+            double told = 0.0;
+            for (const auto& f : got->files) if (f.suno && f.tempo > 0.0) told = f.tempo;
+            if (firstNew == 0 && told > 0.0)
+            {
+                session.tempo = std::clamp(std::round(told * 100.0) / 100.0, 40.0, 240.0); session.gridOffset = 0.0;
+                emit tempoChanged(); sessionChanged();
+                findSongKey(0);
+            }
+            else if (firstNew == 0 && clips[0]->clip->frames() > (long) (30.0 * engine.sampleRate())) { matchTempo(0); said << msg; }
         }
         if (left > 0) said << QStringLiteral("%1 file%2 did not fit: a song holds 32 tracks.").arg(left).arg(left == 1 ? QString() : QStringLiteral("s"));
     }
+    for (const auto& f : got->files) if (f.midi && f.suno) { importMidi(f.path); said << msg; keys += importKeyNote; }      // after the audio it belongs under
     if (said.size() > 1 && got->files.size() > 1 && std::any_of(got->files.begin(), got->files.end(), [](const auto& f) { return f.midi; }))      // one line rather than one for every file
-        said = QStringList { QStringLiteral("Added %1 tracks. Ctrl+Z takes them out again, one step at a time.").arg((int) session.tracks.size() - had) };
+        said = QStringList { QStringLiteral("Added %1 tracks. Ctrl+Z takes them out again, one step at a time.").arg((int) session.tracks.size() - had) + keys };
     say((said.join(QLatin1Char(' ')) + note).trimmed());
+    if (!importOfferTracks.empty()) { importOfferSaid = msg; emit messageChanged(); }
 }
 
 // ---------------- the Import button on a computer ----------------

@@ -38,6 +38,18 @@ struct MidiSong
     std::vector<MidiPart> parts; // in the order of the file, empty parts left out
 };
 
+// A file that Suno Studio made from one of its stems: every part is called after the stem and "MIDI" ("Synth MIDI 2").
+// Its beats count from the first moment of the stem's audio, not from a bar line.
+bool fromSuno(const MidiSong& song);
+
+// The key the notes of the parts are in (drums aside), by how long each note of the scale sounds. root -1: too little to tell.
+struct NotesKey { int root = -1; bool minor = false; };
+NotesKey keyOfNotes(const std::vector<MidiPart>& parts);
+// How much of the playing (0..1) is on the notes of a key.
+double fitsKey(const std::vector<MidiPart>& parts, NotesKey key);
+// How many semitones to move the parts so that they fit `song` (-6..6), when they plainly do not fit now and then would; 0: leave them.
+int shiftToKey(const std::vector<MidiPart>& parts, NotesKey song);
+
 // Fills `song` and returns true, or fills `error` with a sentence for the person.
 bool readMidi(const uint8_t* data, size_t size, MidiSong& song, std::string& error);
 bool readMidiFile(const std::string& path, MidiSong& song, std::string& error);

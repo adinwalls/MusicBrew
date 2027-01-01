@@ -88,6 +88,7 @@ class AppController : public QObject
     Q_PROPERTY(QVariantList lanes READ lanes NOTIFY lanesChanged)               // per track, its clips
     Q_PROPERTY(QVariantList laneStamps READ laneStamps NOTIFY laneStampsChanged)
     Q_PROPERTY(bool canShare READ canShare NOTIFY messageChanged)
+    Q_PROPERTY(QString offer READ offer NOTIFY messageChanged)                   // a button beside the message on the status line
     Q_PROPERTY(bool justExported READ justExported NOTIFY messageChanged)        // the message on the status line is about an export
     Q_PROPERTY(double songBeats READ songBeats NOTIFY lanesChanged)
     Q_PROPERTY(double punchStart READ punchStart NOTIFY punchChanged)   // beats; -1: no punch range
@@ -504,6 +505,9 @@ public:
     double songBeats() const { return songLength; }
     // Tablet: the last export, handed to another app. `small`: as an M4A, made when it is asked for (a mix only).
     bool canShare() const { return tablet() && !lastExport.isEmpty(); }
+    QString offer() const { return !importOfferSaid.isEmpty() && msg == importOfferSaid ? importOffer : QString(); }
+    Q_INVOKABLE void takeOffer();                                        // moves the notes just imported into the song's key
+    Q_INVOKABLE void shiftNotes(int track, int clip, int semitones);     // the notes of one clip, higher or lower
     bool justExported() const { return canShare() && !exportSaid.isEmpty() && msg == exportSaid; }
     Q_INVOKABLE QVariantMap shareInfo() const;
     Q_INVOKABLE void shareExport(bool small);
@@ -689,6 +693,9 @@ private:
     void updateInput();
     double songLength = 64.0;
     bool exporting = false, snapOn = true, stemsMode = false;
+    QString importOffer, importOfferSaid, importKeyNote;      // "Move it to F♯ major", beside the message it belongs to
+    std::vector<std::weak_ptr<musicbrew::TrackShared>> importOfferTracks;
+    int importOfferShift = 0;
     QString exportSaid;
     QString lastExport;                                     // the file (or folder of tracks) the last export wrote
     QString copyExportToDropbox(const QString& path);       // where the copy went, or "" for nowhere
