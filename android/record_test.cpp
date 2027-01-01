@@ -89,8 +89,12 @@ int main(int argc, char** argv)
     check(a.tracks().size() == 4 && song()["tracks"][3]["instrument"]["clips"].toArray().size() == 2, "again with the same sound: the same track");
 
     // A MIDI keyboard, its bytes in awkward pieces: a status left out, a clock byte in between, and the pedal.
-    musicbrew::testKeyboards("Little Keys\n"); run(0.1);
-    check(a.midiStatus().contains("Little Keys") && a.message().contains("Little Keys"), a.message() + " / " + a.midiStatus());
+    {
+        QString told;      // (another message may follow at once)
+        const auto watch = QObject::connect(&a, &AppController::messageChanged, [&] { if (a.message().contains("Little Keys")) told = a.message(); });
+        musicbrew::testKeyboards("Little Keys\n"); run(0.3); QObject::disconnect(watch);
+        check(a.midiStatus().contains("Little Keys") && !told.isEmpty(), told + " / " + a.midiStatus());
+    }
     a.seek(16.0); a.record(); run(2.4);
     musicbrew::testKeyboard(1, { 0x90, 60 }); musicbrew::testKeyboard(1, { 0xf8, 100, 64, 90, 0xb0, 64, 127, 0x90, 60 }); musicbrew::testKeyboard(1, { 0, 64, 0 });
     run(0.5); musicbrew::testKeyboard(1, { 0xb0, 64, 0, 123, 0 }); run(0.2); a.record(); run(0.2);
