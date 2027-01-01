@@ -9,6 +9,7 @@
 #include "SunoInbox.hpp"
 #include "../engine/TrackEffects.hpp"
 #include "../engine/Amp.hpp"
+#include <atomic>
 #include <QFileInfo>
 #include <QJsonArray>
 #include <QObject>
@@ -86,6 +87,8 @@ class AppController : public QObject
     Q_PROPERTY(QVariantList tracks READ tracks NOTIFY tracksChanged)
     Q_PROPERTY(QVariantList lanes READ lanes NOTIFY lanesChanged)               // per track, its clips
     Q_PROPERTY(QVariantList laneStamps READ laneStamps NOTIFY laneStampsChanged)
+    Q_PROPERTY(bool canShare READ canShare NOTIFY messageChanged)
+    Q_PROPERTY(bool justExported READ justExported NOTIFY messageChanged)        // the message on the status line is about an export
     Q_PROPERTY(double songBeats READ songBeats NOTIFY lanesChanged)
     Q_PROPERTY(double punchStart READ punchStart NOTIFY punchChanged)   // beats; -1: no punch range
     Q_PROPERTY(double punchEnd READ punchEnd NOTIFY punchChanged)
@@ -317,6 +320,15 @@ public:
     QVariantList drumTimes() const;
     // Half (-1), normal (0) or double (1) time in one section of the selected Drummer track (-1: the whole track).
     Q_INVOKABLE void setDrumTimeIn(int v, int section);
+    // The drummer's notes, to write in. Beats are counted from bar 1. Changing anything in a section makes the notes there the
+    // person's own: the drummer leaves them alone until the section is handed back.
+    Q_INVOKABLE QVariantList drumRows(int track, double beat) const;                   // the drums of the kit: piece, name, on (in the section at `beat`)
+    Q_INVOKABLE QVariantList drumHits(int track, double from, double to) const;        // flat: beat, piece, velocity, ...
+    Q_INVOKABLE bool tapDrum(int track, int piece, double beat, double step);          // takes away what is at this step, or adds a stroke (true)
+    Q_INVOKABLE void setDrumHard(int track, int piece, double beat, double step, double velocity);
+    Q_INVOKABLE void hearDrum(int track, int piece, double velocity);
+    Q_INVOKABLE QVariantMap drumPlace(int track, double beat) const;                   // the section there: name, start, end, own
+    Q_INVOKABLE void backToDrummer(int track, double beat);
     int grooveNumber() const;
     int grooveCount() const { return grooves().size(); }
 
@@ -334,6 +346,9 @@ public:
     QString midiStatus() const;
     QVariantList heldNotes() const { return heldList; }
     Q_INVOKABLE void addInstrument(const QString& id = QStringLiteral("piano"));   // a track that plays notes: a sound from instrumentSounds
+    void noteIn(int note, int velocity);          // 0..127, or 255 for the pedal; any thread
+    Q_INVOKABLE void setKeysElsewhere(bool on);
+    bool keyboardPlaying() const;                 // a MIDI keyboard was played on the selected track just now
     Q_INVOKABLE void playNote(int pitch, double velocity);     // a key on the screen pressed (velocity 0: let go)
     Q_INVOKABLE void chooseInstrument();                       // the list of instrument plugins on this computer, to play the selected track
     // Adds the parts of a MIDI file (.mid) as instrument tracks, starting on the playhead's bar. One undo step.
@@ -487,6 +502,11 @@ public:
     Q_INVOKABLE void redo();
     Q_INVOKABLE void undoTake();                            // removes the last recording
     double songBeats() const { return songLength; }
+    // Tablet: the last export, handed to another app. `small`: as an M4A, made when it is asked for (a mix only).
+    bool canShare() const { return tablet() && !lastExport.isEmpty(); }
+    bool justExported() const { return canShare() && !exportSaid.isEmpty() && msg == exportSaid; }
+    Q_INVOKABLE QVariantMap shareInfo() const;
+    Q_INVOKABLE void shareExport(bool small);
     bool exportNow(const QString& file);
     Q_INVOKABLE void exportStems(const QString& folder = QString());   // every track as its own WAV file
     bool exportStemsNow(const QString& folder);
@@ -499,6 +519,7 @@ public:
     Q_INVOKABLE void togglePlay() { setPlaying(!playing()); }
 
 signals:
+    void midiPlayed(int note, int velocity);      // while keysElsewhere; sent from the MIDI thread
     void playingChanged();
     void mixerChanged();
     void effectChanged();
@@ -608,6 +629,14 @@ private:
     QVariantList heats;
     std::vector<double> trackHeat;
     void finishTake();
+    void growForTake();
+    std::shared_ptr<const musicbrew::DrumPattern> drumsIn(const musicbrew::Track& t, size_t section) const;      // every drum, also those switched off
+    std::shared_ptr<musicbrew::DrumPattern> drummerPlays(const musicbrew::Track& t, size_t section, int bars, bool last, bool percussion) const;
+    std::shared_ptr<musicbrew::DrumPattern> ownDrums(const musicbrew::Track& t, size_t section) const;
+    std::pair<double, double> drumStretch(size_t section) const;                                                 // where a section starts and ends
+    size_t drumSectionAt(double beat) const;
+    void drumsChanged(musicbrew::Track& t);
+    void sayOwnStay(const musicbrew::Track& t, int section = -1);
     // ---- instrument tracks ----
     std::map<QString, std::shared_ptr<const musicbrew::Instrument>> instruments;     // loaded on first use
     std::shared_ptr<const musicbrew::Instrument> instrumentFor(const QString& id);
@@ -634,7 +663,9 @@ private:
     double takeEndBeat = 0.0;
     bool wasCountingIn = false;
     std::chrono::steady_clock::time_point countInEnded;
-    void noteIn(int note, int velocity);
+    void midiIn(int note, int velocity);          // from a MIDI keyboard, on its thread
+    std::atomic<int64_t> lastMidi { 0 };
+    std::atomic<bool> keysElsewhere { false };    // tablet: the big keyboard is open, and plays at once what comes from a MIDI keyboard too
     void updateLive();           // points the keyboard at the selected track
     void finishNotes();
     musicbrew::NoteRegion* noteClip(int track, int clip);
@@ -658,6 +689,7 @@ private:
     void updateInput();
     double songLength = 64.0;
     bool exporting = false, snapOn = true, stemsMode = false;
+    QString exportSaid;
     QString lastExport;                                     // the file (or folder of tracks) the last export wrote
     QString copyExportToDropbox(const QString& path);       // where the copy went, or "" for nowhere
     QString stemLabel;

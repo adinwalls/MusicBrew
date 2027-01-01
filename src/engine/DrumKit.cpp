@@ -24,6 +24,16 @@ int pieceFromName(const std::string& name)
     for (int i = 0; i < kPieces; ++i) if (name == kPieceNames[i]) return i;
     return -1;
 }
+std::shared_ptr<DrumPattern> DrumPattern::slice(double from, double length) const
+{
+    auto p = std::make_shared<DrumPattern>();
+    p->name = name; p->tempo = tempo; p->lengthBeats = length; p->once = once;
+    const double turn = std::max(1.0, lengthBeats);
+    for (double offset = once ? 0.0 : std::floor(from / turn) * turn; offset < from + length && (!once || offset == 0.0); offset += turn)
+        for (const auto& h : hits)
+            if (const double at = offset + h.beat - from; h.beat < turn && at >= -1e-9 && at < length - 1e-9) p->hits.push_back({ std::max(0.0, at), h.piece, h.velocity });
+    return p;
+}
 int busOf(int piece) { return piece >= 0 && piece < kPieces ? kPieceBus[piece] : BusKick; }
 int chokeGroupOf(int piece)
 {

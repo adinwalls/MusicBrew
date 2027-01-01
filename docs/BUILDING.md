@@ -198,6 +198,9 @@ The same three commands as on Pop!_OS, run inside the container. Then load it as
      section. **Join** joins the section at the playhead back to the one before.
    - On the **Swirly** kit the percussion button becomes **Brush stir**: the circular brush sweep on the snare.
 
+   - **Edit notes** (beside Sections, or double-click the drummer's region): the strokes themselves, two bars at a time.
+     Click a step to add or remove one, drag one up or down for harder or softer, click a drum's name to hear it. That
+     section is then yours and the Feel pad leaves it alone; **Back to the drummer** hands it back.
    - **Random** (beside Sections): picks a player, one of their grooves and a kit at random. Press it again for
      another; Ctrl+Z goes back one press. With a Mood chosen, the groove comes from that mood.
    - **Styles**: rock, plus 35 hip-hop and 15 pop grooves. They are in the **Mood** filter as *Hip-hop slow jam*,
@@ -393,7 +396,7 @@ whether notes you record land where you played them (if they sound early or late
 
 1. Press the red record button (or **R**). If the selected track is not an audio track, a new one is added.
 2. You hear one bar of clicks, then the song starts and the take is recorded onto that track, shown growing in red.
-3. Press Space or the record button to stop. The take becomes a region. It also ends by itself at the end of the song. **Ctrl+Z** undoes it.
+3. Press Space or the record button to stop. The take becomes a region. It can go on past the end of the song, which grows with it. **Ctrl+Z** undoes it.
 
 - **Where to start:** click the ruler to move the playhead first; the take starts there.
 - **Which input:** the gear (Settings) has **Record from**: step through the system default and every input

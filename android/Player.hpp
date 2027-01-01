@@ -62,6 +62,7 @@ public:
     // One finger on the keys: `velocity` 0..1. Two fingers may be on one key; it sounds until both are gone.
     Q_INVOKABLE void press(int note, double velocity);
     Q_INVOKABLE void release(int note);
+    void pedal(bool down);                       // a MIDI keyboard's sustain pedal
     Q_INVOKABLE void letGo();                    // every key, also those kept by Hold
 
     // While its notes are recorded, the keys play the song's track instead: what is heard is what the song will play.
@@ -91,7 +92,7 @@ private:
     const bool withOutput;
     QVariantList list;
     QString chosen, wrong;
-    bool waiting = false, holding = false, toSong = false;
+    bool waiting = false, holding = false, toSong = false, pedalDown = false;
 
     bool said = false;                           // the log has been told that sound is running
     int ticket = 0;                              // the latest choice; an older one that finishes loading later is dropped

@@ -23,10 +23,13 @@ struct MidiPart
     std::vector<Note> notes;     // in order of beat
     double lengthBeats = 4.0;    // to the end of the bar its last note ends in
 
-    bool drums() const { return channel == 9; }
+    bool drums() const;          // on the drum channel, or named as drums with only drum notes in it (Suno writes them on channel 1)
     // The closest of MusicBrew's own sounds: "bass", "pad" or "piano".
     const char* sound() const;
 };
+
+// The drum of our kits that a General MIDI drum note is closest to (-1: there is nothing like it).
+int drumOfMidi(int pitch);
 
 struct MidiSong
 {

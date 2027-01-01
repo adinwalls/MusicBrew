@@ -2,6 +2,7 @@
 #include "MidiFile.hpp"
 
 #include <algorithm>
+#include <cctype>
 #include <cmath>
 #include <fstream>
 #include <iterator>
@@ -55,6 +56,39 @@ struct Gathering
 };
 
 } // namespace
+
+bool MidiPart::drums() const
+{
+    if (channel == 9) return true;
+    std::string n = name;
+    for (char& c : n) c = (char) std::tolower((unsigned char) c);
+    if ((n.find("drum") == std::string::npos && n.find("percussion") == std::string::npos) || n.find("steel") != std::string::npos || n.find("bass") != std::string::npos) return false;
+    return std::all_of(notes.begin(), notes.end(), [](const Note& x) { return x.pitch >= 35 && x.pitch <= 81; });
+}
+
+int drumOfMidi(int pitch)
+{
+    switch (pitch)
+    {
+    case 35: case 36: return Kick;
+    case 37: return Sidestick;
+    case 38: case 40: case 39: return Snare;          // (a clap is played on the snare)
+    case 42: return HatClosed;
+    case 44: return HatPedal;
+    case 46: return HatOpen;
+    case 41: case 43: return TomLo;
+    case 45: case 47: return TomMid;
+    case 48: case 50: return TomHi;
+    case 49: return Crash;
+    case 52: case 55: case 57: return Crash2;
+    case 51: case 59: return Ride;
+    case 53: return RideBell;
+    case 54: return Tambourine;
+    case 69: return CabasaSoft;
+    case 70: case 82: return ShakerDown;
+    default: return -1;
+    }
+}
 
 const char* MidiPart::sound() const
 {

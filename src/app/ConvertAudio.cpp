@@ -7,11 +7,14 @@
 static const QString kNotAudio = QStringLiteral("it is not an audio or MIDI file MusicBrew can read");
 
 #if defined(__ANDROID__)
-#include <cerrno>
+#include <algorithm>
+#include <cmath>
 #include <fcntl.h>
 #include <media/NdkMediaCodec.h>
 #include <media/NdkMediaExtractor.h>
+#include <media/NdkMediaMuxer.h>
 #include <memory>
+#include "ReadAudio.hpp"
 #include <sndfile.h>
 #include <sys/stat.h>
 #include <unistd.h>
@@ -103,7 +106,86 @@ bool convertToWav(const QString& from, const QString& to, QString& error)
     return false;
 }
 
+bool convertToM4a(const QString& wav, const QString& to, QString& error)
+{
+    error = QStringLiteral("this tablet could not make the small file");
+    musicbrew::AudioData d;
+    std::string why;
+    if (!musicbrew::readAudio(wav.toStdString(), d, why)) { error = QString::fromStdString(why); return false; }
+    std::unique_ptr<AMediaFormat, decltype(&AMediaFormat_delete)> f(AMediaFormat_new(), AMediaFormat_delete);
+    AMediaFormat_setString(f.get(), AMEDIAFORMAT_KEY_MIME, "audio/mp4a-latm");
+    AMediaFormat_setInt32(f.get(), AMEDIAFORMAT_KEY_SAMPLE_RATE, d.rate);
+    AMediaFormat_setInt32(f.get(), AMEDIAFORMAT_KEY_CHANNEL_COUNT, d.channels);
+    AMediaFormat_setInt32(f.get(), AMEDIAFORMAT_KEY_BIT_RATE, 256000);
+    AMediaFormat_setInt32(f.get(), AMEDIAFORMAT_KEY_AAC_PROFILE, 2);        // plain AAC (LC), which everything plays
+    std::unique_ptr<AMediaCodec, decltype(&AMediaCodec_delete)> codec(AMediaCodec_createEncoderByType("audio/mp4a-latm"), AMediaCodec_delete);
+    if (!codec || AMediaCodec_configure(codec.get(), f.get(), nullptr, nullptr, AMEDIACODEC_CONFIGURE_FLAG_ENCODE) != AMEDIA_OK || AMediaCodec_start(codec.get()) != AMEDIA_OK) return false;
+    const int fd = open(QFile::encodeName(to).constData(), O_RDWR | O_CREAT | O_TRUNC | O_CLOEXEC, 0644);
+    if (fd < 0) { error = QStringLiteral("the small file could not be written"); return false; }
+    std::unique_ptr<AMediaMuxer, decltype(&AMediaMuxer_delete)> box(AMediaMuxer_new(fd, AMEDIAMUXER_OUTPUT_FORMAT_MPEG_4), AMediaMuxer_delete);
+    const size_t all = d.samples.size() / (size_t) d.channels;
+    size_t at = 0;
+    ssize_t track = -1;
+    bool fed = false, ended = false, ok = box != nullptr;
+    for (int idle = 0; ok && !ended && idle < 1000; )
+    {
+        ++idle;
+        if (!fed)
+            if (const ssize_t i = AMediaCodec_dequeueInputBuffer(codec.get(), 0); i >= 0)
+            {
+                size_t room = 0;
+                uint8_t* b = AMediaCodec_getInputBuffer(codec.get(), (size_t) i, &room);
+                const size_t n = b ? std::min(all - at, room / 2 / (size_t) d.channels) : 0;
+                for (size_t k = 0; k < n * (size_t) d.channels; ++k)
+                {
+                    const int16_t v = (int16_t) std::clamp(std::lrintf(d.samples[at * (size_t) d.channels + k] * 32767.0f), -32768L, 32767L);
+                    std::memcpy(b + 2 * k, &v, 2);
+                }
+                const uint64_t when = (uint64_t) at * 1000000u / (uint64_t) d.rate;
+                at += n; fed = at >= all;
+                ok = b && AMediaCodec_queueInputBuffer(codec.get(), (size_t) i, 0, n * 2 * (size_t) d.channels, when, fed ? AMEDIACODEC_BUFFER_FLAG_END_OF_STREAM : 0) == AMEDIA_OK;
+                idle = 0;
+            }
+        AMediaCodecBufferInfo info {};
+        const ssize_t o = AMediaCodec_dequeueOutputBuffer(codec.get(), &info, 10000);
+        if (o == AMEDIACODEC_INFO_OUTPUT_FORMAT_CHANGED)
+        {
+            std::unique_ptr<AMediaFormat, decltype(&AMediaFormat_delete)> made(AMediaCodec_getOutputFormat(codec.get()), AMediaFormat_delete);
+            track = AMediaMuxer_addTrack(box.get(), made.get());
+            ok = track >= 0 && AMediaMuxer_start(box.get()) == AMEDIA_OK;
+            idle = 0;
+        }
+        else if (o >= 0)
+        {
+            size_t size = 0;
+            const uint8_t* b = AMediaCodec_getOutputBuffer(codec.get(), (size_t) o, &size);
+            if (b && info.size > 0 && !(info.flags & AMEDIACODEC_BUFFER_FLAG_CODEC_CONFIG)) ok = track >= 0 && AMediaMuxer_writeSampleData(box.get(), (size_t) track, b, &info) == AMEDIA_OK;
+            ended = (info.flags & AMEDIACODEC_BUFFER_FLAG_END_OF_STREAM) != 0;
+            AMediaCodec_releaseOutputBuffer(codec.get(), (size_t) o, false);
+            idle = 0;
+        }
+        else if (o != AMEDIACODEC_INFO_TRY_AGAIN_LATER && o != AMEDIACODEC_INFO_OUTPUT_BUFFERS_CHANGED) ok = false;
+    }
+    AMediaCodec_stop(codec.get());
+    if (track >= 0) ok = AMediaMuxer_stop(box.get()) == AMEDIA_OK && ok;
+    box.reset();
+    close(fd);
+    if (ok && ended && track >= 0) { error.clear(); return true; }
+    QFile::remove(to);
+    return false;
+}
+
 #else
+
+bool convertToM4a(const QString& wav, const QString& to, QString& error)
+{
+    QProcess p;
+    p.start(QStringLiteral("ffmpeg"), { "-nostdin", "-v", "error", "-i", "file:" + wav, "-c:a", "aac", "-b:a", "256k", "-f", "ipod", "-y", "file:" + to });
+    if (p.waitForStarted() && p.waitForFinished(300000) && p.exitStatus() == QProcess::NormalExit && p.exitCode() == 0) return true;
+    error = QStringLiteral("the small file could not be made");
+    QFile::remove(to);
+    return false;
+}
 
 bool convertToWav(const QString& from, const QString& to, QString& error)
 {

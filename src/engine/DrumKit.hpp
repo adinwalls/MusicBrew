@@ -60,6 +60,10 @@ struct DrumPattern
     double tempo = 120.0;                 // the tempo it was played at (a suggestion; hits are stored in beats)
     double lengthBeats = 16.0;
     std::vector<DrumHit> hits;
+    bool once = false;                    // a whole performance (from a MIDI file): played through, not repeated, and the song lasts until its end
+
+    // A stretch of what this pattern plays when it is repeated over and over, as a pattern of its own.
+    std::shared_ptr<DrumPattern> slice(double from, double length) const;
 
     // Text format: "tempo <bpm>", "beats <length>", then one "<beat> <piece> <velocity 0..1>" per line.
     static std::shared_ptr<const DrumPattern> load(const std::string& path, std::string& error);

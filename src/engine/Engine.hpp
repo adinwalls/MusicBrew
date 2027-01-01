@@ -58,6 +58,10 @@ struct DrumShared
     DrumShared() { for (int b = 0; b < kBuses; ++b) { gain[b].store(0.8f); mute[b].store(false); peak[b].store(0.0f); smoothed[b] = 0.0f; } }
     float takePeak(int bus) noexcept { return peak[bus].exchange(0.0f, std::memory_order_relaxed); }
 
+    // Plays one drum now, to hear it while its notes are written. Any thread; of several at once the last one counts.
+    void tap(int piece, float velocity) noexcept { tapped.store((uint32_t) (piece + 1) << 8 | (uint32_t) std::lround(std::clamp(velocity, 0.0f, 1.0f) * 255.0f)); }
+    std::atomic<uint32_t> tapped { 0 };
+
     // ---- audio thread only ----
     struct Voice
     {
@@ -85,6 +89,25 @@ struct HitRT
     float gl = 1.0f, gr = 1.0f;
     uint8_t piece = 0, bus = 0;
 };
+
+// Which sample a stroke plays, and how loud: the velocity picks a layer; inside a layer the level still moves a little.
+inline bool soundOf(const DrumKit& kit, int which, float velocity, int robin, HitRT& out) noexcept
+{
+    if (which < 0 || which >= kPieces) return false;
+    const auto& piece = kit.pieces[(size_t) which];
+    const int layers = (int) piece.layers.size();
+    if (layers == 0) return false;
+    const float x = velocity * (float) layers;
+    const int layer = std::clamp((int) std::ceil(x), 1, layers);
+    const auto& robins = piece.layers[(size_t) layer - 1];
+    if (robins.empty()) return false;
+    const float level = (piece.linearVelocity ? velocity : 0.6f + 0.4f * std::clamp(x - (float) (layer - 1), 0.0f, 1.0f)) * piece.gain;
+    const float angle = (std::clamp(piece.pan, -1.0f, 1.0f) + 1.0f) * 0.25f * (float) M_PI;   // equal power, unity in the centre
+    out.clip = robins[(size_t) (robin % (int) robins.size())].get();
+    out.gl = level * std::cos(angle) * (float) M_SQRT2; out.gr = level * std::sin(angle) * (float) M_SQRT2;
+    out.piece = (uint8_t) which; out.bus = (uint8_t) busOf(which);
+    return true;
+}
 
 struct RegionRT
 {
@@ -611,29 +634,34 @@ private:
         const uint64_t kitId = t.kit ? t.kit->id : 0;
         if (d.kitId != kitId) { d.silence(); d.kitId = kitId; }      // the old kit's samples may be gone
         const int fadeLen = std::max(1, (int) (0.03 * sr));
+        auto strike = [&](const HitRT& hit, int delay)
+        {
+            // Closing the hi-hat chokes an open one; a shaker, cabasa or tambourine stroke stops the one before.
+            const int group = chokeGroupOf(hit.piece);
+            const bool closesHat = hit.piece == HatClosed || hit.piece == HatHard || hit.piece == HatPedal;
+            if (group > 0 || closesHat)
+                for (auto& v : d.voices)
+                    if (v.clip != nullptr && v.choke < 0 && chokeGroupOf(v.piece) == group && (group > 0 || v.piece == HatOpen))
+                        { v.choke = delay; v.fade = fadeLen; }
+            DrumShared::Voice* use = nullptr;
+            for (auto& v : d.voices) if (v.clip == nullptr) { use = &v; break; }
+            if (use == nullptr)                                    // all busy: take over the oldest
+            {
+                use = &d.voices[0];
+                for (auto& v : d.voices) if ((int32_t) (v.born - use->born) < 0) use = &v;
+            }
+            use->clip = hit.clip; use->at = 0; use->delay = delay; use->choke = -1; use->fade = 0;
+            use->gl = hit.gl; use->gr = hit.gr; use->piece = hit.piece; use->bus = hit.bus; use->born = d.counter++;
+        };
+        if (const uint32_t k = d.tapped.exchange(0, std::memory_order_relaxed); k != 0 && t.kit)
+        {
+            HitRT hit;
+            if (soundOf(*t.kit, (int) (k >> 8) - 1, (float) (k & 255) / 255.0f, (int) (d.counter & 0xffff), hit)) strike(hit, 0);
+        }
         if (running)
         {
             auto it = std::lower_bound(t.hits.begin(), t.hits.end(), pos, [](const HitRT& h, int64_t p) { return h.start < p; });
-            for (; it != t.hits.end() && it->start < pos + n; ++it)
-            {
-                const int delay = (int) (it->start - pos);
-                // Closing the hi-hat chokes an open one; a shaker, cabasa or tambourine stroke stops the one before.
-                const int group = chokeGroupOf(it->piece);
-                const bool closesHat = it->piece == HatClosed || it->piece == HatHard || it->piece == HatPedal;
-                if (group > 0 || closesHat)
-                    for (auto& v : d.voices)
-                        if (v.clip != nullptr && v.choke < 0 && chokeGroupOf(v.piece) == group && (group > 0 || v.piece == HatOpen))
-                            { v.choke = delay; v.fade = fadeLen; }
-                DrumShared::Voice* use = nullptr;
-                for (auto& v : d.voices) if (v.clip == nullptr) { use = &v; break; }
-                if (use == nullptr)                                    // all busy: take over the oldest
-                {
-                    use = &d.voices[0];
-                    for (auto& v : d.voices) if ((int32_t) (v.born - use->born) < 0) use = &v;
-                }
-                use->clip = it->clip; use->at = 0; use->delay = delay; use->choke = -1; use->fade = 0;
-                use->gl = it->gl; use->gr = it->gr; use->piece = it->piece; use->bus = it->bus; use->born = d.counter++;
-            }
+            for (; it != t.hits.end() && it->start < pos + n; ++it) strike(*it, (int) (it->start - pos));
         }
         float g0[kBuses], step[kBuses], pk[kBuses];
         const float k = 1.0f - std::pow(0.998f, (float) n);

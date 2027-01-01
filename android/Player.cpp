@@ -156,6 +156,8 @@ void Player::send(int note, float velocity)
     if (toSong) emit key(note, v); else voice.push((uint8_t) note, (uint8_t) v);
 }
 
+void Player::pedal(bool down) { pedalDown = down; if (toSong) emit key(255, down ? 1 : 0); else voice.push(255, down ? 1 : 0); }
+
 void Player::press(int note, double velocity)
 {
     if (note < 0 || note > 127) return;
@@ -186,6 +188,7 @@ void Player::setHold(bool on)
 
 void Player::letGo()
 {
+    if (pedalDown) pedal(false);
     for (size_t k = 0; k < 128; ++k) { if (loud[k] > 0.0f) send((int) k, 0.0f); fingers[k] = 0; kept[k] = false; loud[k] = 0.0f; }
     emit heldChanged();
 }

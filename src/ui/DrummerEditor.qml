@@ -11,6 +11,7 @@ Rectangle {
     // The choices go left to right: the drummer, one of their moods, the kit, and what is played out of all that. Tapping
     // one of the last three opens the list of them over the song ("moods", "kits", "grooves"; "" when none is open).
     signal listAsked(string which)
+    signal notesAsked()       // the notes themselves, to change by hand
     property string listOpen: ""
     color: Theme.panel
     clip: true
@@ -63,6 +64,12 @@ Rectangle {
                     Text { id: secText; anchors.centerIn: parent; text: modelData.t; color: Theme.text; font.family: Theme.uiFont; font.pixelSize: 11; font.bold: true }
                     TapHandler { onTapped: index === 1 ? App.removeSection() : App.splitSection() }
                 }
+            }
+            Rectangle {
+                height: Math.round(24 * root.u); width: notesText.width + 18; radius: 6; color: "transparent"; border.width: 1; border.color: Theme.border
+                Accessible.role: Accessible.Button; Accessible.name: "Edit notes: change what the drummer plays, stroke by stroke"
+                Text { id: notesText; anchors.centerIn: parent; text: "Edit notes"; color: Theme.text; font.family: Theme.uiFont; font.pixelSize: 11; font.bold: true }
+                TapHandler { onTapped: root.notesAsked() }
             }
             Rectangle {      // the randomiser: a player, a groove and a kit at random
                 height: Math.round(24 * root.u); width: diceRow.width + 20; radius: 6

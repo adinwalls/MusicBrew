@@ -75,8 +75,17 @@ int main(int argc, char* argv[])
 #endif
     });
     QObject::connect(&player, &Player::loaded, &controller, &AppController::keepSound);
-    QObject::connect(&player, &Player::key, &controller, [&](int note, int velocity) { controller.playNote(note, velocity / 127.0); });
-    QObject::connect(&controller, &AppController::tick, &player, [&] { player.setToSong(controller.takingNotes() || player.viaSong()); });
+    QObject::connect(&player, &Player::key, &controller, [&](int note, int velocity) { controller.noteIn(note, velocity); });
+    // A MIDI keyboard plays the selected track; while the big keyboard is open it is played through that, which answers sooner
+    // and has the arpeggiator and Hold. Queued: it comes from a thread of its own.
+    QObject::connect(&controller, &AppController::midiPlayed, &player, [&](int note, int velocity) {
+        if (note > 127) player.pedal(velocity > 0); else if (velocity > 0) player.press(note, velocity / 127.0); else player.release(note);
+    }, Qt::QueuedConnection);
+    QObject::connect(&controller, &AppController::tick, &player, [&] {
+        player.setToSong(controller.takingNotes() || player.viaSong());
+        // Little is made ahead while there is a keyboard to answer to.
+        TabletAudio::setKeysInSong(controller.takingNotes() || player.viaSong() || controller.keyboardPlaying());
+    });
     qmlRegisterSingletonInstance("MusicBrew.Backend", 1, 0, "App", &controller);
     qmlRegisterSingletonInstance("MusicBrew.Backend", 1, 0, "Player", &player);
 

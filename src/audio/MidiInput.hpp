@@ -24,7 +24,11 @@ public:
     void stop();
     bool running() const { return thread.joinable(); }
     std::vector<std::string> keyboards() const; // the names of the keyboards being listened to
-    int changes() const { return changed.load(); }   // goes up whenever a keyboard comes or goes
+#if defined(MB_TABLET)
+    int changes() const;                        // goes up whenever a keyboard comes or goes
+#else
+    int changes() const { return changed.load(); }
+#endif
 
 private:
     void run();

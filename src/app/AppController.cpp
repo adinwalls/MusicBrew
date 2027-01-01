@@ -8,6 +8,10 @@
 #include "../engine/Align.hpp"
 #include <QEventLoop>
 #include "AppController.hpp"
+#if defined(MB_TABLET)
+#include "ConvertAudio.hpp"
+#include "Share.hpp"
+#endif
 #include "Updater.hpp"
 #if defined(MB_TABLET)
 #include "../../android/BringSong.hpp"
@@ -27,6 +31,7 @@
 #include <QSaveFile>
 #include <QStandardPaths>
 #include <QFileInfo>
+#include <QRegularExpression>
 #include <QSettings>
 #include <QRandomGenerator>
 #include <algorithm>
@@ -110,7 +115,7 @@ AppController::AppController(bool startAudio, QObject* parent) : QObject(parent)
     }
     sessionChanged();
     dirty = false;
-    midi.start([this](int note, int velocity) { noteIn(note, velocity); });
+    midi.start([this](int note, int velocity) { midiIn(note, velocity); });
     output.setInputTarget(s.value("audio/input").toString().toStdString());
     bufferFrames = std::clamp(QSettings().value("audio/buffer", 256).toInt(), 64, 2048);
     if (startAudio) output.start(48000, bufferFrames);
@@ -146,7 +151,16 @@ AppController::AppController(bool startAudio, QObject* parent) : QObject(parent)
             }
         // Recording: drain what the input has captured; when the engine stops, turn it into a region.
         inLevel = std::max((double) engine.takeInputPeak(), inLevel * 0.82);
-        if (midi.changes() != midiSeen) { midiSeen = midi.changes(); emit midiChanged(); }      // a keyboard was plugged in or pulled out
+        if (midi.changes() != midiSeen)      // a keyboard was plugged in or pulled out
+        {
+            midiSeen = midi.changes(); emit midiChanged();
+            if (tablet())
+            {
+                const auto names = midi.keyboards();
+                say(names.empty() ? QStringLiteral("The MIDI keyboard was unplugged.")
+                                  : QStringLiteral("“%1” is ready. %2").arg(QString::fromStdString(names.back()), instrumentTrack() ? QStringLiteral("It plays the selected track.") : QStringLiteral("Tap Instruments to add something for it to play.")));
+            }
+        }
         {
             std::lock_guard<std::mutex> hold(liveLock);
             if (heldChanged)
@@ -166,7 +180,7 @@ AppController::AppController(bool startAudio, QObject* parent) : QObject(parent)
         {
             float l[8192], r[8192];
             for (size_t n; (n = engine.readCaptured(l, r, 8192)) > 0;) { takeL.insert(takeL.end(), l, l + n); takeR.insert(takeR.end(), r, r + n); }
-            if (!engine.isPlaying()) finishTake();
+            if (!engine.isPlaying()) finishTake(); else growForTake();
         }
         if (wasPlaying != engine.isPlaying()) { wasPlaying = engine.isPlaying(); emit playingChanged(); }   // the engine stops itself at the end of a take
         engine.collectGarbage();   // free snapshots the audio thread has finished with
@@ -390,10 +404,22 @@ void AppController::finishLineUp()
     emit inputsChanged();
 }
 
+// A take may go on past the end of the song: the song grows before the playhead gets there, and the drummer and the click go
+// on with it. Afterwards it is as long as what is in it again. Half an hour is the longest clip a song can hold.
+void AppController::growForTake()
+{
+    if (lining || engine.punchTo.load() >= 0) return;
+    const double at = engine.positionBeats(), most = std::max(0.0, returnBeat) + std::floor(29.0 * session.tempo / 4.0) * 4.0;
+    if (at < songLength - 16.0 || songLength >= most) return;
+    session.takeBeats = std::min(most, songLength + 64.0);
+    sessionChanged();
+}
+
 void AppController::finishTake()
 {
     taking = false;
     engine.stopRecording();
+    if (session.takeBeats > 0.0) { session.takeBeats = 0.0; sessionChanged(); }
     const double latency = output.roundTripLatency();          // ask while both streams are still open
     float l[8192], r[8192];
     for (size_t n; (n = engine.readCaptured(l, r, 8192)) > 0;) { takeL.insert(takeL.end(), l, l + n); takeR.insert(takeR.end(), r, r + n); }
@@ -1525,6 +1551,8 @@ bool AppController::exportToUsualPlaces(bool stems)
 {
     lastExport.clear();
     if (!(stems ? exportStemsNow(QString()) : exportNow(QString()))) return false;
+    if (tablet()) say(stems ? QStringLiteral("Exported the tracks to this tablet's Music folder.") : QStringLiteral("Exported the mix to this tablet's Music folder."));
+    const struct Told { AppController& a; ~Told() { if (a.tablet()) { a.exportSaid = a.msg; emit a.messageChanged(); } } } told { *this };      // the Share button stands beside this message
     const QString said = message();
     if (exportsToDropbox() && cloud->signedIn() && cloud->folderChosen())      // MusicBrew's own sync: it goes up on its own, now or when there is a connection
     {
@@ -1535,6 +1563,51 @@ bool AppController::exportToUsualPlaces(bool stems)
     const QString copy = copyExportToDropbox(lastExport);
     if (!copy.isEmpty()) say(said + (said.endsWith(QLatin1Char('.')) ? QString() : QStringLiteral(".")) + QStringLiteral(" A copy is in %1.").arg(shownPath(copy)));
     return true;
+}
+
+QVariantMap AppController::shareInfo() const
+{
+    const QFileInfo f(lastExport);
+    qint64 bytes = f.size(); int files = 1;
+    if (f.isDir()) { bytes = 0; files = 0; for (const QFileInfo& x : QDir(lastExport).entryInfoList({ QStringLiteral("*.wav") }, QDir::Files)) { bytes += x.size(); ++files; } }
+    const double mb = (double) bytes / 1e6;
+    auto shown = [](double v) { return v < 1.0 ? QStringLiteral("under 1 MB") : QStringLiteral("about %1 MB").arg((int) std::lround(v)); };
+    return { { "there", files > 0 && f.exists() }, { "tracks", f.isDir() }, { "files", files }, { "name", f.isDir() ? f.fileName() : f.completeBaseName() }, { "size", shown(mb) },
+             { "smallSize", shown(mb / 288000.0 * 32000.0 ) } };          // 48000 Hz, two sides, 3 bytes each, against 256 kbit/s
+}
+
+void AppController::shareExport(bool small)
+{
+#if defined(MB_TABLET)
+    const QFileInfo f(lastExport);
+    if (!f.exists()) { say(QStringLiteral("That export is not there any more. Export again, then share it.")); return; }
+    const QString title = f.isDir() ? f.fileName() : f.completeBaseName();
+    QStringList files;
+    if (f.isDir()) for (const QFileInfo& x : QDir(lastExport).entryInfoList({ QStringLiteral("*.wav") }, QDir::Files, QDir::Name)) files << x.filePath();
+    else files << lastExport;
+    const QString m4a = f.path() + QLatin1Char('/') + f.completeBaseName() + QStringLiteral(".m4a");
+    auto send = [this, title](const QStringList& what) { if (!shareFiles(what, title)) say(QStringLiteral("Android could not open its list of apps to share with.")); };
+    if (!small || f.isDir()) { send(files); return; }
+    if (QFile::exists(m4a) && QFileInfo(m4a).lastModified() >= f.lastModified()) { send({ m4a }); return; }
+    if (loading || taking || exporting) { say(QStringLiteral("Wait until this has finished, then share it.")); return; }
+    loading = true; emit busyChanged();
+    say(QStringLiteral("Making a small file to send…"));
+    if (loader.joinable()) loader.join();
+    loader = std::thread([this, from = lastExport, m4a, send] {
+        QString error;
+        const QString part = m4a + QStringLiteral(".part");        // whole, or not there
+        const bool ok = convertToM4a(from, part, error) && (!QFile::exists(m4a) || QFile::remove(m4a)) && QFile::rename(part, m4a);
+        if (!ok) QFile::remove(part);
+        QMetaObject::invokeMethod(this, [this, ok, error, m4a, send] {
+            loading = false; emit busyChanged();
+            if (!ok) { say(QStringLiteral("Could not share it: %1. The full-quality file can still be shared.").arg(error)); exportSaid = msg; emit messageChanged(); return; }
+            say(QStringLiteral("The small file is beside the export, in this tablet's Music folder.")); exportSaid = msg; emit messageChanged();
+            send({ m4a });
+        }, Qt::QueuedConnection);
+    });
+#else
+    Q_UNUSED(small)
+#endif
 }
 
 bool AppController::exportsToDropbox() const { return QSettings().value("exports/dropbox", true).toBool(); }
@@ -2449,10 +2522,11 @@ void AppController::sessionChanged()
             const double lengthBeats = (ri + 1 < t.drumRegions.size() ? std::min(songLength - session.gridOffset, t.drumRegions[ri + 1].startBeat) : songLength - session.gridOffset) - r.startBeat;
             if (lengthBeats <= 0.0) continue;
             QVariantList hits;   // flat: beat, kit channel, velocity, ...
-            for (double offset = 0.0; offset < lengthBeats; offset += std::max(1.0, r.pattern->lengthBeats))
+            for (double offset = 0.0; offset < lengthBeats && (offset == 0.0 || !r.pattern->once); offset += std::max(1.0, r.pattern->lengthBeats))
                 for (const auto& h : r.pattern->hits)
                     if (h.beat < r.pattern->lengthBeats && offset + h.beat < lengthBeats) { hits.append(offset + h.beat); hits.append(musicbrew::busOf(h.piece)); hits.append((double) h.velocity); }
-            QVariantMap region { { "startBeat", r.startBeat + session.gridOffset }, { "lengthBeats", lengthBeats }, { "name", QString::fromStdString(r.pattern->name) }, { "hits", hits } };
+            QVariantMap region { { "startBeat", r.startBeat + session.gridOffset }, { "lengthBeats", lengthBeats }, { "name", QStringList { QString::fromStdString(r.pattern->name), ri < t.ownHits.size() && t.ownHits[ri] ? QStringLiteral("your notes") : QString() }.filter(QRegularExpression(QStringLiteral("."))).join(QStringLiteral("  ·  ")) }, { "hits", hits } };
+            if (t.groove >= 0) region["drummer"] = true;
             if (t.groove >= 0 && !session.sections.empty()) region["section"] = (int) ri;      // a Drummer plays one region for each section
             regions.append(region);
         }
@@ -2545,13 +2619,47 @@ bool AppController::importMidi(const QString& path)
     std::map<std::string, int> used;
     for (const auto& t : session.tracks) ++used[t.name];
     QStringList names;
-    bool drums = false;
+    bool drums = false, onPiano = false;
+    int unlike = 0;          // strokes on something none of our kits have
     const int firstNew = (int) session.tracks.size();
     int left = 0;
     for (size_t i = 0; i < midi.parts.size(); ++i)
     {
         const auto& part = midi.parts[i];
         if ((int) names.size() >= room) { ++left; continue; }
+        if (const auto kit = kits.find(QStringLiteral("big-rusty")); part.drums() && kit != kits.end() && library && !library->grooves.empty())
+        {
+            // A Drummer track that plays the file's own notes: they can be edited, or handed to the drummer.
+            auto p = std::make_shared<musicbrew::DrumPattern>();
+            p->once = true; p->name = part.name;
+            const double from = start - session.gridOffset;
+            for (const auto& n : part.notes)
+                if (const int piece = musicbrew::drumOfMidi(n.pitch); piece >= 0) p->hits.push_back({ from + n.beat, (uint8_t) piece, n.velocity }); else ++unlike;
+            if (!p->hits.empty())
+            {
+                std::stable_sort(p->hits.begin(), p->hits.end(), [](const auto& x, const auto& y) { return x.beat < y.beat; });
+                p->lengthBeats = std::max(64.0, std::ceil((p->hits.back().beat + 0.5) / 4.0) * 4.0);
+                musicbrew::Track t;
+                const int n = ++used[part.name];
+                t.name = n > 1 ? part.name + " " + std::to_string(n) : part.name;
+                t.kind = "drums"; t.group = group; t.groove = 0; t.percussion = true;
+                for (size_t g = 0; g < library->drummers.size(); ++g) if (library->drummers[g].name == "Dex") if (const auto list = library->groovesOf((int) g, {}); !list.empty()) t.groove = list.front();
+                t.kit = kit->second; t.kitId = "big-rusty"; t.drums = std::make_shared<musicbrew::DrumShared>();
+                t.shared->send.store(0.3f);
+                if (session.sections.empty()) t.ownHits = { p };
+                else for (size_t k = 0; k < session.sections.size(); ++k)
+                {
+                    const double a = session.sections[k].startBar * 4.0, b = k + 1 < session.sections.size() ? session.sections[k + 1].startBar * 4.0 : std::max(a + 4.0, p->lengthBeats);
+                    t.ownHits.push_back(p->slice(a, b - a));
+                }
+                t.sectionFeel.resize(session.sections.size(), { t.loudness, t.complexity });
+                performInto(t);
+                drums = true;
+                names << QString::fromStdString(t.name);
+                session.tracks.push_back(std::move(t));
+                continue;
+            }
+        }
         const auto& sound = sounds[i];
         if (!sound) continue;
         musicbrew::Track t;
@@ -2563,17 +2671,19 @@ bool AppController::importMidi(const QString& path)
         musicbrew::NoteRegion r;
         r.name = t.name; r.startBeat = start; r.lengthBeats = part.lengthBeats; r.notes = part.notes;
         t.noteRegions.push_back(std::move(r));
-        drums = drums || part.drums();
+        onPiano = onPiano || part.drums();
         names << QString::fromStdString(t.name);
         session.tracks.push_back(std::move(t));
     }
     sessionChanged();
     setSelectedTrack(firstNew);
-    QString note = names.size() == 1 ? QStringLiteral("Added “%1” as an instrument track.").arg(title)
-                                     : QStringLiteral("Added “%1” as %2 instrument tracks: %3.").arg(title).arg(names.size()).arg(names.join(QStringLiteral(", ")));
+    if (drums) emit drummerChanged();
+    QString note = names.size() == 1 ? (drums ? QStringLiteral("Added “%1” on a drum kit. “Edit notes” shows its strokes.") : QStringLiteral("Added “%1” as an instrument track.")).arg(title)
+                                     : QStringLiteral("Added “%1” as %2 tracks: %3.").arg(title).arg(names.size()).arg(names.join(QStringLiteral(", ")));
     if (empty && midi.tempo > 0.0) note += QStringLiteral(" The song is now at %1 BPM, the file's tempo.").arg(session.tempo, 0, 'f', session.tempo == std::round(session.tempo) ? 0 : 2);
     if (midi.tempoChanges) note += QStringLiteral(" The file changes tempo later on; the song keeps one tempo, so the notes stay on their beats.");
-    if (drums) note += QStringLiteral(" The drum part plays on the piano until you choose a drum instrument for it with + Add instrument.");
+    if (unlike > 0) note += QStringLiteral(" %1 stroke%2 for percussion the kit does not have %3 left out.").arg(unlike).arg(unlike == 1 ? QString() : QStringLiteral("s"), unlike == 1 ? QStringLiteral("was") : QStringLiteral("were"));
+    if (onPiano) note += QStringLiteral(" The drum part plays on the piano until you choose a drum instrument for it with + Add instrument.");
     if (left > 0) note += QStringLiteral(" %1 more part%2 did not fit: a song holds 32 tracks.").arg(left).arg(left == 1 ? QString() : QStringLiteral("s"));
     note += QStringLiteral(" Ctrl+Z takes it out again.");
     say(note);
@@ -3190,6 +3300,23 @@ bool AppController::saveTo(const QString& folder, bool recovery)
                 for (const auto& f : t.sectionFeel) feels.append(QJsonArray { f.first, f.second });
                 QJsonObject dr = o["drummer"].toObject(); dr["sectionFeel"] = feels; o["drummer"] = dr;
             }
+            if (std::any_of(t.ownHits.begin(), t.ownHits.end(), [](const auto& p) { return p != nullptr; }))      // the person's own notes: for each section its length and, drum by drum, beat and velocity
+            {
+                QJsonArray own;
+                for (const auto& p : t.ownHits)
+                {
+                    if (!p) { own.append(QJsonValue()); continue; }
+                    QJsonObject drums;
+                    for (int piece = 0; piece < musicbrew::kPieces; ++piece)
+                    {
+                        QJsonArray flat;
+                        for (const auto& h : p->hits) if (h.piece == piece) { flat.append(std::round(h.beat * 1e5) / 1e5); flat.append(std::round(h.velocity * 1e3) / 1e3); }
+                        if (!flat.isEmpty()) drums[QLatin1String(musicbrew::pieceName(piece))] = flat;
+                    }
+                    own.append(QJsonObject { { "beats", p->lengthBeats }, { "drums", drums }, { "once", p->once } });
+                }
+                QJsonObject dr = o["drummer"].toObject(); dr["ownNotes"] = own; o["drummer"] = dr;
+            }
             if (!t.sectionKit.empty())      // the kit pieces each section has its own say over: [channels, which of them play]
             {
                 QJsonArray kits;
@@ -3550,6 +3677,22 @@ void AppController::openSong(const QString& path)
                 t.percussion = d.value("percussion").toBool();
                 for (const auto& fv : d.value("sectionFeel").toArray())
                     t.sectionFeel.emplace_back(std::clamp(fv.toArray().at(0).toDouble(0.5), 0.0, 1.0), std::clamp(fv.toArray().at(1).toDouble(0.5), 0.0, 1.0));
+                for (const auto& ov : d.value("ownNotes").toArray())
+                {
+                    if (!ov.isObject()) { t.ownHits.push_back(nullptr); continue; }
+                    auto p = std::make_shared<musicbrew::DrumPattern>();
+                    p->lengthBeats = std::clamp(ov.toObject().value("beats").toDouble(64.0), 1.0, 100000.0);
+                    p->once = ov.toObject().value("once").toBool();
+                    const QJsonObject drums = ov.toObject().value("drums").toObject();
+                    for (auto it = drums.begin(); it != drums.end(); ++it)
+                    {
+                        const int piece = musicbrew::pieceFromName(it.key().toStdString());
+                        const QJsonArray flat = it.value().toArray();
+                        for (int k = 0; piece >= 0 && k + 1 < flat.size(); k += 2) p->hits.push_back({ std::max(0.0, flat[k].toDouble()), (uint8_t) piece, (float) std::clamp(flat[k + 1].toDouble(0.8), 0.0, 1.0) });
+                    }
+                    std::stable_sort(p->hits.begin(), p->hits.end(), [](const auto& x, const auto& y) { return x.beat < y.beat; });
+                    t.ownHits.push_back(p);
+                }
                 for (const auto& kv : d.value("sectionKit").toArray())
                     t.sectionKit.push_back({ (uint8_t) (kv.toArray().at(0).toInt(0) & 0x3f), (uint8_t) (kv.toArray().at(1).toInt(0) & 0x3f) });
                 for (const auto& tv : d.value("sectionTime").toArray()) t.sectionTime.push_back(std::clamp(tv.toInt(musicbrew::Track::kTrackTime), -1, (int) musicbrew::Track::kTrackTime));
@@ -3759,6 +3902,16 @@ void AppController::checkUp()
         const double loud = in ? *std::max_element(in->left.begin(), in->left.end()) : 0.0;
         qInfo("MusicBrew: import %s, %.2f s, peak %.2f: %s", in && in->frames() > 0.9 * in->sampleRate && in->frames() < 1.2 * in->sampleRate && loud > 0.05 ? "done" : "failed", in ? (double) in->frames() / in->sampleRate : 0.0, loud, qPrintable(msg));
 #endif
+#if defined(__ANDROID__)
+        {   // what another app gets when the export is shared, in both sizes
+            QString why;
+            const QString m4a = QFileInfo(lastExport).path() + QStringLiteral("/check.m4a"), wav = QStandardPaths::writableLocation(QStandardPaths::CacheLocation) + QStringLiteral("/check.wav");
+            const bool made = convertToM4a(lastExport, m4a, why), back = made && convertToWav(m4a, wav, why);
+            QFile big(shareLink(lastExport)), small(shareLink(m4a));
+            const bool read = big.open(QIODevice::ReadOnly) && big.read(4) == "RIFF" && small.open(QIODevice::ReadOnly) && small.read(8).endsWith("ftyp");
+            qInfo("MusicBrew: small %s, %lld bytes of %lld, %lld again: %s", made && back && read ? "done" : "failed", QFileInfo(m4a).size(), QFileInfo(lastExport).size(), QFileInfo(wav).size(), qPrintable(why + QLatin1Char(' ') + big.fileName()));
+        }
+#endif
         addAudioTrack();
         record();
         QTimer::singleShot(8000, this, [this] {      // the count-in takes 2.5 seconds of it
@@ -3767,6 +3920,9 @@ void AppController::checkUp()
             if (taking) finishTake();
             const bool took = !session.tracks.empty() && session.tracks.back().kind == "audio" && !session.tracks.back().regions.empty();
             qInfo("MusicBrew: take %s, %.0f ms late: %s", took ? "done" : "failed", late * 1000.0, qPrintable(msg));
+#if defined(__ANDROID__)
+            qInfo("MusicBrew: share %s", shareFiles({ lastExport }, QStringLiteral("Check")) ? "done" : "failed");        // Android's list comes up over MusicBrew
+#endif
         });
     });
 }
@@ -3848,21 +4004,221 @@ void AppController::performInto(musicbrew::Track& t)
 {
     if (!library || t.groove < 0) return;
     t.drumRegions.clear();
-    if (session.sections.empty()) { t.drumRegions = { { library->perform(t.groove, t.loudness, t.complexity, 16, t.percussion, t.style), 0.0, 64.0 } }; return; }
+    const auto own = [&](size_t i) { return i < t.ownHits.size() ? t.ownHits[i] : nullptr; };
+    if (session.sections.empty())
+    {
+        if (!own(0)) { t.drumRegions = { { library->perform(t.groove, t.loudness, t.complexity, 16, t.percussion, t.style), 0.0, 64.0 } }; return; }
+        auto pattern = std::make_shared<musicbrew::DrumPattern>(*own(0));
+        if (!t.percussion) musicbrew::keepBuses(*pattern, (uint8_t) ~(1u << musicbrew::BusPercussion));
+        t.drumRegions = { { pattern, 0.0, pattern->lengthBeats } };
+        return;
+    }
     for (size_t i = 0; i < session.sections.size(); ++i)
     {
         const bool last = i + 1 == session.sections.size();
         const int bars = last ? 16 : std::max(1, session.sections[i + 1].startBar - session.sections[i].startBar);
-        const auto feel = i < t.sectionFeel.size() ? t.sectionFeel[i] : std::make_pair(t.loudness, t.complexity);
-        musicbrew::DrummerStyle style = t.style;
-        style.endFill = !last;
-        if (i < t.sectionTime.size() && t.sectionTime[i] != musicbrew::Track::kTrackTime) style.time = t.sectionTime[i];   // this section's own half or double time
         const uint8_t plays = i < t.sectionKit.size() ? t.sectionKit[i].plays(kitOn(t)) : kitOn(t);     // the pieces this section leaves out
-        auto pattern = library->perform(t.groove, feel.first, feel.second, bars, (plays >> musicbrew::BusPercussion) & 1, style);
-        musicbrew::keepBuses(*pattern, (uint8_t) (plays | (1u << musicbrew::BusPercussion)));
+        const bool percussion = (plays >> musicbrew::BusPercussion) & 1;
+        auto pattern = own(i) ? std::make_shared<musicbrew::DrumPattern>(*own(i)) : drummerPlays(t, i, bars, last, percussion);
+        musicbrew::keepBuses(*pattern, own(i) ? plays : (uint8_t) (plays | (1u << musicbrew::BusPercussion)));
         pattern->name = session.sections[i].name;
         t.drumRegions.push_back({ pattern, session.sections[i].startBar * 4.0, bars * 4.0 });
     }
+}
+
+// What the Drummer plays in one section, every drum of it.
+std::shared_ptr<musicbrew::DrumPattern> AppController::drummerPlays(const musicbrew::Track& t, size_t i, int bars, bool last, bool percussion) const
+{
+    const auto feel = i < t.sectionFeel.size() ? t.sectionFeel[i] : std::make_pair(t.loudness, t.complexity);
+    musicbrew::DrummerStyle style = t.style;
+    style.endFill = !last;
+    if (i < t.sectionTime.size() && t.sectionTime[i] != musicbrew::Track::kTrackTime) style.time = t.sectionTime[i];   // this section's own half or double time
+    return library->perform(t.groove, feel.first, feel.second, bars, percussion, style);
+}
+
+// ---------------- the drummer's notes, changed by hand ----------------
+
+size_t AppController::drumSectionAt(double beat) const { return (size_t) std::max(0, sectionAt(beat + session.gridOffset)); }
+
+std::pair<double, double> AppController::drumStretch(size_t i) const
+{
+    const double end = songLength - session.gridOffset, from = i < session.sections.size() ? session.sections[i].startBar * 4.0 : 0.0;
+    return { from, i + 1 < session.sections.size() ? session.sections[i + 1].startBar * 4.0 : std::max(from + 4.0, end) };
+}
+
+std::shared_ptr<const musicbrew::DrumPattern> AppController::drumsIn(const musicbrew::Track& t, size_t i) const
+{
+    if (i < t.ownHits.size() && t.ownHits[i]) return t.ownHits[i];
+    if (session.sections.empty()) return library->perform(t.groove, t.loudness, t.complexity, 16, true, t.style);
+    const bool last = i + 1 >= session.sections.size();
+    const auto [from, to] = drumStretch(i);
+    return drummerPlays(t, i, last ? 16 : (int) std::lround((to - from) / 4.0), last, true);
+}
+
+static const musicbrew::Track* drummerAt(const musicbrew::Session& s, int track)
+{
+    return track >= 0 && track < (int) s.tracks.size() && s.tracks[(size_t) track].groove >= 0 && s.tracks[(size_t) track].kit ? &s.tracks[(size_t) track] : nullptr;
+}
+
+QVariantList AppController::drumRows(int track, double beat) const
+{
+    using namespace musicbrew;
+    static const std::pair<int, const char*> kRows[] = { { Kick, "Kick" }, { Snare, "Snare" }, { Sidestick, "Side stick" }, { Rimshot, "Rim shot" }, { HatClosed, "Hi-hat" }, { HatHard, "Hi-hat, hard" },
+        { HatOpen, "Hi-hat, open" }, { HatPedal, "Hi-hat, foot" }, { TomHi, "High tom" }, { TomMid, "Middle tom" }, { TomLo, "Low tom" }, { Crash, "Crash" }, { Crash2, "Crash 2" }, { Ride, "Ride" }, { RideBell, "Ride bell" },
+        { ShakerDown, "Shaker" }, { ShakerUp, "Shaker, back" }, { CabasaSoft, "Cabasa" }, { CabasaHard, "Cabasa, hard" }, { Tambourine, "Tambourine" } };
+    QVariantList out;
+    const auto* t = drummerAt(session, track);
+    if (!t || !library) return out;
+    const size_t i = drumSectionAt(beat);
+    const uint8_t plays = i < t->sectionKit.size() ? t->sectionKit[i].plays(kitOn(*t)) : kitOn(*t);
+    for (const auto& [piece, name] : kRows)
+        if (!t->kit->pieces[(size_t) piece].layers.empty())
+            out.append(QVariantMap { { "piece", piece }, { "name", QString::fromLatin1(name) }, { "on", ((plays >> busOf(piece)) & 1) != 0 } });
+    return out;
+}
+
+QVariantList AppController::drumHits(int track, double from, double to) const
+{
+    QVariantList out;
+    const auto* t = drummerAt(session, track);
+    if (!t || !library || to <= from) return out;
+    for (size_t i = drumSectionAt(from), last = drumSectionAt(to); i <= last; ++i)
+    {
+        const auto [a, b] = drumStretch(i);
+        const double lo = std::max(a, from), hi = std::min(b, to);
+        if (hi <= lo) continue;
+        const auto shown = drumsIn(*t, i)->slice(lo - a, hi - lo);      // (held here while it is read)
+        for (const auto& h : shown->hits) { out.append(lo + h.beat); out.append((int) h.piece); out.append((double) h.velocity); }
+    }
+    return out;
+}
+
+QVariantMap AppController::drumPlace(int track, double beat) const
+{
+    const auto* t = drummerAt(session, track);
+    if (!t) return {};
+    const size_t i = drumSectionAt(beat);
+    const auto [a, b] = drumStretch(i);
+    return { { "name", i < session.sections.size() ? QString::fromStdString(session.sections[i].name) : QStringLiteral("Whole song") }, { "start", a }, { "end", b }, { "own", i < t->ownHits.size() && t->ownHits[i] } };
+}
+
+// The strokes of one drum in a stretch of a pattern, by their number.
+static constexpr double kHair = 1e-6;
+static std::vector<size_t> strokesAt(const musicbrew::DrumPattern& p, int piece, double from, double to)
+{
+    std::vector<size_t> found;
+    for (size_t k = 0; k < p.hits.size(); ++k) if (p.hits[k].piece == piece && p.hits[k].beat >= from - kHair && p.hits[k].beat < to - kHair) found.push_back(k);
+    return found;
+}
+
+// The notes of a section as the person's own, as long as the section is now (a pattern that repeated is written out).
+std::shared_ptr<musicbrew::DrumPattern> AppController::ownDrums(const musicbrew::Track& t, size_t i) const
+{
+    const auto [a, b] = drumStretch(i);
+    const auto now = drumsIn(t, i);
+    const bool mine = i < t.ownHits.size() && t.ownHits[i];
+    return now->slice(0.0, mine ? std::max(now->lengthBeats, b - a) : b - a);
+}
+
+void AppController::drumsChanged(musicbrew::Track& t)
+{
+    for (auto& p : t.ownHits) if (p && !std::is_sorted(p->hits.begin(), p->hits.end(), [](const auto& x, const auto& y) { return x.beat < y.beat; }))
+    {
+        auto sorted = std::make_shared<musicbrew::DrumPattern>(*p);
+        std::stable_sort(sorted->hits.begin(), sorted->hits.end(), [](const auto& x, const auto& y) { return x.beat < y.beat; });
+        p = sorted;
+    }
+    perform(t);
+    emit drummerChanged();
+}
+
+bool AppController::tapDrum(int track, int piece, double beat, double step)
+{
+    if (!drummerAt(session, track) || !library || exporting || piece < 0 || piece >= musicbrew::kPieces || step <= 0.0 || beat < 0.0 || beat >= songLength - session.gridOffset) return false;
+    auto& t = session.tracks[(size_t) track];
+    if (t.kit->pieces[(size_t) piece].layers.empty()) return false;
+    const size_t here = drumSectionAt(beat), first = drumSectionAt(std::max(0.0, beat - step / 2.0));
+    remember();
+    t.ownHits.resize(std::max<size_t>(1, session.sections.size()));
+    const bool firstTime = std::none_of(t.ownHits.begin(), t.ownHits.end(), [](const auto& p) { return p != nullptr; });
+    bool gone = false;
+    for (size_t i = first; i <= here; ++i)                // (a stroke played a little early may belong to the section before)
+    {
+        auto p = ownDrums(t, i);
+        const double a = drumStretch(i).first;
+        const auto found = strokesAt(*p, piece, beat - step / 2.0 - a, beat + step / 2.0 - a);
+        if (found.empty()) continue;
+        for (size_t k = found.size(); k-- > 0;) p->hits.erase(p->hits.begin() + (long) found[k]);
+        t.ownHits[i] = p; gone = true;
+    }
+    if (!gone)
+    {
+        auto p = ownDrums(t, here);
+        p->hits.push_back({ beat - drumStretch(here).first, (uint8_t) piece, 0.8f });
+        t.ownHits[here] = p;
+        // Writing for a drum that is switched off here switches it on.
+        const int bus = musicbrew::busOf(piece);
+        uint8_t on = kitOn(t);
+        if (const uint8_t plays = here < t.sectionKit.size() ? t.sectionKit[here].plays(on) : on; !((plays >> bus) & 1))
+        {
+            if (session.sections.empty()) on |= (uint8_t) (1u << bus);
+            else { t.sectionKit.resize(session.sections.size()); musicbrew::toggleKitPiece(on, t.sectionKit, (int) here, bus); }
+            setKitOn(t, on);
+            settleKits();
+        }
+        if (!engine.isPlaying()) hearDrum(track, piece, 0.8);
+    }
+    drumsChanged(t);
+    if (firstTime) say(session.sections.empty() ? QStringLiteral("These drums are now yours: the drummer leaves them alone. “Back to the drummer” hands them back.")
+                                                : QStringLiteral("The drums in “%1” are now yours: the drummer leaves them alone. “Back to the drummer” hands them back.").arg(QString::fromStdString(session.sections[here].name)));
+    return !gone;
+}
+
+void AppController::setDrumHard(int track, int piece, double beat, double step, double velocity)
+{
+    if (!drummerAt(session, track) || !library || exporting || step <= 0.0) return;
+    auto& t = session.tracks[(size_t) track];
+    velocity = std::clamp(velocity, 0.05, 1.0);
+    bool did = false;
+    for (size_t i = drumSectionAt(std::max(0.0, beat - step / 2.0)); i <= drumSectionAt(beat); ++i)
+    {
+        auto p = ownDrums(t, i);
+        const double a = drumStretch(i).first;
+        const auto found = strokesAt(*p, piece, beat - step / 2.0 - a, beat + step / 2.0 - a);
+        if (found.empty()) continue;
+        if (!did) { remember(); t.ownHits.resize(std::max<size_t>(1, session.sections.size())); did = true; }
+        for (size_t k : found) p->hits[k].velocity = (float) velocity;
+        t.ownHits[i] = p;
+    }
+    if (!did) return;
+    if (!engine.isPlaying()) hearDrum(track, piece, velocity);
+    drumsChanged(t);
+}
+
+void AppController::hearDrum(int track, int piece, double velocity)
+{
+    if (const auto* t = drummerAt(session, track); t && t->drums && piece >= 0 && piece < musicbrew::kPieces) t->drums->tap(piece, (float) velocity);
+}
+
+void AppController::backToDrummer(int track, double beat)
+{
+    if (!drummerAt(session, track) || exporting) return;
+    auto& t = session.tracks[(size_t) track];
+    const size_t i = drumSectionAt(beat);
+    if (i >= t.ownHits.size() || !t.ownHits[i]) return;
+    remember();
+    t.ownHits[i] = nullptr;
+    if (std::none_of(t.ownHits.begin(), t.ownHits.end(), [](const auto& p) { return p != nullptr; })) t.ownHits.clear();
+    drumsChanged(t);
+    say(QStringLiteral("The drummer plays here again. Your notes are gone, but Ctrl+Z brings them back."));
+}
+
+// After a change to how the drummer plays: why nothing changed where the notes are the person's own.
+void AppController::sayOwnStay(const musicbrew::Track& t, int section)
+{
+    bool any = false;
+    for (size_t i = 0; i < t.ownHits.size(); ++i) any = any || (t.ownHits[i] && (section < 0 || (int) i == section));
+    if (any) say(QStringLiteral("The drums you wrote yourself stay as they are. “Edit notes”, then “Back to the drummer”, hands them back."));
 }
 
 // ---------------- sections ----------------
@@ -3910,6 +4266,17 @@ void AppController::splitSection()
     for (const auto& sec : session.sections) if (sec.startBar == bar) { say(QStringLiteral("A section already starts at this bar.")); return; }
     const int before = sectionAt(editBeat());
     const std::string was = session.sections[(size_t) before].name;
+    for (auto& t : session.tracks)                                                 // notes of the person's own are cut where the section is
+        if ((size_t) before < t.ownHits.size() && t.ownHits[(size_t) before])
+        {
+            const auto mine = ownDrums(t, (size_t) before);
+            const auto [from, to] = drumStretch((size_t) before);
+            const double cut = bar * 4.0 - from;
+            t.ownHits.resize(session.sections.size());
+            t.ownHits[(size_t) before] = mine->slice(0.0, cut);
+            t.ownHits.insert(t.ownHits.begin() + before + 1, mine->slice(cut, std::max(4.0, to - bar * 4.0)));
+        }
+        else if (!t.ownHits.empty()) { t.ownHits.resize(session.sections.size()); t.ownHits.insert(t.ownHits.begin() + before + 1, nullptr); }
     std::string name = "Verse";                                                    // the next name along from the one it follows
     for (size_t i = 0; i + 1 < std::size(kSectionNames); ++i) if (was == kSectionNames[i]) name = kSectionNames[i + 1];
     session.sections.insert(session.sections.begin() + before + 1, { name, bar });
@@ -3957,6 +4324,21 @@ void AppController::removeSection()
         sectionsChangedNow();
         say(QStringLiteral("The song is one piece again."));
         return;
+    }
+    for (auto& t : session.tracks)        // notes of the person's own on either side: what both played becomes theirs
+    {
+        if (t.ownHits.empty()) continue;
+        t.ownHits.resize(session.sections.size());
+        if (t.ownHits[(size_t) i] || t.ownHits[(size_t) i - 1])
+        {
+            const auto first = drumStretch((size_t) i - 1);
+            auto both = drumsIn(t, (size_t) i - 1)->slice(0.0, first.second - first.first);
+            const auto second = ownDrums(t, (size_t) i);
+            for (const auto& h : second->hits) both->hits.push_back({ both->lengthBeats + h.beat, h.piece, h.velocity });
+            both->lengthBeats += second->lengthBeats; both->once = both->once || second->once;
+            t.ownHits[(size_t) i - 1] = both;
+        }
+        t.ownHits.erase(t.ownHits.begin() + i);
     }
     session.sections.erase(session.sections.begin() + i);
     for (auto& t : session.tracks) if (t.groove >= 0 && i < (int) t.sectionFeel.size()) t.sectionFeel.erase(t.sectionFeel.begin() + i);
@@ -4049,6 +4431,7 @@ void AppController::pickDrummer(int index)
     perform(*t);
     emit drummerChanged();
     say(QStringLiteral("%1 is on drums: %2.").arg(QString::fromStdString(library->drummers[(size_t) index].name), QString::fromStdString(library->drummers[(size_t) index].about).toLower()));
+    sayOwnStay(*t);
 }
 
 void AppController::pickGroove(int index)
@@ -4060,6 +4443,7 @@ void AppController::pickGroove(int index)
     t->groove = index;
     perform(*t);
     emit drummerChanged();
+    sayOwnStay(*t);
     if (intoHipHop && t->kitId != "808") say(QStringLiteral("A hip-hop groove. These were chosen for the 808 kit: tap the kit's name beside Kit pieces to change to it."));
 }
 
@@ -4081,6 +4465,7 @@ void AppController::setDrumPad(double loudness, double complexity)
         t->loudness = loudness; t->complexity = complexity;
     }
     performSoon(*t);
+    sayOwnStay(*t, std::max(0, sectionIndex()));
 }
 
 void AppController::setDrumPercussion(bool on)
@@ -4111,7 +4496,7 @@ void AppController::setDrumFills(double v)
     auto* t = drummerTrack();
     v = std::clamp(v, 0.0, 1.0);
     if (!t || v == t->style.fills) return;
-    t->style.fills = v; performSoon(*t);
+    t->style.fills = v; performSoon(*t); sayOwnStay(*t);
 }
 
 void AppController::setDrumSwing(double v)
@@ -4120,7 +4505,7 @@ void AppController::setDrumSwing(double v)
     auto* t = drummerTrack();
     v = std::clamp(v, 0.0, 1.0);
     if (!t || v == t->style.swing) return;
-    t->style.swing = v; performSoon(*t);
+    t->style.swing = v; performSoon(*t); sayOwnStay(*t);
 }
 
 void AppController::setDrumTime(int v)
@@ -4130,7 +4515,7 @@ void AppController::setDrumTime(int v)
     v = std::clamp(v, -1, 1);
     if (!t || (v == t->style.time && t->sectionTime.empty())) return;
     t->style.time = v; t->sectionTime.clear();          // the whole track: every section alike
-    perform(*t); emit drummerChanged();
+    perform(*t); emit drummerChanged(); sayOwnStay(*t);
 }
 
 QVariantList AppController::drumTimes() const
@@ -4154,7 +4539,7 @@ void AppController::setDrumTimeIn(int v, int section)
     remember();
     t->sectionTime[(size_t) section] = v;
     settleKits();
-    perform(*t); emit drummerChanged();
+    perform(*t); emit drummerChanged(); sayOwnStay(*t, section);
 }
 
 QString AppController::grooveStyle() const
@@ -4502,8 +4887,8 @@ void AppController::setInstrumentPlugin(const QString& uri)
 
 QString AppController::midiStatus() const
 {
-    if (tablet()) return QStringLiteral("Tap the keys to play");
-    if (!midi.running()) return QStringLiteral("MIDI is not available on this computer. Click the keys to play.");
+    if (tablet() && midi.keyboards().empty()) return QStringLiteral("Tap the keys, or plug in a MIDI keyboard");
+    if (!tablet() && !midi.running()) return QStringLiteral("MIDI is not available on this computer. Click the keys to play.");
     const auto names = midi.keyboards();
     if (names.empty()) return QStringLiteral("No MIDI keyboard found. Plug one in, or click the keys.");
     QStringList list;
@@ -4529,10 +4914,26 @@ void AppController::updateLive()
 }
 
 // A key pressed or let go, on a MIDI keyboard (its own thread) or on the screen.
+void AppController::midiIn(int note, int velocity)
+{
+    lastMidi = std::chrono::steady_clock::now().time_since_epoch().count();
+    if (keysElsewhere.load()) emit midiPlayed(note, velocity); else noteIn(note, velocity);
+}
+bool AppController::keyboardPlaying() const
+{
+    const auto ago = std::chrono::steady_clock::now().time_since_epoch() - std::chrono::steady_clock::duration(lastMidi.load());
+    return lastMidi.load() != 0 && ago < std::chrono::seconds(20) && instrumentTrack() != nullptr;
+}
+void AppController::setKeysElsewhere(bool on)
+{
+    if (on == keysElsewhere.exchange(on)) return;
+    for (int n = 0; n < 128; ++n) noteIn(n, 0);       // what is held stays behind
+    noteIn(255, 0);
+}
 void AppController::noteIn(int note, int velocity)
 {
     std::lock_guard<std::mutex> hold(liveLock);
-    if (!liveSynth) return;
+    if (!liveSynth || (note < 128 && velocity == 0 && !heldNow[note])) return;      // (some keyboards let go of every key there is)
     liveSynth->push((uint8_t) note, (uint8_t) velocity);
     if (note < 128) { heldNow[note] = velocity > 0; heldChanged = true; }
     if (noteTaking) played.push_back({ engine.positionBeats(), note, velocity, engine.isCountingIn(), std::chrono::steady_clock::now() });

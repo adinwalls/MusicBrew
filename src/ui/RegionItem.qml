@@ -99,7 +99,7 @@ Rectangle {
     }
 
     TapHandler { acceptedButtons: Qt.RightButton; onTapped: { root.menuAsked(); root.picked() } }
-    TapHandler { onTapped: { root.tapped(); root.picked() } onDoubleTapped: if (root.region.midi) root.editAsked() }
+    TapHandler { onTapped: { root.tapped(); root.picked() } onDoubleTapped: if (root.region.midi || root.region.drummer) root.editAsked() }
     HoverHandler { enabled: root.grabbable; cursorShape: mover.active ? Qt.ClosedHandCursor : Qt.OpenHandCursor }
     DragHandler {   // the body: move in time, and up or down onto another track
         id: mover

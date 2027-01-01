@@ -22,6 +22,8 @@ static int failed = 0;
 static void check(bool ok, const QString& what) { std::printf("%s  %s\n", ok ? "ok  " : "FAIL", qPrintable(what)); std::fflush(stdout); failed += !ok; }
 static void run(double seconds) { QElapsedTimer t; t.start(); while (t.elapsed() < seconds * 1000.0) { QCoreApplication::processEvents(QEventLoop::AllEvents, 5); TabletAudio::look(); QThread::msleep(3); } }
 
+namespace musicbrew { void testKeyboard(int keyboard, const std::vector<uint8_t>& bytes); void testKeyboards(const std::string& names); }
+
 int main(int argc, char** argv)
 {
     qputenv("QT_QPA_PLATFORM", "offscreen");
@@ -85,6 +87,26 @@ int main(int argc, char** argv)
     check(t.value("instrument")["sound"] == "felt" && t.value("instrument")["arp"]["octaves"] == 2, "with the sound and the arpeggiator they were played with");
     a.seek(8.0); a.record(); run(2.4); a.playNote(67, 0.8); run(0.3); a.record(); run(0.2);
     check(a.tracks().size() == 4 && song()["tracks"][3]["instrument"]["clips"].toArray().size() == 2, "again with the same sound: the same track");
+
+    // A MIDI keyboard, its bytes in awkward pieces: a status left out, a clock byte in between, and the pedal.
+    musicbrew::testKeyboards("Little Keys\n"); run(0.1);
+    check(a.midiStatus().contains("Little Keys") && a.message().contains("Little Keys"), a.message() + " / " + a.midiStatus());
+    a.seek(16.0); a.record(); run(2.4);
+    musicbrew::testKeyboard(1, { 0x90, 60 }); musicbrew::testKeyboard(1, { 0xf8, 100, 64, 90, 0xb0, 64, 127, 0x90, 60 }); musicbrew::testKeyboard(1, { 0, 64, 0 });
+    run(0.5); musicbrew::testKeyboard(1, { 0xb0, 64, 0, 123, 0 }); run(0.2); a.record(); run(0.2);
+    {
+        const QJsonArray clips = song()["tracks"][3]["instrument"]["clips"].toArray(), n = clips.last()["notes"].toArray();
+        check(clips.size() == 3 && n.size() == 2 && n[0][2] == 60 && n[1][2] == 64 && n[0][1].toDouble() > 0.7, QStringLiteral("a MIDI keyboard records too, and the pedal holds its notes (%1 notes, %2 beats long)").arg(n.size()).arg(n[0][1].toDouble()));
+    }
+    musicbrew::testKeyboards("");
+
+    // A take that goes on past the end of the song.
+    a.newSong(); a.setTempo(240); a.setMetronome(true); a.addDrummer(-1); a.finishLoading(); a.addAudioTrack(); run(0.1);
+    check(a.songBeats() == 64.0, "a song of 16 bars"); a.seek(58.0); a.record(); run(6.5);
+    check(a.recordState() == 2 && a.positionBeats() > 70.0 && a.songBeats() >= 128.0, QStringLiteral("the take goes on past the end (beat %1 of %2)").arg(a.positionBeats()).arg(a.songBeats()));
+    a.setPlaying(false); run(0.3);
+    { const QJsonObject r = song()["tracks"][1]["regions"][0].toObject(); check(r["startBeat"].toDouble() > 57.9 && a.songBeats() >= 76.0 && a.songBeats() <= 88.0, QStringLiteral("and the song is as long as the take needs: %1 beats, %2").arg(a.songBeats()).arg(a.message())); }
+    a.undoTake(); check(a.songBeats() == 64.0, "undo makes it short again");
 
     // A tablet whose sound arrives later than it says, and the button that finds out.
     a.newSong();

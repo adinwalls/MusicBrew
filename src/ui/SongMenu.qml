@@ -12,6 +12,7 @@ Item {
     property string armed: ""          // which risky action is waiting for a second click
     signal bringAsked(bool folder)     // tablet: choose a song's .zip, or its folder, to bring in
     signal leaveAsked()                // close the program and drop the unsaved changes
+    signal shareAsked()
     property string namingFile: ""     // the version whose name is being typed
     property bool showVersions: false  // the list shows the open song's earlier saves instead of the songs
     property bool closing: false       // opened because the window was asked to close with unsaved work
@@ -164,10 +165,11 @@ Item {
                     id: exportButton; spacing: 6
                     PillButton { text: "Export mix"; onClicked: { App.exportMix(); root.close() } }
                     PillButton { text: "Export tracks"; onClicked: { App.exportStems(); root.close() } }
+                    PillButton { visible: App.canShare; text: "Share export"; onClicked: { root.close(); root.shareAsked() } }
                 }
                 Text {
                     width: parent.width - exportButton.width - 10; anchors.verticalCenter: parent.verticalCenter; wrapMode: Text.WordWrap
-                    text: App.tablet ? "Mix: what you hear, as one WAV file. Tracks: every track as its own file. Both go in this tablet's Music folder, under MusicBrew/Exports." : "Mix: what you hear, as one WAV file (Ctrl+E). Tracks: every track as its own file, all starting at the song's start, ready to hand to someone else (Ctrl+Shift+E). Both go in Music/MusicBrew/Exports."
+                    text: App.tablet ? "Mix: what you hear, as one WAV file. Tracks: every track as its own file. Both go in this tablet's Music folder, under MusicBrew/Exports. Then Share sends it to another app." : "Mix: what you hear, as one WAV file (Ctrl+E). Tracks: every track as its own file, all starting at the song's start, ready to hand to someone else (Ctrl+Shift+E). Both go in Music/MusicBrew/Exports."
                     color: Theme.subText; font.family: Theme.uiFont; font.pixelSize: 11
                 }
             }

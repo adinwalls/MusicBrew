@@ -19,7 +19,7 @@
 
 struct AppController::Imported
 {
-    struct File { QString path, title; bool midi = false; std::shared_ptr<const musicbrew::AudioClip> clip; };
+    struct File { QString path, title; bool midi = false, drums = false; std::shared_ptr<const musicbrew::AudioClip> clip; };
     std::vector<File> files;
     std::vector<std::pair<QString, QString>> failed;                                       // its name, and why
     std::map<QString, std::shared_ptr<const musicbrew::Instrument>> sounds;                // what the MIDI files play
@@ -128,6 +128,7 @@ void AppController::addAudioFiles(const QList<QUrl>& given)
                     if (!musicbrew::readMidiFile(path.toStdString(), midi, bad)) error = QString::fromStdString(bad);
                     else for (const auto& part : midi.parts)      // read here rather than while the screen waits
                     {
+                        f.drums = f.drums || part.drums();
                         const QString id = QLatin1String(part.sound());
                         { std::lock_guard<std::mutex> hold(guard); if (got->sounds.count(id)) continue; got->sounds[id] = nullptr; }
                         auto sound = readSound(id, rate, bad);
@@ -170,6 +171,12 @@ void AppController::addAudioFiles(const QList<QUrl>& given)
 void AppController::addImported(const std::shared_ptr<Imported>& got)
 {
     if (taking || exporting) { QTimer::singleShot(500, this, [this, got] { addImported(got); }); return; }      // the take first
+    if (library && !kits.count(QStringLiteral("big-rusty")) && std::any_of(got->files.begin(), got->files.end(), [](const auto& f) { return f.drums; }))
+    {   // drums need their kit, which takes a few seconds the first time
+        for (auto& f : got->files) f.drums = false;      // (asked for once)
+        withKits({ QStringLiteral("big-rusty") }, [this, got] { addImported(got); });
+        return;
+    }
     QString note;
     for (const auto& [title, why] : got->failed)
         note += QStringLiteral(" Could not import “%1”: %2").arg(title, why) + (why.endsWith(QLatin1Char('.')) || why.endsWith(QLatin1Char('?')) ? QString() : QStringLiteral("."));

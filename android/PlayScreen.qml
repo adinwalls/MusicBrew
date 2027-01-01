@@ -30,8 +30,9 @@ Rectangle {
     // The list says where a five-octave keyboard starts. Fewer keys fit here, so the pianos and pads start in the middle.
     readonly property int start: App.instrumentLow === 36 && octaves < 4 ? 48 : App.instrumentLow
     onCurrentChanged: { shift = 0; if (current) group = current.group }
-    onShownChanged: { if (shown) { if (current) group = current.group; follow() } else { Player.letGo(); Player.viaSong = false } }
-    Component.onCompleted: { if (current) group = current.group; if (shown) follow() }
+    onShownChanged: { App.setKeysElsewhere(shown); if (shown) { if (current) group = current.group; follow() } else { Player.letGo(); Player.viaSong = false } }
+    Component.onDestruction: App.setKeysElsewhere(false)
+    Component.onCompleted: { App.setKeysElsewhere(shown); if (current) group = current.group; if (shown) follow() }
 
     // Player takes over the sound, arpeggiator and tempo of the track. What it cannot make itself, the song plays.
     function follow() {

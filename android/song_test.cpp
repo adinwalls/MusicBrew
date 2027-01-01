@@ -271,6 +271,61 @@ int main(int argc, char** argv)
     int bad = 0; const auto all = a.instrumentSounds(); a.addInstrument("piano");
     for (const auto& v : all) { a.chooseSound(v.toMap()["id"].toString()); if (a.instrumentSound() != v.toMap()["id"].toString()) { ++bad; std::printf("      %s: %s\n", qPrintable(v.toMap()["id"].toString()), qPrintable(a.message())); } }
     check(bad == 0 && all.size() == 72, QStringLiteral("all %1 sounds load").arg(all.size()));
+    // ---- the drummer's notes, changed by hand ----
+    a.newSong(); a.setTempo(120); a.addDrummer(0); wait();
+    {
+        const auto near = [&](int piece, double beat) { const QVariantList h = a.drumHits(0, std::max(0.0, beat - 0.125), beat + 0.125); int n = 0; for (int i = 0; i + 2 < h.size(); i += 3) n += h[i + 1].toInt() == piece; return n; };
+        const auto count = [&](double from, double to) { return (int) a.drumHits(0, from, to).size() / 3; };
+        const auto own = [&](double beat) { return a.drumPlace(0, beat)["own"].toBool(); };
+        int crash = -1;      // a cymbal this drummer never plays
+        for (int piece : { musicbrew::Crash2, musicbrew::RideBell, musicbrew::Ride, musicbrew::Crash }) { bool used = false; const QVariantList h = a.drumHits(0, 0, 64); for (int i = 0; i + 2 < h.size(); i += 3) used = used || h[i + 1].toInt() == piece; if (!used) crash = piece; }
+        const int kick = musicbrew::Kick;
+        check(a.drumRows(0, 0).size() >= 10 && count(0, 64) > 100 && !own(0), QStringLiteral("the drummer's notes can be seen: %1 drums, %2 strokes").arg(a.drumRows(0, 0).size()).arg(count(0, 64)));
+        const int before = count(0, 64), was = near(crash, 6.25);
+        check(was == 0 && a.tapDrum(0, crash, 6.25, 0.25) && own(0) && near(crash, 6.25) == 1 && count(0, 64) == before + 1, "a tap adds a stroke and leaves the others: " + a.message());
+        a.setDrumHard(0, crash, 6.25, 0.25, 0.3); check(std::fabs(a.drumHits(0, 6.2, 6.3).value(2).toDouble() - 0.3) < 1e-3, "it can be made softer");
+        check(!a.tapDrum(0, crash, 6.25, 0.25) && count(0, 64) == before, "a second tap takes it away");
+        a.undoTake(); check(near(crash, 6.25) == 1, "undo brings it back");
+        a.setDrumPad(1.0, 1.0); wait(); check(count(0, 64) == before + 1 && a.message().contains("stay as they are"), "the Feel pad leaves them alone: " + a.message());
+        a.seek(32); a.splitSection(); wait();
+        check(a.sections().size() == 2 && own(0) && own(40) && count(0, 64) == before + 1 && near(crash, 6.25) == 1 && near(crash, 38.25) == 0, "a split keeps every stroke in its place");
+        a.backToDrummer(0, 40); check(own(0) && !own(40) && near(crash, 6.25) == 1, "one section goes back to the drummer: " + a.message());
+        a.tapDrum(0, kick, 50.25, 0.25); const int half = count(0, 32), rest = count(32, 64);
+        check(a.saveSong("Own drums"), "it saves"); a.newSong(); a.openSong(a.songsFolder() + "/Own drums.musicbrew"); wait();
+        check(own(0) && own(40) && count(0, 32) == half && count(32, 64) == rest && near(crash, 6.25) == 1, "and opens again with the same strokes");
+        a.seek(40); a.removeSection(); wait(); check(a.sections().size() == 1 && count(0, 32) == half && count(32, 64) == rest && own(40), "joining keeps them too");
+        a.seek(0); a.splitSection(); a.switchKitPiece(0, musicbrew::BusCymbals, 0); wait();
+        const auto lit = [&] { for (const QVariant& r : a.drumRows(0, 0)) if (r.toMap()["piece"].toInt() == crash) return r.toMap()["on"].toBool(); return false; };
+        check(!lit() && near(crash, 6.25) == 1, "a drum that is switched off is shown as off"); a.tapDrum(0, crash, 9.25, 0.25); check(lit(), "writing for it switches it on");
+        a.backToDrummer(0, 0); check(!own(0), "back to the drummer");
+    }
+
+    // ---- drums from a MIDI file, on channel 1 and only named as drums (as Suno writes them) ----
+    {
+        QByteArray track; auto ev = [&](int wait, std::initializer_list<int> b) { if (wait > 127) track.append((char) (0x80 | wait >> 7)); track.append((char) (wait & 127)); for (int x : b) track.append((char) x); };
+        ev(0, { 0xff, 3, 10 }); track += "Drums MIDI";
+        for (int k = 0; k < 100; ++k) { ev(k ? 470 : 0, { 0x90, k % 2 ? 38 : 36, 100 }); ev(10, { 0x80, k % 2 ? 38 : 36, 0 }); }
+        ev(0, { 0xff, 0x2f, 0 });
+        QByteArray mid("MThd\0\0\0\6\0\0\0\1\1\xe0MTrk", 18); const quint32 n = (quint32) track.size(); for (int k = 3; k >= 0; --k) mid.append((char) (n >> (8 * k))); mid += track;
+        write(place.filePath("song drums.mid"), mid);
+        a.newSong(); a.addAudioFiles({ QUrl::fromLocalFile(place.filePath("song drums.mid")) }); wait(); wait();
+        check(a.tracks().size() == 1 && a.tracks()[0].toMap()["drummer"].toBool() && a.drumHits(0, 0, 200).size() == 300 && a.songBeats() == 100.0, QStringLiteral("a drum MIDI file plays on a drum kit, all %1 beats of it: %2").arg(a.songBeats()).arg(a.message()));
+        check(a.saveSong("Midi drums"), "it saves"); a.newSong(); a.openSong(songs + "/Midi drums.musicbrew"); wait();
+        check(a.drumHits(0, 0, 200).size() == 300 && a.songBeats() == 100.0, "and opens the same");
+        a.seek(48); a.splitSection(); wait(); check(a.drumHits(0, 0, 200).size() == 300 && a.songBeats() == 100.0, "and keeps its length when it is cut into sections");
+    }
+
+    // ---- Share ----
+    {
+        QDir().mkpath(place.filePath("share")); const QDir out(place.filePath("share"));
+        a.newSong(); a.addDrummer(0); wait();
+        check(a.exportNow(out.filePath("Mine.wav")) && a.canShare(), "Share is offered after an export: " + a.message());
+        const QVariantMap info = a.shareInfo();
+        check(info["there"].toBool() && !info["tracks"].toBool() && info["name"] == "Mine" && info["size"] != info["smallSize"], QStringLiteral("it says how big: %1, or %2").arg(info["size"].toString(), info["smallSize"].toString()));
+        a.shareExport(false); check(out.entryList(QDir::Files).size() == 1, "the full-quality file goes as it is");
+        a.shareExport(true); wait();
+        check(out.entryList(QDir::Files) == QStringList({ "Mine.m4a", "Mine.wav" }) && QFileInfo(out.filePath("Mine.m4a")).size() > 100000 && a.justExported(), "the small file is made beside it: " + a.message());
+    }
     std::printf(failed ? "%d FAILED\n" : "all passed\n", failed);
     return failed != 0;
 }

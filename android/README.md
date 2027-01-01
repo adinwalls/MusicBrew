@@ -4,10 +4,11 @@ Where the Android version of MusicBrew is built. The plan is in the build plan d
 
 **Now:** the studio of the Pop!_OS app, from the same files, in its touch layout: open, play, mix, change, save and export
 songs. **Play instrument** on an instrument track opens a keyboard for ten fingers with every sound, the arpeggiator and **Hold**.
-The red button records the microphone or a USB interface, or the notes of an instrument track. Not yet: MIDI keyboards, plugins, Suno.
+The red button records the microphone or a USB interface, or the notes of an instrument track. A MIDI keyboard (USB, or Bluetooth joined in
+Android's settings) plays the selected instrument. Not yet: plugins, Suno.
 
 Songs get onto the tablet by signing in to Dropbox (⚙), or with the song's name (top left) > **Bring in a .zip** or **Bring in a folder**.
-Exports go to the tablet's Music folder.
+Exports go to the tablet's Music folder; **Share** beside the message sends one on, small (M4A) or in full quality.
 
 What is here is only what Android does differently:
 - `main.cpp`, `PlayScreen.qml`, `Keyboard.qml`, `SongPicker.qml`: starting up, the instrument, the file chooser

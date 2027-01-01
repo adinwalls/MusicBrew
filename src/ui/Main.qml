@@ -115,6 +115,11 @@ Window {
     property int rollClip: -1
     readonly property bool rollOpen: rollTrack >= 0 && rollTrack === App.selectedTrack && App.instrumentShown
     function openRoll(track, clip) { App.selectedTrack = track; rollTrack = track; rollClip = clip }
+    // The drummer's notes, in the same place.
+    property bool drumsAsked: false
+    readonly property bool drumsOpen: drumsAsked && App.drummerShown && !mixer
+    function openDrums(track, beat) { App.selectedTrack = track; drumsAsked = true; drumGrid.show(Math.max(0, beat)) }
+    Connections { target: App; function onSelectedTrackChanged() { if (App.selectedTrack !== drumGrid.trackIndex) win.drumsAsked = false } }
     // Opens the clip under the playhead on the selected instrument track, or a new empty one there.
     function drawNotes() {
         var t = App.selectedTrack, list = App.lanes[t] || [], at = App.positionBeats, found = -1;
@@ -152,7 +157,8 @@ Window {
     Shortcut { sequences: [StandardKey.Undo]; enabled: !win.menuOpen; onActivated: App.undoTake() }
     Shortcut { sequence: StandardKey.Open; onActivated: songMenu.open() }
     Shortcut { sequence: StandardKey.New; onActivated: songMenu.open() }
-    SongMenu { id: songMenu; onBringAsked: (folder) => { if (songPicker.item) songPicker.item.ask(folder) } onLeaveAsked: { win.leaving = true; Qt.quit() } }
+    ShareSheet { id: shareSheet }
+    SongMenu { id: songMenu; onShareAsked: shareSheet.open(); onBringAsked: (folder) => { if (songPicker.item) songPicker.item.ask(folder) } onLeaveAsked: { win.leaving = true; Qt.quit() } }
     SettingsMenu { id: settingsMenu; onAboutAsked: { settingsMenu.close(); aboutScreen.open() } }
     AboutScreen { id: aboutScreen }
     PluginSheet { id: pluginSheet }
@@ -174,7 +180,7 @@ Window {
         id: drumPicker
         x: 0; y: 0; width: win.width; height: parent.height - status.height - editor.height
         readonly property var from: shown ? (win.drumList === "moods" ? App.moodList : win.drumList === "kits" ? App.kitList : App.grooves) : []
-        shown: win.drumList !== "" && App.drummerShown && editor.visible && !win.rollOpen
+        shown: win.drumList !== "" && !win.drumsOpen && App.drummerShown && editor.visible && !win.rollOpen
         title: win.drumList === "kits" ? "DRUM KIT" : (App.drummer >= 0 ? App.drummers[App.drummer].name.toUpperCase() : "") + (win.drumList === "moods" ? " · MOODS" : " · " + (App.moodFilter || "All moods").toUpperCase())
         items: {
             const out = [];
@@ -252,7 +258,7 @@ Window {
             mouse.accepted = false;      // the click still does what it would have done
         }
     }
-    readonly property bool menuOpen: songMenu.visible || settingsMenu.visible || aboutScreen.visible || pluginSheet.visible || renaming     // typing in a menu must not trigger the single-key shortcuts
+    readonly property bool menuOpen: songMenu.visible || settingsMenu.visible || aboutScreen.visible || shareSheet.visible || pluginSheet.visible || renaming     // typing in a menu must not trigger the single-key shortcuts
     // Closing with unsaved changes asks first: save and close, don't save, or cancel. A song that has a name is
     // saved under it in one click.
     // A song with nothing in it, or nothing changed, just closes.
@@ -543,7 +549,7 @@ Window {
                                     onTapped: win.clipBarNext = App.touch && !(win.clipBarOpen && win.selRegionTrack === lane.trackIndex && win.selRegionIndex === index)
                                     onMenuAsked: win.clipBarNext = true
                                     onPicked: { win.clipBarOpen = win.clipBarNext; win.clipBarNext = false; win.pasteTrack = -1; App.selectedTrack = lane.trackIndex; win.selRegionTrack = lane.trackIndex; win.selRegionIndex = index; win.pickDrumSection(lane.trackIndex, modelData.section); if (win.rollOpen && modelData.midi) win.rollClip = index }
-                                    onEditAsked: win.openRoll(lane.trackIndex, index)
+                                    onEditAsked: modelData.midi ? win.openRoll(lane.trackIndex, index) : win.openDrums(lane.trackIndex, modelData.startBeat - App.gridOffset)
                                 }
                             }
                             AutoLine {    // the track's automation line, over its clips
@@ -689,9 +695,10 @@ Window {
             id: editor
             anchors { left: parent.left; right: parent.right; bottom: status.top }
             readonly property int keysHeight: App.instrumentShown ? Math.round(104 * Theme.unit) : 0
-            height: App.drummerShown ? Math.round(250 * Theme.unit) : App.effectsShown ? Math.round(210 * Theme.unit) + keysHeight : 0
+            height: win.drumsOpen ? Math.round(Math.min(win.height * 0.56, 400 * Theme.unit)) : App.drummerShown ? Math.round(250 * Theme.unit) : App.effectsShown ? Math.round(210 * Theme.unit) + keysHeight : 0
             visible: height > 0 && !win.mixer
-            DrummerEditor { anchors.fill: parent; visible: App.drummerShown; listOpen: drumPicker.shown ? win.drumList : ""; onListAsked: (which) => win.drumList = win.drumList === which ? "" : which; section: win.drumSectionTrack === App.selectedTrack ? win.drumSection : -1 }
+            DrumGrid { id: drumGrid; anchors.fill: parent; visible: win.drumsOpen; trackIndex: App.selectedTrack; onDone: win.drumsAsked = false }
+            DrummerEditor { anchors.fill: parent; visible: App.drummerShown && !win.drumsOpen; onNotesAsked: win.openDrums(App.selectedTrack, section >= 0 ? App.sections[section].startBar * 4 : App.positionBeats - App.gridOffset); listOpen: drumPicker.shown ? win.drumList : ""; onListAsked: (which) => win.drumList = win.drumList === which ? "" : which; section: win.drumSectionTrack === App.selectedTrack ? win.drumSection : -1 }
             InstrumentPanel { anchors { left: parent.left; right: parent.right; top: parent.top } height: editor.keysHeight; visible: App.instrumentShown && !win.rollOpen; onPlayAsked: win.playOpen = true; onDrawAsked: win.drawNotes(); onSoundsAsked: { win.arpOpen = false; win.soundsOpen = !win.soundsOpen } onArpAsked: { win.soundsOpen = false; win.arpOpen = !win.arpOpen } }
             EffectRack { anchors { fill: parent; topMargin: editor.keysHeight } visible: App.effectsShown && !App.drummerShown && !win.rollOpen }
             PianoRoll { id: pianoRoll; anchors.fill: parent; visible: win.rollOpen; trackIndex: win.rollTrack; clipIndex: win.rollClip; onDone: { win.rollTrack = -1; win.rollClip = -1 } }
@@ -732,10 +739,17 @@ Window {
             Rectangle { y: 1; width: parent.width; height: 1; color: Theme.dark ? "#1affffff" : "#b0ffffff" }
             // One slim line: what just happened on the left, the audio status on the right.
             Text {
-                anchors { left: parent.left; leftMargin: 20; right: audioRow.left; rightMargin: 24; verticalCenter: parent.verticalCenter }
+                id: said
+                anchors { left: parent.left; leftMargin: 20; right: audioRow.left; rightMargin: shareNow.visible ? shareNow.width + 36 : 24; verticalCenter: parent.verticalCenter }
                 elide: Text.ElideRight
                 text: App.message.length > 0 ? App.message : (App.touch ? "" : "Space: play   Enter: start   R: record   X: mixer   M: click   Ctrl+S: save")
                 color: App.message.length > 0 ? Theme.text : Theme.subText; font.family: Theme.uiFont; font.pixelSize: 12
+            }
+            PillButton {       // tablet: beside the message that the export is done
+                id: shareNow
+                visible: App.justExported; text: "Share"; height: parent.height - 6
+                x: Math.min(20 + said.implicitWidth + 12, audioRow.x - width - 24); anchors.verticalCenter: parent.verticalCenter
+                onClicked: shareSheet.open()
             }
             Row {
                 id: audioRow

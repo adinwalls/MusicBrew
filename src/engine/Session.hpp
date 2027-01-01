@@ -132,6 +132,9 @@ struct Track
     std::string kitId;                // which kit ("big-rusty", "808"), for saving
     std::shared_ptr<DrumShared> drums;
     std::vector<DrumRegion> drumRegions;
+    // The notes the person has changed themselves, one for each section of the song (one in all for a song without sections);
+    // empty: the drummer plays there. They hold every drum, also those that are switched off at the moment.
+    std::vector<std::shared_ptr<const DrumPattern>> ownHits;
     // Instrument tracks: the sound, the notes sounding on it, and the notes written on it.
     std::shared_ptr<const Instrument> instrument;
     std::string instrumentId;         // "piano", "bass", "pad", or "plugin" (then `player` makes the sound), for saving
@@ -182,16 +185,19 @@ struct Session
     bool keyMinor = false;
     std::vector<std::pair<int, bool>> keyChoices;
     std::vector<Track> tracks;
+    double takeBeats = 0.0;        // only while something is recorded: the song runs at least this far, so that a take can go past its end
 
     // The song is as long as its longest track, in whole bars, and never shorter than 16 bars.
     double lengthBeats(double sampleRate) const
     {
         const double spb = sampleRate * 60.0 / tempo;
-        double end = Engine::kMinBeats;
+        double end = std::max(Engine::kMinBeats, takeBeats);
         for (const auto& t : tracks)
         {
             for (const auto& r : t.regions) end = std::max(end, r.startBeat + (double) r.frames() / spb);
             for (const auto& r : t.noteRegions) end = std::max(end, r.startBeat + r.lengthBeats);
+            for (const auto& r : t.drumRegions)
+                if (r.pattern && r.pattern->once && !r.pattern->hits.empty()) end = std::max(end, gridOffset + r.startBeat + r.pattern->hits.back().beat + 0.5);
         }
         if (!chords.empty()) end = std::max(end, gridOffset + chords.back().end());
         return std::ceil(end / 4.0 - 1e-6) * 4.0;
@@ -259,7 +265,7 @@ struct Session
                 {
                     const auto& r = t.drumRegions[ri];
                     const double until = ri + 1 < t.drumRegions.size() ? std::min(songBeats, gridOffset + t.drumRegions[ri + 1].startBeat) : songBeats;
-                    for (double offset = 0.0; r.pattern && gridOffset + r.startBeat + offset < until; offset += std::max(1.0, r.pattern->lengthBeats))
+                    for (double offset = 0.0; r.pattern && gridOffset + r.startBeat + offset < until && (offset == 0.0 || !r.pattern->once); offset += std::max(1.0, r.pattern->lengthBeats))
                         for (const auto& h : r.pattern->hits)
                             if (h.beat < r.pattern->lengthBeats && gridOffset + r.startBeat + offset + h.beat < until - 1e-6)
                                 raw.push_back({ gridOffset + r.startBeat + offset + h.beat, h.piece, h.velocity });
@@ -268,21 +274,11 @@ struct Session
                 int robin[kPieces] = {};
                 for (const auto& h : raw)
                 {
-                    const auto& piece = t.kit->pieces[h.piece];
-                    const int layers = (int) piece.layers.size();
-                    if (layers == 0) continue;
-                    // The velocity picks a layer; inside a layer the level still moves a little.
-                    const float x = h.velocity * (float) layers;
-                    const int layer = std::clamp((int) std::ceil(x), 1, layers);
-                    const float level = (piece.linearVelocity ? h.velocity : 0.6f + 0.4f * std::clamp(x - (float) (layer - 1), 0.0f, 1.0f)) * piece.gain;
-                    const auto& robins = piece.layers[(size_t) layer - 1];
-                    const float angle = (std::clamp(piece.pan, -1.0f, 1.0f) + 1.0f) * 0.25f * (float) M_PI;   // equal power, unity in the centre
                     HitRT out;
+                    if (!soundOf(*t.kit, h.piece, h.velocity, robin[h.piece], out)) continue;
+                    ++robin[h.piece];
                     // A stroke with a run-up (a shaker's swoosh) starts early so its peak lands on the beat.
-                    out.start = std::max<int64_t>(0, (int64_t) std::llround(h.beat * s->samplesPerBeat - piece.lead * sampleRate));
-                    out.clip = robins[(size_t) (robin[h.piece]++ % (int) robins.size())].get();
-                    out.gl = level * std::cos(angle) * (float) M_SQRT2; out.gr = level * std::sin(angle) * (float) M_SQRT2;
-                    out.piece = h.piece; out.bus = (uint8_t) busOf(h.piece);
+                    out.start = std::max<int64_t>(0, (int64_t) std::llround(h.beat * s->samplesPerBeat - t.kit->pieces[h.piece].lead * sampleRate));
                     if (out.start < s->loopLength) rt.hits.push_back(out);
                 }
                 std::stable_sort(rt.hits.begin(), rt.hits.end(), [](const HitRT& a, const HitRT& b) { return a.start < b.start; });

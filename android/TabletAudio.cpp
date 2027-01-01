@@ -2,7 +2,6 @@
 #include "AudioIn.hpp"
 #include "Crew.hpp"
 #include "Microphone.hpp"
-#include "../src/audio/MidiInput.hpp"
 #include "../src/audio/PipeWireOutput.hpp"
 #include "AudioThread.hpp"
 #include <algorithm>
@@ -214,9 +213,5 @@ double PipeWireOutput::roundTripLatency() const
 std::string PipeWireOutput::state() const { return impl && impl->out.running() ? "playing" : "no sound"; }
 std::vector<std::pair<std::string, std::string>> PipeWireOutput::inputs() const { return {}; }
 
-// MIDI keyboards plugged into the tablet come later.
-bool MidiInput::start(Handler) { return false; }
-void MidiInput::stop() {}
-std::vector<std::string> MidiInput::keyboards() const { return {}; }
 
 } // namespace musicbrew
